@@ -107,14 +107,18 @@ async function atDesk(browser) {
   });
 
   await check('a story shows how well evidenced it is, and by whom', async () => {
-    const toggle = page.locator('#latest .evidence-toggle').first();
+    // Held by element, not by position: the readers share one feed, and a story
+    // published for another of them can arrive on top at any moment.
+    const story = await page.locator('#latest .story').first().elementHandle();
+    const toggle = await story.$('.evidence-toggle');
     await toggle.click();
-    const detail = page.locator('#latest .story-detail').first();
-    must((await detail.locator('.score-part').count()) === 5, 'expected five score components');
-    must((await detail.locator('.citation a').count()) >= 1, 'no citation links');
+    const detail = await story.waitForSelector('.story-detail');
+    must((await detail.$$('.score-part')).length === 5, 'expected five score components');
+    must((await detail.$$('.citation a')).length >= 1, 'no citation links');
     await shot('evidence');
     await toggle.click();
-    must(await detail.isHidden(), 'the breakdown did not close');
+    const closed = await story.$('.story-detail');
+    must(!closed || (await closed.isHidden()), 'the breakdown did not close');
   });
 
   await check('a category filters the feed, the URL and nothing else', async () => {

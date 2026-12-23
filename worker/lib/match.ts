@@ -12,8 +12,9 @@ import { COUNTRY_LIST, COUNTRIES, type CountryRef } from './countries.generated'
 
 interface Matcher {
   iso2: string;
-  /** Lowercased needle. */
+  /** As written in the registry. */
   needle: string;
+  lower: string;
   /**
    * Confidence weight. Full country names and capitals are strong signals;
    * demonyms are slightly weaker because they also appear in compounds.
@@ -25,41 +26,49 @@ interface Matcher {
 }
 
 /**
- * Needles that are ordinary English words or that collide with places
- * elsewhere. Matching these alone produces obvious nonsense ("turkey" in a
- * food story, "Chad" as a given name), so they never stand on their own.
+ * Names that mean something else even with a capital letter: a surname, a US
+ * state, a dish on a menu, another city. They never stand on their own.
+ *
+ * Words that are only ambiguous in lower case, such as china and chile, need
+ * no entry. Every needle has to be capitalised to match.
  */
 const AMBIGUOUS = new Set([
-  'chad', 'chile', 'georgia', 'jordan', 'mali', 'niger', 'turkey', 'china',
-  'guinea', 'india', 'iran', 'oman', 'palau', 'samoa', 'tonga', 'malta',
-  'cuba', 'fiji', 'laos', 'peru', 'togo', 'iraq', 'cyprus', 'jersey',
-  'union', 'victoria', 'santiago', 'san marino', 'canada', 'panama',
-  'armenia', 'colombia', 'nigeria', 'somalia', 'romania', 'slovenia',
+  'chad', 'georgia', 'jordan', 'niger', 'turkey', 'guinea', 'jersey', 'union',
+  'victoria', 'santiago', 'san marino', 'san jose', 'san juan', 'kingston',
+  'hamilton', 'georgetown', 'stanley', 'douglas', 'plymouth', 'jamestown',
+  'male', 'moroni', 'saint-denis', 'the valley', 'st. george\'s',
 ]);
+
+/**
+ * Short forms, matched only in capitals, so "tell us" is not a country.
+ *
+ * They tag a story but never make a country its leading one, which is what
+ * conflict status is read from. These two act and comment everywhere: "Serbian
+ * war criminal to be extradited from UK" is not evidence of fighting in Britain.
+ */
+const INITIALS: Array<[iso2: string, needle: string]> = [
+  ['US', 'US'],
+  ['GB', 'UK'],
+];
 
 const MATCHERS: Matcher[] = (() => {
   const out: Matcher[] = [];
   const seen = new Set<string>();
 
-  const push = (iso2: string, raw: string | null, kind: Matcher['kind'], weight: number, force = false) => {
+  const push = (iso2: string, raw: string | null, kind: Matcher['kind'], weight: number) => {
     if (!raw) return;
-    const needle = raw.trim().toLowerCase();
-    // One- and two-character needles match far too much to be useful.
-    if (needle.length < 3) return;
-    const key = `${iso2}|${needle}`;
+    const needle = raw.trim();
+    const lower = needle.toLowerCase();
+    const key = `${iso2}|${lower}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({
-      iso2,
-      needle,
-      weight,
-      kind,
-      requireContext: force || AMBIGUOUS.has(needle),
-    });
+    out.push({ iso2, needle, lower, weight, kind, requireContext: AMBIGUOUS.has(lower) });
   };
 
+  for (const [iso2, needle] of INITIALS) push(iso2, needle, 'name', 3);
   for (const c of COUNTRY_LIST) {
-    for (const n of c.match.names) push(c.iso2, n, 'name', 3, c.match.requireContext);
+    // One- and two-character needles match far too much to be useful.
+    for (const n of c.match.names) if (n.trim().length > 2) push(c.iso2, n, 'name', 3);
     push(c.iso2, c.capital, 'capital', 2);
     for (const d of c.match.demonyms) push(c.iso2, d, 'demonym', 2);
   }
@@ -69,17 +78,40 @@ const MATCHERS: Matcher[] = (() => {
   return out.sort((a, b) => b.needle.length - a.needle.length);
 })();
 
-/** True when the needle sits on word boundaries, not inside a longer word. */
-function hasWord(haystack: string, needle: string): boolean {
+interface Text {
+  original: string;
+  lower: string;
+  /** All capitals, where a capital letter says nothing. */
+  shouting: boolean;
+}
+
+function readText(raw: string): Text {
+  const original = ` ${raw} `;
+  // Lowercasing can change the length of a string in a few scripts, and the
+  // two are compared by position.
+  const lower = original.toLowerCase();
+  return { original: lower.length === original.length ? original : lower, lower, shouting: !/[a-z]/.test(raw) };
+}
+
+/**
+ * Where a needle appears as a whole word written as a proper noun, or -1.
+ */
+function findWord(text: Text, m: Matcher): number {
+  const { original, lower, shouting } = text;
+  const initials = m.needle.length <= 2;
+  if (initials && shouting) return -1;
   let from = 0;
   for (;;) {
-    const at = haystack.indexOf(needle, from);
-    if (at < 0) return false;
-    const before = at === 0 ? ' ' : haystack[at - 1]!;
-    const after = at + needle.length >= haystack.length ? ' ' : haystack[at + needle.length]!;
-    // Allow possessives and plurals: "Ukraine's", "Israelis".
-    if (!/[a-z0-9]/.test(before) && (!/[a-z0-9]/.test(after) || after === 's')) return true;
+    const at = lower.indexOf(m.lower, from);
+    if (at < 0) return -1;
     from = at + 1;
+    const before = lower[at - 1] ?? ' ';
+    const after = lower[at + m.lower.length] ?? ' ';
+    // Allow possessives and plurals: "Ukraine's", "Israelis".
+    if (/[a-z0-9]/.test(before) || (/[a-z0-9]/.test(after) && after !== 's')) continue;
+    const written = original.slice(at, at + m.needle.length);
+    // "US$15 million" is a currency.
+    if (initials ? written === m.needle && after !== '$' && after !== 's' : written[0] !== written[0]!.toLowerCase()) return at;
   }
 }
 
@@ -103,26 +135,31 @@ export interface MatchResult {
  * usually the subject, while one named deep in a summary is often incidental.
  */
 export function matchCountries(title: string, summary?: string | null): MatchResult {
-  const t = ` ${title.toLowerCase()} `;
-  const s = summary ? ` ${summary.toLowerCase().slice(0, 600)} ` : '';
+  const t = readText(title);
+  const s = summary ? readText(summary.slice(0, 600)) : null;
 
   const scores = new Map<string, number>();
   const reasons = new Map<string, string>();
   const titleHits = new Map<string, number>();
-  const contextual: Matcher[] = [];
+  /** Where in the headline each country is first named. */
+  const firstAt = new Map<string, number>();
+  const contextual: Array<{ m: Matcher; inTitle: boolean }> = [];
 
   for (const m of MATCHERS) {
-    const inTitle = hasWord(t, m.needle);
-    const inSummary = !inTitle && s ? hasWord(s, m.needle) : false;
-    if (!inTitle && !inSummary) continue;
+    const at = findWord(t, m);
+    const inTitle = at >= 0;
+    if (!inTitle && !(s && findWord(s, m) >= 0)) continue;
 
     if (m.requireContext) {
-      contextual.push(m);
+      contextual.push({ m, inTitle });
       continue;
     }
     const gain = m.weight * (inTitle ? 2 : 1);
     scores.set(m.iso2, (scores.get(m.iso2) ?? 0) + gain);
-    if (inTitle) titleHits.set(m.iso2, (titleHits.get(m.iso2) ?? 0) + m.weight);
+    if (inTitle && m.needle.length > 2) {
+      titleHits.set(m.iso2, (titleHits.get(m.iso2) ?? 0) + m.weight);
+      firstAt.set(m.iso2, Math.min(firstAt.get(m.iso2) ?? Infinity, at));
+    }
     if (!reasons.has(m.iso2)) {
       reasons.set(m.iso2, `${m.kind} "${m.needle}" in ${inTitle ? 'title' : 'summary'}`);
     }
@@ -132,8 +169,7 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
   // matched, or when the needle appears in the headline with another
   // ambiguous one (two weak signals together are worth one real signal).
   const unambiguousHits = scores.size;
-  for (const m of contextual) {
-    const inTitle = hasWord(t, m.needle);
+  for (const { m, inTitle } of contextual) {
     const supported = unambiguousHits > 0 || contextual.length > 1;
     if (!supported) continue;
     const gain = (m.weight - 1) * (inTitle ? 2 : 1);
@@ -151,9 +187,15 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
   const best = ranked[0]![1];
   const kept = ranked.filter(([, v]) => v >= Math.max(2, best * 0.4)).slice(0, 6);
 
-  // The leading title match, by title score alone; ties break on overall score.
+  // The leading title match, by title score alone. Ties break on overall
+  // score, then on which the headline names first.
   const primary =
-    [...titleHits.entries()].sort((a, b) => b[1] - a[1] || (scores.get(b[0]) ?? 0) - (scores.get(a[0]) ?? 0))[0]?.[0] ?? null;
+    [...titleHits.entries()].sort(
+      (a, b) =>
+        b[1] - a[1] ||
+        (scores.get(b[0]) ?? 0) - (scores.get(a[0]) ?? 0) ||
+        firstAt.get(a[0])! - firstAt.get(b[0])!,
+    )[0]?.[0] ?? null;
 
   return {
     countries: kept.map(([iso]) => iso),

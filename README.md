@@ -311,18 +311,22 @@ price, the panel says so.
 ## How good news is labelled
 
 Good news is the narrowest rule in the app, because a loose one produces grim
-results. An item is labelled good news only when **both** hold:
+results. An item is labelled good news only when **all three** hold:
 
-1. It contains a term from a list of **concrete positive outcomes** — `cure`,
-   `rescued`, `peace deal`, `eradicated`, `exonerated`, `emissions fell`, and
-   similar. Hopeful adjectives alone never qualify.
-2. It contains **no term from a blocklist** naming harm — `killed`, `massacre`,
-   `attack`, `crisis`, `convicted`, and similar.
+1. Its **headline** contains a term from a list of concrete positive outcomes:
+   `cure`, `rescued`, `peace deal`, `eradicated`, `exonerated`, `emissions
+   fell`, and similar. Hopeful adjectives alone never qualify, and neither does
+   the summary.
+2. Neither the headline nor the summary contains a term naming harm: `killed`,
+   `massacre`, `attack`, `raid`, `crisis`, `convicted`, and similar.
+3. It is not also filed under war or disasters, unless what it reports is peace
+   or a rescue.
 
-The second test is what matters. Without it, "aid reaches survivors of the
-massacre" and "breakthrough in murder investigation" both file as good news.
+Without these, "aid reaches survivors of the massacre" files as good news, and
+so did a real headline about military raids whose summary mentioned "released
+prisoners". That one and others like it are kept in `scripts/labels-test.mjs`.
 
-Items from r/UpliftingNews face the same two tests; the subreddit's own framing
+Items from r/UpliftingNews face the same tests; the subreddit's own framing
 is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 
 ---
@@ -388,6 +392,15 @@ npm run typecheck
 The worker and the browser bundle are typechecked separately and must be:
 `@cloudflare/workers-types` redefines DOM globals such as `Element.append`,
 which silently breaks every DOM call in the front end if they share a config.
+
+```bash
+npm run test:labels
+```
+
+Runs real headlines through the country, category and conflict rules. Most are
+there because the live site once labelled them wrongly. When you see another,
+add it to `scripts/labels-test.mjs`, fix the rule, and raise `LABELS_VERSION`
+in `worker/sources/fetchers.ts` so stories already stored are relabelled.
 
 ```bash
 npm run test:live

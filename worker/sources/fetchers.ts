@@ -43,6 +43,29 @@ export interface LiveSource {
   parse: (body: string) => Parsed;
 }
 
+/**
+ * Version of the labelling rules in lib/match.ts and lib/categorize.ts. Labels
+ * are stored with each item, so raise this when the rules change and the hub
+ * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
+ */
+export const LABELS_VERSION = 2;
+
+/** Applies the current rules to a stored item. */
+export function relabel(item: NewsItem): NewsItem {
+  const { countries, primary, matchedBy } = matchCountries(item.title, item.summary);
+  const { categories } = categorize(item.title, item.summary);
+  // A feed's own section also sets categories, and is not kept on the item, so
+  // earlier ones stay. Good news is the exception: it is only ever earned.
+  const earlier = item.categories.filter((c) => c !== 'good');
+  return {
+    ...item,
+    countries,
+    primaryCountry: primary,
+    matchedBy,
+    categories: [...new Set([...categories, ...earlier])].slice(0, 3),
+  };
+}
+
 /** Turns one feed entry into a NewsItem, or null if it is unusable. */
 function toNewsItem(
   entry: { title: string; link: string; publishedAt: string | null; summary: string | null; categories: string[] },

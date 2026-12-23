@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check how real headlines are labelled
+        run: npm run test:labels
+
       - name: Build
         run: npm run build
 

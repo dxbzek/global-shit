@@ -139,10 +139,6 @@ const emit = (resolution, outFile, dp) => {
         match: {
           names,
           demonyms: al.demonym || [],
-          // Short or dictionary-word names (Chad, Chile, Georgia, Jordan, Mali,
-          // Niger, Turkey) produce false positives alone, so they are only
-          // matched when another country signal is present in the same text.
-          requireContext: Boolean(al.requireContext) || formalName.length <= 4,
         },
       };
     }
@@ -165,7 +161,7 @@ export interface CountryRef {
   capital: string | null; continent: string | null;
   centroid: [number, number]; bbox: [number, number, number, number];
   areaRank: number;
-  match: { names: string[]; demonyms: string[]; requireContext: boolean };
+  match: { names: string[]; demonyms: string[] };
 }
 export const COUNTRIES: Record<string, CountryRef> = ${JSON.stringify(registry, null, 0)};
 export const COUNTRY_LIST: CountryRef[] = Object.values(COUNTRIES);

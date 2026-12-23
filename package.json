@@ -13,6 +13,7 @@
     "build:preview": "node scripts/build-countries.mjs && node scripts/build-preview.mjs",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json",
+    "test:labels": "node scripts/labels-test.mjs",
     "test:live": "node scripts/with-fixture.mjs node scripts/realtime-test.mjs",
     "test:ui": "node scripts/with-fixture.mjs node scripts/ui-test.mjs",
     "verify-sources": "node scripts/verify-sources.mjs",

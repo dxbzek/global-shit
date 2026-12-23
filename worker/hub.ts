@@ -6,7 +6,7 @@ import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
 import { errorMessage, fetchIfChanged, type FetchOptions, type Validators } from './lib/http';
-import { LIVE_SOURCES, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
+import { LABELS_VERSION, LIVE_SOURCES, relabel, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
 import { fetchLeaders, fetchRelations } from './sources/wikidata';
 import { fetchPrices } from './sources/markets';
 import { fetchConflicts } from './sources/conflicts';
@@ -106,6 +106,8 @@ interface HubMeta {
   visitedAt: number;
   /** Epoch ms the stories were last derived from the items. */
   derivedAt: number;
+  /** Which version of the labelling rules the stored items carry. */
+  labels?: number;
 }
 
 interface Arrival {
@@ -169,7 +171,22 @@ export class PulseHub extends DurableObject<Env> {
    * source unchanged and never look at the news at all.
    */
   private get items(): Map<string, NewsItem> {
-    return (this.loadedItems ??= new Map(this.store.readItems().map((i) => [i.id, i])));
+    return (this.loadedItems ??= this.loadItems());
+  }
+
+  private loadItems(): Map<string, NewsItem> {
+    const stored = this.store.readItems();
+    if (this.meta.labels === LABELS_VERSION) return new Map(stored.map((i) => [i.id, i]));
+
+    const items = new Map(stored.map((i) => [i.id, relabel(i)]));
+    this.meta.labels = LABELS_VERSION;
+    // A new revision, so a page that still holds the old labels reloads.
+    this.meta.revision += 1;
+    this.store.atomically(() => {
+      this.store.writeHours(new Set(stored.map((i) => hourOf(i.publishedAt))), items.values());
+      this.store.write('meta', this.meta);
+    });
+    return items;
   }
 
   /**

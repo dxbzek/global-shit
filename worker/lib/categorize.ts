@@ -76,7 +76,8 @@ const RULES: Rule[] = [
       'volcano', 'volcanic', 'eruption', 'heatwave', 'heat wave', 'blizzard',
       'storm surge', 'evacuated', 'evacuation', 'state of emergency',
       'death toll', 'rescuers', 'epidemic', 'outbreak', 'cholera', 'ebola',
-      'humanitarian crisis', 'displaced',
+      'humanitarian crisis', 'displaced', 'severe weather', 'winter storm',
+      'snowstorm', 'tropical storm', 'avalanche', 'extreme heat',
     ],
   },
   {
@@ -136,12 +137,18 @@ const PROTEST = /\bprotest|\bmarch(es|ing)?\b|\bdemonstrat|\brally\b|\brallies\b
 const UNREST_ONLY = new Set(['clashes', 'clash']);
 
 /**
+ * Trade disputes have truces too: "Can US and China maintain their brittle
+ * truce in 2027?" The word needs another hostility term beside it.
+ */
+const WEAK_ALONE = new Set(['truce']);
+
+/**
  * Hostility words used as metaphor. A trade war is not a war, and these
  * phrases were colouring peaceful countries: "Germany wants to avoid China
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b/i;
+  /\b(trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -157,7 +164,7 @@ const HISTORICAL =
  * a conflict zone on the strength of a speech.
  */
 const HYPOTHETICAL =
-  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bagainst war\b|\bwar[- ]?game/i;
+  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bagainst war\b|\bwar[- ]?game/i;
 
 /**
  * Who the hostilities belong to, as named in the headline.
@@ -196,7 +203,7 @@ export function hostilityOwnerPhrases(title: string): string[] {
   const PROPER = "[A-Z][\\w'\u2019-]*(?: [A-Z][\\w'\u2019-]*){0,2}";
   for (const re of [
     new RegExp(`(${PROPER})['\u2019]s (?:war|invasion|offensive|occupation)`, 'g'),
-    new RegExp(`(?:war|conflict|fighting|invasion|offensive|occupation) (?:in|with|against|on|of) (?:the )?(${PROPER})`, 'g'),
+    new RegExp(`(?:war|conflict|fighting|invasion|offensive|occupation|ceasefire|truce|shelling|bombing|(?:air ?|drone |missile )?strikes?) (?:in|with|against|on|of) (?:the )?(${PROPER})`, 'g'),
     new RegExp(`(${PROPER}) (?:war|conflict)\\b`, 'g'),
   ]) {
     for (const m of title.matchAll(re)) add(m);
@@ -224,36 +231,48 @@ export function activeHostilityTerms(title: string): string[] {
   // Civil unrest reported only as "clashes" is not armed conflict.
   if (hits.length && hits.every((h) => UNREST_ONLY.has(h)) && PROTEST.test(title)) return [];
 
+  if (hits.every((h) => WEAK_ALONE.has(h))) return [];
+
   return hits;
 }
 
 /**
  * Good news is deliberately the narrowest rule in the app, because a loose
- * one produces grim results. An item is only labelled good news when BOTH:
+ * one produces grim results. An item is only labelled good news when ALL of
+ * these hold:
  *
- *   1. it contains a term from GOOD_SIGNALS below (a concrete positive
- *      outcome, not merely a hopeful adjective), and
- *   2. it contains no term from GOOD_BLOCKERS, which name harm. This stops
- *      "aid reaches survivors of the massacre" and "breakthrough in murder
- *      investigation" from being filed as good news.
+ *   1. its headline contains a term from GOOD_SIGNALS below (a concrete
+ *      positive outcome, not merely a hopeful adjective). A summary is not
+ *      enough: "arrest campaign targeted released prisoners" sat under a
+ *      headline about military raids,
+ *   2. neither headline nor summary contains a term from GOOD_BLOCKERS, which
+ *      name harm. This stops "aid reaches survivors of the massacre" and
+ *      "breakthrough in murder investigation" from being filed as good news,
+ *   3. it is not also filed under war or disasters, unless what it reports is
+ *      peace or a rescue.
  *
- * Items from r/UpliftingNews still have to clear the same two tests; the
+ * Items from r/UpliftingNews still have to clear the same tests; the
  * subreddit's own framing is not treated as evidence.
  *
  * This rule is documented in the README under "How good news is labelled".
  */
 const GOOD_SIGNALS = [
-  'cure', 'cured', 'vaccine approved', 'breakthrough treatment', 'recovery',
-  'recovered', 'rescued', 'saved', 'survived', 'reunited', 'freed', 'released',
-  'peace deal', 'peace agreement', 'truce holds', 'aid delivered',
-  'donated', 'donation', 'fundraiser', 'record low poverty', 'lifted out of poverty',
-  'eradicated', 'declared free of', 'conservation success', 'population rebounds',
-  'species recovery', 'reforestation', 'cleaned up', 'restored', 'milestone',
-  'first time in', 'record number of', 'graduated', 'scholarship', 'award',
-  'prize', 'honoured', 'honored', 'breakthrough', 'discovery', 'successful launch',
-  'returns home', 'charges dropped', 'exonerated', 'acquitted', 'pardoned',
+  'cure', 'cured', 'vaccine approved', 'breakthrough treatment',
+  'medical breakthrough', 'scientific breakthrough', 'cancer-free',
+  'recovery', 'rescued', 'saved', 'saves lives', 'found alive', 'found safe',
+  'reunited', 'freed', 'peace deal', 'peace agreement', 'truce holds',
+  'aid delivered', 'donated', 'donates', 'fundraiser', 'free meals',
+  'record low poverty', 'lifted out of poverty', 'eradicated',
+  'declared free of', 'conservation success', 'population rebounds',
+  'species recovery', 'back from the brink', 'new species', 'reforestation',
+  'cleaned up', 'restored', 'historic milestone', 'scholarship', 'prize',
+  'honoured', 'honored', 'successful launch', 'returns home',
+  'charges dropped', 'exonerated', 'acquitted', 'pardoned',
   'life expectancy rose', 'emissions fell', 'crime fell', 'unemployment fell',
 ];
+
+/** Good news that is naturally told beside a war or a disaster. */
+const GOOD_DESPITE = ['peace deal', 'peace agreement', 'truce holds', 'aid delivered', 'rescued', 'reunited'];
 
 const GOOD_BLOCKERS = [
   'killed', 'dead', 'death', 'deaths', 'died', 'dies', 'murder', 'murdered',
@@ -265,6 +284,9 @@ const GOOD_BLOCKERS = [
   'convicted', 'sentenced', 'jailed', 'arrested', 'war', 'strike', 'invasion',
   'lawsuit', 'sues', 'banned', 'warning', 'warns', 'threat', 'threatens',
   'crisis', 'scandal', 'resign', 'layoffs', 'bankruptcy', 'protest',
+  'arrest', 'raid', 'raided', 'detained', 'prisoner', 'crime', 'drug',
+  'accused', 'charged', 'body', 'bodies', 'grim', 'fewer', 'squeeze',
+  'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls',
 ];
 
 /** Word-boundary term test that tolerates multi-word phrases. */
@@ -308,9 +330,11 @@ export function categorize(
   }
 
   // The good-news rule, applied last so it can see nothing else first.
-  const goodHits = GOOD_SIGNALS.filter((t) => contains(text, t));
-  const blockers = GOOD_BLOCKERS.filter((t) => contains(text, t));
-  if (goodHits.length > 0 && blockers.length === 0) {
+  const headline = ` ${title.toLowerCase()} `;
+  const goodHits = GOOD_SIGNALS.filter((t) => contains(headline, t));
+  const blocked = GOOD_BLOCKERS.some((t) => contains(text, t));
+  const grim = (scores.has('war') || scores.has('disasters')) && !goodHits.some((t) => GOOD_DESPITE.includes(t));
+  if (goodHits.length > 0 && !blocked && !grim) {
     scores.set('good', 4 * goodHits.length);
     why.good = goodHits.slice(0, 5);
   }
