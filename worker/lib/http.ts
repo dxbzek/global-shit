@@ -129,7 +129,7 @@ async function fetchOnce(
     }
     const body = await res.text();
     if (!res.ok) {
-      throw new HttpError(`HTTP ${res.status}: ${body.slice(0, 160).trim()}`, res.status);
+      throw new HttpError(`HTTP ${res.status}: ${excerpt(body)}`, res.status);
     }
     const etag = res.headers.get('etag');
     const lastModified = res.headers.get('last-modified');
@@ -155,8 +155,20 @@ export async function fetchJson<T>(url: string, options: FetchOptions = {}): Pro
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new HttpError(`expected JSON, got: ${text.slice(0, 160).trim()}`, 0);
+    throw new HttpError(`expected JSON, got: ${excerpt(text)}`, 0);
   }
+}
+
+/**
+ * What an upstream said went wrong, fit for the public health page. An error
+ * page in HTML or XML is reduced to its title: the rest is markup, and some
+ * repeat the full request address, which for a keyed API includes the key.
+ */
+function excerpt(body: string): string {
+  const text = body.trim();
+  if (!text) return 'empty response';
+  if (!text.startsWith('<')) return text.slice(0, 160).trim();
+  return /<title[^>]*>([^<]{1,100})/i.exec(text)?.[1]?.trim() || 'an error page';
 }
 
 /** Normalises any thrown value into a short message fit for SourceHealth. */

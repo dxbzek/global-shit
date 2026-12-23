@@ -39,6 +39,20 @@ interface EiaRow {
   'series-description'?: string;
 }
 
+/** EIA keys are 40 letters and digits. */
+const KEY_SHAPE = /^[A-Za-z0-9]{40}$/;
+
+/**
+ * Says what to do about a refusal. EIA's front door answers "Access Denied"
+ * for reasons of its own, before any key is read; a real key problem comes
+ * back as JSON.
+ */
+function explain(error: string, apiKey: string): string {
+  if (!KEY_SHAPE.test(apiKey.trim())) return `${error} (EIA_API_KEY is set, but it is not shaped like an EIA key)`;
+  if (/^HTTP 403: Access Denied/.test(error)) return `${error} (refused before the key was read; it will be tried again)`;
+  return error;
+}
+
 /**
  * Fetches the latest two observations for one series. Two, not one, so the
  * change against the previous published value can be computed from the source
@@ -50,7 +64,7 @@ async function fetchSeries(
   opts: FetchOptions,
 ): Promise<{ quote: PriceQuote | null; error: string | null; url: string }> {
   const url = `${def.base}?${new URLSearchParams({
-    api_key: apiKey,
+    api_key: apiKey.trim(),
     frequency: 'daily',
     'data[0]': 'value',
     'facets[series][]': def.series,
@@ -60,7 +74,7 @@ async function fetchSeries(
   })}`;
 
   try {
-    const json = await fetchJson<{ response?: { data?: EiaRow[] } }>(url, { ...opts, cacheTtl: 600 });
+    const json = await fetchJson<{ response?: { data?: EiaRow[] } }>(url, opts);
     const rows = json.response?.data ?? [];
     const latest = rows[0];
     if (!latest?.period || latest.value == null) {
@@ -103,7 +117,7 @@ async function fetchSeries(
       url,
     };
   } catch (err) {
-    return { quote: null, error: errorMessage(err), url };
+    return { quote: null, error: explain(errorMessage(err), apiKey), url };
   }
 }
 

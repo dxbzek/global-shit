@@ -150,6 +150,13 @@ object until midnight UTC rather than charging you.
 There is no cron trigger. The object wakes itself with an alarm, and a request
 restarts it if it ever stops.
 
+### Deploying on push
+
+Cloudflare can build and deploy this repository itself: in the dashboard, open
+the worker, then Settings, Builds, and connect the repository. The build
+command is `npm run build` and the deploy command is `npx wrangler deploy`.
+Every push to the branch chosen there goes live.
+
 ## Keys
 
 All keys live on the server. None is ever sent to the browser. See

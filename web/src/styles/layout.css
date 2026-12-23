@@ -209,7 +209,10 @@
 /* Cesium fills this in with whatever the active imagery asks to be shown. */
 .credits { font-size: 10.5px; line-height: 1.4; color: var(--ink-faint); }
 .credits .cesium-credit-logoContainer { display: none !important; }
+/* Cesium pins its own box to the corner of the page; it belongs in this line. */
+.credits .cesium-widget-credits { display: inline; position: static; padding: 0; color: inherit; font-size: inherit; text-shadow: none; }
 .credits::before { content: 'Map: Natural Earth. '; }
+.credits[data-imagery='esri']::before { content: 'Map: Natural Earth. Satellite imagery: Esri. '; }
 .credits[data-fallback]::before { content: 'Map: Natural Earth. Satellite imagery is not loading. '; }
 .credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credits .cesium-credit-expand-link { margin-left: 4px; cursor: pointer; }

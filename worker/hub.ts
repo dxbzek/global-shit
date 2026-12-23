@@ -45,6 +45,9 @@ const CONCURRENCY = 6;
 /** How long a sweep waits for slow sources before publishing what it has. */
 const FLUSH_MS = 2500;
 
+/** How long a source marked slow has to answer. */
+const SLOW_TIMEOUT_MS = 30_000;
+
 /** Re-derive at least this often, so counts and windows age correctly. */
 const REDERIVE_MS = 5 * 60_000;
 
@@ -133,6 +136,8 @@ export class PulseHub extends DurableObject<Env> {
   private loadedItems: Map<string, NewsItem> | null = null;
   private derived: Rollup | null = null;
   private sweeping = false;
+  /** Slow sources being asked right now. */
+  private readonly apart = new Set<string>();
   private referencing = false;
   private nextSweepAt: number | null = null;
 
@@ -338,7 +343,10 @@ export class PulseHub extends DurableObject<Env> {
       if (batch.length) this.absorb(batch);
     };
 
-    const queue = [...due];
+    // Waiting for these would hold back the next sweep, and with it the wires.
+    for (const source of due) if (source.slow) this.ctx.waitUntil(this.askApart(source));
+
+    const queue = due.filter((source) => !source.slow);
     const lane = async () => {
       for (let source = queue.shift(); source; source = queue.shift()) {
         const parsed = await this.ask(source);
@@ -392,6 +400,7 @@ export class PulseHub extends DurableObject<Env> {
 
     const options: FetchOptions = {
       bridge: this.env.FETCH_BRIDGE,
+      ...(source.slow ? { timeoutMs: SLOW_TIMEOUT_MS } : {}),
       ...(source.headers ? { headers: source.headers } : {}),
       ...(source.retries === undefined ? {} : { retries: source.retries }),
       ...(source.retryStatuses === undefined ? {} : { retryStatuses: source.retryStatuses }),
@@ -413,6 +422,21 @@ export class PulseHub extends DurableObject<Env> {
       state.restUntil = started + Math.min(30 * 60_000, source.every * 1000 * 2 ** state.failures) * this.scale();
       state.health = health(false, 0, errorMessage(err));
       return null;
+    }
+  }
+
+  /** Asks a slow source on its own and publishes whatever it brings. */
+  private async askApart(source: LiveSource): Promise<void> {
+    if (this.apart.has(source.id)) return;
+    this.apart.add(source.id);
+    try {
+      const parsed = await this.ask(source);
+      if (parsed) this.absorb([{ source, parsed }]);
+      this.store.write('sources', this.sources);
+    } catch (err) {
+      console.error(`${source.id} failed:`, err);
+    } finally {
+      this.apart.delete(source.id);
     }
   }
 

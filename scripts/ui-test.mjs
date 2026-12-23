@@ -97,6 +97,13 @@ async function atDesk(browser) {
 
   await check('imagery is credited on screen', async () => {
     must(/Natural Earth/.test(await page.locator('#credits').evaluate((n) => getComputedStyle(n, '::before').content)), 'no credit');
+    // Cesium pins its credits to the corner of the page unless told otherwise.
+    const stray = await page.evaluate(() => {
+      const line = document.querySelector('.stage-foot').getBoundingClientRect();
+      const box = document.querySelector('.cesium-widget-credits').getBoundingClientRect();
+      return box.width > 0 && (box.left < line.left || box.right > line.right || box.top < line.top);
+    });
+    must(!stray, 'the credit sits outside its line');
   });
 
   await check('a story shows how well evidenced it is, and by whom', async () => {

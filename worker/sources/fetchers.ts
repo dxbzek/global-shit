@@ -36,6 +36,8 @@ export interface LiveSource {
   every: number;
   /** False where the URL rotates, so last time's validators mean nothing. */
   conditional: boolean;
+  /** Slow to answer: asked beside the sweep, and given longer to reply. */
+  slow?: boolean;
   retries?: number | undefined;
   retryStatuses?: readonly number[] | undefined;
   parse: (body: string) => Parsed;
@@ -178,6 +180,8 @@ const gdeltSource: LiveSource = {
     }),
   every: 60,
   conditional: false,
+  // A search over a day of the world's press, commonly 10 to 20 seconds.
+  slow: true,
   parse: (text) => {
     // GDELT answers malformed or throttled queries with a bare message.
     if (!text.trimStart().startsWith('{')) throw new HttpError(text.slice(0, 120).trim() || 'empty response', 0);

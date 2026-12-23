@@ -308,6 +308,7 @@ export class Globe {
       layer.brightness = 0.78;
       layer.saturation = 0.62;
       layer.contrast = 1.1;
+      if (source === 'esri') this.opts.credits.dataset['imagery'] = 'esri';
       this.render();
     } catch (err) {
       if (source !== 'esri') await this.setImagery('esri');
