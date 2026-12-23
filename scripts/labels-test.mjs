@@ -231,6 +231,21 @@ for (const group of SAME_WITH_SUMMARIES) {
   check(![...a].some((id) => b.has(id)), 'two battles stay two stories');
 }
 
+// A report left out while its story was still small, and taken in at the end.
+{
+  const RUSSIAN_BARRAGE = [
+    ['Ukraine: Christmas holiday ceasefire goes into effect', 'A much-awaited Christmas ceasefire has gone into effect in Ukraine. The hours leading up to the break were anything but peaceful, however, with Russia pummeling the capital Kyiv.', '21:24'],
+    ['Russian Missile and Drone Barrage Kills 17 Across Ukraine Ahead of Ceasefire', 'Russian missile and drone strikes killed 17 people and injured dozens across Ukraine just hours before a planned Christmas ceasefire. Zelensky said Moscow launched 76 missiles and more than 240 drones', '21:00'],
+    ['Deadly Russian Strikes Hit Kyiv Hours Before Planned Christmas Cease-Fire', 'Ukrainian emergency crews raced to put out fires in Kyiv after Russian missile and drone strikes on December 23 that left at least seven people dead.', '18:23'],
+    ['France hits out at Russian strikes on Ukraine ahead of Christmas ceasefire', 'France on Wednesday condemned a wave of Russian strikes on Ukraine that killed at least 18 people and caused widespread power cuts in the capital Kyiv, hours before a Christmas ceasefire was due to', '15:55'],
+    ['Russia launches heavy missile attack on Ukraine hours before Christmas ceasefire', 'In the city of Zaporizhzhia, nine people were killed in overnight and morning attacks.', '09:11'],
+    ['Russian missile strike kills two in Kyiv a day before Christmas ceasefire, leaving parts of the city without power, heating, and water', 'A Russian missile attack on Kyiv killed two people and injured another 18 overnight on December 23, the State Emergency Service of Ukraine said.', '08:15'],
+    ['At Least 19 Killed Across Ukraine As Russia Launches Attacks Ahead Of Christmas Cease-Fire', "Russia's ballistic missile and drone attacks on Ukraine killed at least nine people and injured more than 20 others, just hours before a Christmas cease-fire is set to take hold.", '07:44'],
+  ];
+  const all = clusterStories(RUSSIAN_BARRAGE.map(([t, summary, at], n) => ({ ...report(t, `outlet-${n}`, n), summary, publishedAt: `2026-12-23T${at}:00.000Z` })));
+  check(all.length === 1, 'a report left out early joins its story once the story is known');
+}
+
 // Statuses, from the reports to the colour on the globe.
 const statusOf = (iso2, ...reports) =>
   deriveStatuses({
@@ -242,6 +257,7 @@ const STATUSES = [
   ['the same strike, one owner twice', 'YE', 'unknown', ['Houthis and Yemen government trade blame after strike kills 17', 'a'], ['Yemen’s Houthis say Saudi strike kills at least 19 at civilian camp', 'a']],
   ['two landslides, two owners', 'PE', 'unknown', ['Dozens killed in second deadly mudslide in Peru in a week', 'a'], ['Death toll from landslide in southern Peru climbs to 34', 'b']],
   ['one shooting by gunmen', 'AU', 'tension', ['Gunmen open fire at Sydney shopping centre in Australia', 'a'], ['Gunmen open fire in Sydney shopping centre, Australia police say', 'b']],
+  ['street clashes, twice', 'BD', 'tension', ['Clashes in Bangladesh leave dozens hurt before former leader returns', 'a'], ['Fresh clashes reported in Bangladesh capital overnight', 'b']],
   ['another country\'s war', 'QA', 'unknown', ['Chinese firm to build rail tunnels in Qatar amid Iran war', 'a'], ['Qatar signs rail tunnel deal amid Iran war', 'b']],
   [
     'one great battle, eight owners', 'UA', 'conflict',

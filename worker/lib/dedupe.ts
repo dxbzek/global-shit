@@ -194,6 +194,9 @@ const DAILY = /\b(?:shares|stocks|dollar|won|yen|rupee|index)\b.*\b(?:opens?|clo
 /** Below this, a headline is taken out of a group it was put in. */
 const STAYS_AT = 0.36;
 
+/** With this many reports, what a story is about is settled, and one more claims nothing new. */
+const ESTABLISHED = 6;
+
 /** Items this far apart in time are different events even if worded alike. */
 const MERGE_WINDOW_MS = 36 * 60 * 60 * 1000;
 
@@ -261,7 +264,7 @@ export function clusterStories(items: NewsItem[]): Story[] {
   }
   // Twice, because two clusters can start on either side of an event before the
   // headline that joins them arrives.
-  return sift(settle(merge(sift(merge(singles)), MERGE_GROUPS_AT))).map(toStory);
+  return adopt(sift(settle(merge(sift(merge(singles)), MERGE_GROUPS_AT)))).map(toStory);
 }
 
 /**
@@ -296,6 +299,41 @@ function sift(clusters: Cluster[]): Cluster[] {
     out.push(rest.reduce(join, alone(first!)), ...strays.map(alone));
   }
   return out;
+}
+
+/**
+ * Gives each report still on its own a last look at the large groups. While
+ * those were forming, the few headlines they had may not have been its like:
+ * "Russian missiles slam Ukraine before Christmas ceasefire" was compared with
+ * four about the ceasefire, before the forty about the missiles joined them.
+ */
+function adopt(clusters: Cluster[]): Cluster[] {
+  const known = clusters.filter((c) => c.members.length >= ESTABLISHED);
+  const taken = new Map<Cluster, Cluster>();
+  for (const one of clusters) {
+    if (one.members.length > 1 || DAILY.test(one.members[0]!.title)) continue;
+    let best = MERGE_AT;
+    for (const group of known) {
+      if (Math.abs(group.newestMs - one.newestMs) > MERGE_WINDOW_MS) continue;
+      if (one.countries.size && group.countries.size && ![...one.countries].some((x) => group.countries.has(x))) continue;
+      let product = 0;
+      let shared = 0;
+      for (const [word, weight] of one.vector) {
+        const theirs = group.vector.get(word);
+        if (theirs === undefined) continue;
+        product += weight * theirs;
+        shared += 1;
+      }
+      const headlines = product / Math.sqrt(one.square * group.square);
+      if (shared < 2 || headlines < HEADLINES_AT_LEAST) continue;
+      const score = headlines + summaries(one, group);
+      if (score < best) continue;
+      best = score;
+      taken.set(one, group);
+    }
+  }
+  for (const [one, group] of taken) join(group, one);
+  return clusters.filter((c) => !taken.has(c));
 }
 
 /** How alike one report is to the others in its group. */

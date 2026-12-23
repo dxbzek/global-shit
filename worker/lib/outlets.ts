@@ -53,6 +53,8 @@ const O = (domain: string, name: string, owner: string, country: string | null):
  *   - Al Arabiya, Arab News, The New Arab, The Times of Israel, The Jordan
  *     Times, Ahram, Daily Sabah and others refuse automated readers with a 403.
  *     The README lists them.
+ *   - Dawn, The Korea Herald and the Philippine Inquirer answer anyone but
+ *     Cloudflare, which is where this runs.
  *   - CNN, The Peninsula, Rudaw, Nation and The Jakarta Post publish no feed.
  * Adding an outlet means adding one entry here plus a probe in the harness.
  */
@@ -178,7 +180,6 @@ const WORLD_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
   wide('straitstimes', 'https://www.straitstimes.com/news/world/rss.xml', O('straitstimes.com', 'The Straits Times', 'SPH Media', 'SG')),
   wide('ndtv-world', 'https://feeds.feedburner.com/ndtvnews-world-news', O('ndtv.com', 'NDTV', 'Adani Group', 'IN')),
   wide('indianexpress', 'https://indianexpress.com/section/world/feed/', O('indianexpress.com', 'The Indian Express', 'The Indian Express Group', 'IN')),
-  wide('dawn', 'https://www.dawn.com/feeds/home', O('dawn.com', 'Dawn', 'Dawn Media Group', 'PK')),
   wide('diplomat', 'https://thediplomat.com/feed/', O('thediplomat.com', 'The Diplomat', 'The Diplomat', 'US')),
   wide('smh-world', 'https://www.smh.com.au/rss/world.xml', O('smh.com.au', 'The Sydney Morning Herald', 'Nine Entertainment', 'AU')),
   wide('nzherald', 'https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/world/?outputType=xml&_website=nzh', O('nzherald.co.nz', 'The New Zealand Herald', 'NZME', 'NZ')),
@@ -229,14 +230,12 @@ const LOCAL_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
   local('clubofmozambique', 'https://clubofmozambique.com/feed/', O('clubofmozambique.com', 'Club of Mozambique', 'Club of Mozambique', 'MZ')),
   local('namibian', 'https://www.namibian.com.na/feed/', O('namibian.com.na', 'The Namibian', 'Namibia Media Trust', 'NA')),
   // Asia and the Pacific
-  local('koreaherald', 'https://www.koreaherald.com/rss/newsAll', O('koreaherald.com', 'The Korea Herald', 'Herald Corporation', 'KR')),
   local('koreatimes', 'https://feed.koreatimes.co.kr/k/allnews.xml', O('koreatimes.co.kr', 'The Korea Times', 'Hankook Ilbo', 'KR')),
   local('nknews', 'https://www.nknews.org/feed/', O('nknews.org', 'NK News', 'Korea Risk Group', 'KR')),
   local('dailynk', 'https://www.dailynk.com/english/feed/', O('dailynk.com', 'Daily NK', 'Daily NK', 'KR')),
   local('mainichi', 'https://mainichi.jp/rss/etc/english_latest.rss', O('mainichi.jp', 'The Mainichi', 'Mainichi Newspapers', 'JP')),
   local('focustaiwan', 'https://feeds.feedburner.com/rsscna/engnews', O('focustaiwan.tw', 'Focus Taiwan', 'Central News Agency', 'TW')),
   local('hkfp', 'https://hongkongfp.com/feed/', O('hongkongfp.com', 'Hong Kong Free Press', 'Hong Kong Free Press', 'HK')),
-  local('inquirer', 'https://www.inquirer.net/fullfeed/', O('inquirer.net', 'Philippine Daily Inquirer', 'Inquirer Group', 'PH')),
   local('rappler', 'https://www.rappler.com/feed/', O('rappler.com', 'Rappler', 'Rappler', 'PH')),
   local('philstar', 'https://www.philstar.com/rss/headlines', O('philstar.com', 'The Philippine Star', 'PhilStar Media Group', 'PH')),
   local('vnexpress', 'https://e.vnexpress.net/rss/news.rss', O('vnexpress.net', 'VnExpress', 'FPT', 'VN')),

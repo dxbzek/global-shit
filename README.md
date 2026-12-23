@@ -232,7 +232,8 @@ A country is marked at war or in conflict only when:
 - **a named conflict dataset says so** (UCDP, or ACLED if configured), or
 - **two or more independently owned news outlets** reported fighting there in
   the last 7 days, in more than one story. One incident is **tension**, unless
-  six or more owners report it.
+  six or more owners report it, and so are street clashes however often they
+  are reported.
 
 Each report is judged by its own headline. It counts only when that headline
 describes fighting, and for the country it places the fighting in. Deaths alone
@@ -440,6 +441,7 @@ Left out deliberately, rather than left in to fail quietly:
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
 | Al Arabiya, Arab News, The New Arab, Arabian Business, Zawya, The Arab Weekly, Muscat Daily, Ahram, The Jordan Times, The Times of Israel, Morocco World News, Daily Sabah | Refuse automated readers (403) |
 | CNBC, The Telegraph, USA Today, Politico Europe | The same |
+| Dawn, The Korea Herald, Philippine Daily Inquirer | Answer everybody but Cloudflare, where this runs (403) |
 | WAM, KUNA, QNA and BNA, the Gulf's state agencies | No feed that answers |
 | CNN, The Peninsula, Rudaw, Nation, The Jakarta Post | No feed, or one that stopped updating |
 | Stooq | Connection reset on every request |

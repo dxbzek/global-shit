@@ -208,9 +208,9 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
     if (ev.owners.size < MIN_INDEPENDENT_OWNERS) continue;
 
     const war = ev.owners.size >= WAR_OWNER_FLOOR && ev.reports.size >= WAR_REPORT_FLOOR && ev.callItWar.size >= WAR_NAMED_FLOOR;
-    const more = ev.stories.size >= CONFLICT_STORY_FLOOR;
-    const large = ev.owners.size >= WAR_OWNER_FLOOR && [...ev.terms].some((t) => !MAYBE_CRIME.has(t));
-    const status: ConflictStatus = war ? 'war' : more || large ? 'conflict' : 'tension';
+    const armed = [...ev.terms].some((t) => !MAYBE_CRIME.has(t));
+    const several = ev.stories.size >= CONFLICT_STORY_FLOOR || ev.owners.size >= WAR_OWNER_FLOOR;
+    const status: ConflictStatus = war ? 'war' : armed && several ? 'conflict' : 'tension';
 
     const outletList = [...ev.owners].slice(0, 4).join(', ');
     const termList = [...ev.terms].slice(0, 4).join(', ');

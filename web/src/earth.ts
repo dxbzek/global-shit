@@ -144,6 +144,11 @@ const SURVEY = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi';
 
 type Box = readonly [west: number, south: number, east: number, north: number];
 
+interface Survey {
+  box: Box;
+  detail: number;
+}
+
 export interface EarthOptions {
   /** Device pixels to a CSS pixel. Decides how large a picture is worth having. */
   density: number;
@@ -157,7 +162,9 @@ export interface EarthOptions {
 export class Earth {
   readonly material: Material;
   private readonly most: number;
-  private survey: { box: Box; detail: number } | null = null;
+  private survey: Survey | null = null;
+  /** One on its way. */
+  private coming: Survey | null = null;
   private asked: AbortController | null = null;
   private night = true;
   private sun: Cartesian3;
@@ -240,10 +247,14 @@ export class Earth {
     const middle = Cartesian3.fromDegrees((west + east) / 2, (south + north) / 2);
     if (Cartesian3.dot(Cartesian3.normalize(middle, middle), this.sun) > 0.12) return;
 
-    const have = this.survey;
     const wanted = (this.scene.canvas.clientHeight * this.options.density) / (north - south);
-    const covered = have && have.box[0] <= west && have.box[1] <= south && have.box[2] >= east && have.box[3] >= north;
-    if (covered && have.detail >= Math.min(SURVEY_DETAIL, wanted) * 0.6) return;
+    const serves = (s: Survey | null) =>
+      s !== null &&
+      s.box[0] <= west && s.box[1] <= south && s.box[2] >= east && s.box[3] >= north &&
+      s.detail >= Math.min(SURVEY_DETAIL, wanted) * 0.6;
+    // One already asked for will do too. The view goes on settling by less than
+    // a pixel, and starting over each time kept the picture from ever arriving.
+    if (serves(this.survey) || serves(this.coming)) return;
 
     // A little more than is in view, so a nudge does not need another.
     const spare = 0.18;
@@ -262,6 +273,7 @@ export class Earth {
   private async fetchSurvey(box: Box, detail: number, width: number, height: number): Promise<void> {
     this.asked?.abort();
     const asked = (this.asked = new AbortController());
+    const coming = (this.coming = { box, detail });
     const query = new URLSearchParams({
       SERVICE: 'WMS',
       REQUEST: 'GetMap',
@@ -298,6 +310,8 @@ export class Earth {
       this.fadeIn();
     } catch {
       // Moved on, or NASA cannot be reached. The world picture still shows.
+    } finally {
+      if (this.coming === coming) this.coming = null;
     }
   }
 
