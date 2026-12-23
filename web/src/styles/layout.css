@@ -24,9 +24,19 @@
 
 .brand {
   flex: none;
-  font-size: 21px;
-  letter-spacing: -0.015em;
+  font-size: 27px;
+  line-height: 1;
+  letter-spacing: -0.024em;
   white-space: nowrap;
+}
+
+.today {
+  flex: none;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--ink-dim);
+  border-left: 1px solid var(--rule-strong);
 }
 
 .live-wrap { position: relative; flex: none; }
@@ -76,8 +86,8 @@
 
 .search input {
   width: 100%;
-  height: 34px;
-  padding: 0 34px 0 11px;
+  height: 36px;
+  padding: 0 34px 0 12px;
   font: inherit;
   font-size: 13.5px;
   color: var(--ink);
@@ -94,8 +104,8 @@
 
 .search kbd {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 9px;
+  right: 9px;
   width: 18px;
   height: 18px;
   font: 500 11px/17px var(--sans);
@@ -154,7 +164,7 @@
 
 .pane-head {
   flex: none;
-  padding: 15px var(--gutter) 13px;
+  padding: 18px var(--gutter) 13px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -162,10 +172,10 @@
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin-bottom: 11px;
+  margin-bottom: 12px;
 }
 .pane-title > :last-child { margin-left: auto; }
-.pane-title h2 { font-size: 21px; line-height: 1.2; }
+.pane-title h2 { font-size: 25px; line-height: 1.1; letter-spacing: -0.018em; }
 .pane-count { font-size: 12px; color: var(--ink-faint); }
 
 .pane-scroll {
@@ -174,6 +184,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* The feed keeps the reader's place itself. See ui/feed.ts. */
+.pane-latest .pane-scroll { overflow-anchor: none; }
 
 /* --- the globe ----------------------------------------------------------- */
 
@@ -212,9 +225,9 @@
 .credits .cesium-credit-logoContainer { display: none !important; }
 /* Cesium pins its own box to the corner of the page; it belongs in this line. */
 .credits .cesium-widget-credits { display: inline; position: static; padding: 0; color: inherit; font-size: inherit; text-shadow: none; }
-.credits::before { content: 'Map: Natural Earth. '; }
-.credits[data-imagery='esri']::before { content: 'Map: Natural Earth. Satellite imagery: Esri. '; }
-.credits[data-fallback]::before { content: 'Map: Natural Earth. Satellite imagery is not loading. '; }
+.credits::before { content: 'Map: Natural Earth. City lights: NASA. '; }
+.credits[data-imagery='esri']::before { content: 'Map: Natural Earth. Satellite imagery: Esri. City lights: NASA. '; }
+.credits[data-fallback]::before { content: 'Map: Natural Earth. City lights: NASA. Satellite imagery is not loading. '; }
 .credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credits .cesium-credit-expand-link { margin-left: 4px; cursor: pointer; }
 
@@ -225,34 +238,36 @@
   z-index: 4;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  border: 1px solid var(--rule);
 }
 .map-tools > button {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   color: var(--ink-dim);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  touch-action: manipulation;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
-.map-tools > button + button { border-top: 1px solid var(--rule); }
+.map-tools > button + button { border-top: 0; }
+/* Zoom is one control; the two under it are others. */
+.map-tools > #zoom-home { margin-top: 10px; border-top: 1px solid var(--rule); }
+.map-tools > button:active { color: var(--bg); background: var(--ink); }
 .map-tools > button:hover,
 .map-tools > button[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
 .map-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
+/* A caption in the empty corner of the frame, clear of the globe itself. */
 .hint {
   position: absolute;
-  inset: auto 0 16px;
-  width: fit-content;
-  max-width: calc(100% - 36px);
-  margin-inline: auto;
-  padding: 9px 14px;
-  font-size: 13px;
-  text-align: center;
-  text-wrap: balance;
+  top: 18px;
+  left: var(--gutter);
+  max-width: 170px;
+  font: 400 15px/1.4 var(--serif);
+  text-wrap: pretty;
   color: var(--ink-dim);
-  background: var(--bg);
-  border: 1px solid var(--rule);
+  pointer-events: none;
   animation: fade-in var(--t-slow) var(--ease) 900ms backwards;
 }
 
@@ -269,8 +284,18 @@
 
 /* --- narrower desktops --------------------------------------------------- */
 
+@media (min-width: 1680px) {
+  :root { --left-w: 300px; --right-w: 480px; }
+}
+
+@media (max-width: 1380px) {
+  .today { display: none; }
+  /* The globe fills the frame, so the caption goes under it. */
+  .hint { inset: auto var(--gutter) 10px; max-width: none; font-size: 13px; text-align: center; text-wrap: balance; }
+}
+
 @media (max-width: 1240px) {
-  :root { --left-w: 232px; --right-w: 368px; --gutter: 15px; }
+  :root { --left-w: 236px; --right-w: 384px; --gutter: 16px; }
   .price-change { display: none; }
 }
 
@@ -284,7 +309,7 @@
   :root { --bar-h: calc(54px + env(safe-area-inset-top)); --gutter: 16px; --sheet-head-h: 58px; }
 
   .topbar { gap: 12px; padding-top: env(safe-area-inset-top); }
-  .brand { font-size: 19px; }
+  .brand { font-size: 21px; }
   .search { flex: 1 1 0; min-width: 0; }
   .search input { height: 38px; padding-right: 11px; font-size: 16px; }
   .search kbd { display: none; }
@@ -310,20 +335,23 @@
     border-top: 1px solid var(--rule-strong);
     border-bottom: 1px solid var(--rule);
     cursor: grab;
+    user-select: none;
     touch-action: none;
   }
   .sheet-grip {
     flex: none;
-    width: 34px;
-    height: 3px;
-    margin: 7px auto 0;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 0;
     background: var(--rule-strong);
   }
   .sheet-head [role='tablist'] { display: flex; flex: 1; gap: 22px; padding: 0 var(--gutter); }
   .sheet-head [role='tab'] {
-    font: 600 18px var(--serif);
+    font: 600 19px var(--serif);
+    letter-spacing: -0.01em;
     color: var(--ink-faint);
     border-bottom: 2px solid transparent;
+    touch-action: none;
   }
   .sheet-head [role='tab'][aria-selected='true'] { color: var(--ink); border-color: var(--ink); }
 
@@ -334,10 +362,12 @@
     height: calc(var(--sheet-h) - var(--sheet-head-h));
     border: 0;
   }
-  .sheet-head,
-  .pane { transition: height var(--t-base) var(--ease-out), bottom var(--t-base) var(--ease-out); }
-  .is-dragging .sheet-head,
-  .is-dragging .pane { transition: none; }
+  /* Moving, it is slid rather than resized. See ui/sheet.ts. */
+  [data-sheet-lifted] :is(.sheet-head, .pane) {
+    transform: translateY(var(--sheet-y));
+    will-change: transform;
+  }
+  .is-settling :is(.sheet-head, .pane) { transition: transform 320ms var(--ease-out); }
 
   [data-tab='latest'] .pane-countries,
   [data-tab='countries'] .pane-latest { display: none; }
@@ -356,6 +386,7 @@
   [data-country] { --sheet-head-h: 19px; }
   [data-country] .sheet-head { border-bottom: 0; }
   [data-country] .sheet-head [role='tablist'] { display: none; }
+  /* Its own way in would fight with the sheet's. */
   .pane-country { z-index: 12; animation-name: fade-in; }
 
   #pulse { display: none; }
@@ -364,7 +395,7 @@
   .map-tools > button { width: 42px; height: 42px; }
   #zoom-in,
   #zoom-out { display: none; }
-  .map-tools > #layers-toggle { border-top: 1px solid var(--rule); }
+  .map-tools > #zoom-home { margin-top: 0; }
   /* No room for it, and tapping a globe needs no introduction. */
   .hint { display: none; }
   .toasts { inset: 10px 10px auto; }

@@ -491,7 +491,14 @@ export class PulseHub extends DurableObject<Env> {
           if (was.via !== source.id) continue;
           // Slightly ahead of now: keep the time it was first given here.
           const publishedAt = at > now ? was.publishedAt : item.publishedAt;
-          if (was.title === item.title && was.summary === item.summary && was.publishedAt === publishedAt) continue;
+          if (
+            was.title === item.title &&
+            was.summary === item.summary &&
+            was.image === item.image &&
+            was.publishedAt === publishedAt
+          ) {
+            continue;
+          }
           dirty.add(hourOf(was.publishedAt));
           dirty.add(hourOf(publishedAt));
           merged.set(item.id, { ...item, publishedAt, via: source.id, ...(was.seenAt ? { seenAt: was.seenAt } : {}) });

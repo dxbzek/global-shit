@@ -1,0 +1,286 @@
+/**
+ * Whether the globe moves the way a hand expects.
+ *
+ *   npm run test:motion
+ *
+ * Runs the camera on its own against a pretend screen and clock, so it is exact
+ * and takes a second: the ground stays under the finger, nothing starts or
+ * stops with a lurch, and any movement can be interrupted by another.
+ */
+import { build } from 'esbuild';
+const built = await build({ entryPoints: ['web/src/rig.ts'], write: false, format: 'esm', bundle: true, logLevel: 'error' });
+const { Rig } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+const W = 750,
+  H = 730,
+  R = 6371000,
+  f = H / 2 / Math.tan(Math.PI / 6),
+  deg = 180 / Math.PI;
+let clock = 1000;
+performance.now = () => clock;
+function make(view, opts = {}) {
+  const on = {};
+  const surface = {
+    style: {},
+    clientWidth: W,
+    clientHeight: H,
+    addEventListener: (t, h) => (on[t] = h),
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    setPointerCapture() {},
+  };
+  const taps = [];
+  const rig = new Rig(
+    { surface, focal: () => f, apply() {}, reducedMotion: false, onTap: (x, y) => taps.push([x, y]), onTake() {}, ...opts },
+    view,
+  );
+  rig.setHighest(3e7);
+  rig.idle(!!opts.idle);
+  const fire = (t, x, y, o = {}) =>
+    on[t]({ type: t, clientX: x, clientY: y, button: 0, pointerId: 1, preventDefault() {}, deltaMode: 0, ...o });
+  const run = (ms, cb) => {
+    for (let t = 0; t < ms; t += 16) {
+      clock += 16;
+      rig.step(clock);
+      cb?.();
+    }
+  };
+  return { rig, fire, run, taps };
+}
+// Where on screen a place appears.
+function screen(v, lon, lat) {
+  const c = Math.cos,
+    s = Math.sin,
+    d = lon - v.lon;
+  const right = c(lat) * s(d),
+    out = c(lat) * c(d);
+  const up = s(lat) * c(v.lat) - out * s(v.lat),
+    near = s(lat) * s(v.lat) + out * c(v.lat);
+  const z = (R + v.height) / R - near;
+  return [W / 2 + (right / z) * f, H / 2 - (up / z) * f];
+}
+const start = { lon: 18 / deg, lat: 20 / deg, height: 1.6e7 };
+let ok = 0,
+  bad = 0;
+const check = (n, c, d = '') => {
+  c ? ok++ : bad++;
+  console.log((c ? 'ok   ' : 'FAIL ') + n + (d ? '  ' + d : ''));
+};
+{
+  const t = make({ ...start });
+  t.fire('pointerdown', 375, 365);
+  for (let i = 1; i <= 20; i++) {
+    t.fire('pointermove', 375 + i * 6, 365 + i * 3);
+    t.run(16);
+  }
+  t.run(200);
+  const p = screen(t.rig.view, start.lon, start.lat);
+  check(
+    'a slow drag keeps the ground under the finger',
+    Math.hypot(p[0] - 495, p[1] - 425) < 1.5,
+    p.map((n) => n.toFixed(1)).join(',') + ' wanted 495,425',
+  );
+  t.fire('pointerup', 495, 425);
+  const v = { ...t.rig.view };
+  t.run(600);
+  check('letting go after a pause leaves it there', Math.abs(t.rig.view.lon - v.lon) < 1e-4);
+  check('a drag is not a tap', t.taps.length === 0);
+}
+{
+  const t = make({ ...start });
+  const L = [];
+  let l = t.rig.view.lon;
+  t.fire('pointerdown', 375, 365);
+  for (let i = 1; i <= 60; i++) {
+    t.fire('pointermove', 375 + i * 9, 365);
+    t.run(16, () => {
+      L.push(Math.abs(t.rig.view.lon - l));
+      l = t.rig.view.lon;
+    });
+  }
+  const m = L.slice(8, -1);
+  check(
+    'dragging on past the edge keeps turning evenly',
+    Math.min(...m) > 0 && Math.max(...m) / Math.min(...m) < 2.2,
+    `${(Math.min(...m) * deg).toFixed(2)} to ${(Math.max(...m) * deg).toFixed(2)} degrees a frame`,
+  );
+}
+{
+  const t = make({ ...start, lat: 68 / deg });
+  let w = 0,
+    l = { ...t.rig.view };
+  t.fire('pointerdown', 375, 365);
+  for (let i = 1; i <= 60; i++) {
+    t.fire('pointermove', 375 + i * 4, 365 + i * 5);
+    t.run(16, () => {
+      w = Math.max(w, Math.hypot(t.rig.view.lon - l.lon, t.rig.view.lat - l.lat));
+      l = { ...t.rig.view };
+    });
+  }
+  check('dragging over the pole stays calm', w * deg < 9, (w * deg).toFixed(1) + ' degrees in the busiest frame');
+}
+{
+  const t = make({ ...start });
+  t.fire('pointerdown', 375, 365);
+  for (let i = 1; i <= 8; i++) {
+    t.fire('pointermove', 375 + i * 18, 365);
+    t.run(16);
+  }
+  t.fire('pointerup', 519, 365);
+  const sp = [];
+  let last = t.rig.view.lon;
+  t.run(1800, () => {
+    sp.push(Math.abs(t.rig.view.lon - last));
+    last = t.rig.view.lon;
+  });
+  const mono = sp.slice(6).every((s, i, a) => !i || s <= a[i - 1] * 1.02 + 1e-9);
+  check('a flick glides on', sp.reduce((a, b) => a + b) > 0.12, (sp.reduce((a, b) => a + b) * deg).toFixed(1) + ' degrees');
+  check('and slows steadily to a stop', mono && sp.at(-1) < 1e-3);
+}
+{
+  const t = make({ ...start, height: 9e6 });
+  const g = [40 / deg, 35 / deg];
+  const at = screen(t.rig.view, ...g);
+  let worst = 0;
+  for (let i = 0; i < 8; i++) {
+    t.fire('wheel', at[0], at[1], { deltaY: -100 });
+    t.run(48, () => {
+      const p = screen(t.rig.view, ...g);
+      worst = Math.max(worst, Math.hypot(p[0] - at[0], p[1] - at[1]));
+    });
+  }
+  t.run(900, () => {
+    const p = screen(t.rig.view, ...g);
+    worst = Math.max(worst, Math.hypot(p[0] - at[0], p[1] - at[1]));
+  });
+  check(
+    'the wheel zooms about the cursor',
+    worst < 2,
+    'worst drift ' + worst.toFixed(2) + ' px, height ' + (t.rig.view.height / 1e6).toFixed(2) + 'M',
+  );
+}
+{
+  const t = make({ ...start });
+  const h = [];
+  t.fire('wheel', 375, 365, { deltaY: -100 });
+  t.run(700, () => h.push(t.rig.view.height));
+  const steps = h.map((x, i) => Math.log((i ? h[i - 1] : start.height) / x));
+  check(
+    'one notch is spread over many frames',
+    steps.filter((s) => s > 0.002).length > 10 && Math.max(...steps) < 0.05,
+    'largest single step ' + (Math.max(...steps) * 100).toFixed(1) + '%',
+  );
+}
+{
+  const t = make({ ...start });
+  t.rig.zoomBy(0.56);
+  t.run(60);
+  t.rig.zoomBy(0.56);
+  t.run(60);
+  t.rig.zoomBy(0.56);
+  t.run(1500);
+  check('three quick clicks zoom three steps', Math.abs(t.rig.view.height / (start.height * 0.56 ** 3) - 1) < 0.01);
+}
+for (const [n, to] of [
+  ['near', { lon: 31 / deg, lat: 49 / deg, height: 1.4e6 }],
+  ['far side', { lon: -170 / deg, lat: -41 / deg, height: 1.5e6 }],
+  ['same place', { ...start, height: 2e6 }],
+  ['due north', { lon: 18 / deg, lat: 75 / deg, height: 2e6 }],
+]) {
+  const t = make({ ...start });
+  const sp = [];
+  let p = { ...t.rig.view },
+    t0 = clock,
+    end = 0,
+    top = 0;
+  t.rig.fly(to);
+  t.run(2800, () => {
+    const v = t.rig.view;
+    const d = Math.acos(
+      Math.min(1, Math.sin(p.lat) * Math.sin(v.lat) + Math.cos(p.lat) * Math.cos(v.lat) * Math.cos(v.lon - p.lon)),
+    );
+    const px = ((d * R) / v.height) * f + Math.abs(Math.log(v.height / p.height)) * 300;
+    sp.push(px);
+    if (px > 0.01) end = clock - t0;
+    top = Math.max(top, v.height);
+    p = { ...v };
+  });
+  const jump = Math.max(...sp.map((s, i) => Math.abs(s - (sp[i - 1] ?? 0))));
+  check(
+    `flight to ${n}: arrives`,
+    Math.abs(t.rig.view.height / to.height - 1) < 0.002 && Math.abs(t.rig.view.lat - to.lat) < 1e-4,
+    `${end} ms, top ${(top / 1e6).toFixed(1)}M`,
+  );
+  check(
+    `flight to ${n}: starts gently, no lurch`,
+    sp[0] < Math.max(...sp) * 0.12 && jump < Math.max(...sp) * 0.22,
+    `first ${sp[0].toFixed(1)} px, peak ${Math.max(...sp).toFixed(1)}, biggest change ${jump.toFixed(1)}`,
+  );
+}
+{
+  const t = make({ ...start });
+  t.rig.fly({ lon: 2, lat: 0.5, height: 2e6 });
+  t.run(500);
+  const v = { ...t.rig.view };
+  t.fire('pointerdown', 300, 300);
+  t.run(16);
+  check(
+    'a flight can be caught mid-way',
+    Math.abs(t.rig.view.lon - v.lon) < 0.002 && Math.abs(t.rig.view.height / v.height - 1) < 0.002,
+  );
+  t.fire('pointerup', 300, 300);
+  check('catching is not a tap', t.taps.length === 0);
+}
+{
+  const t = make({ ...start });
+  t.fire('pointerdown', 300, 300, { pointerId: 1 });
+  t.fire('pointerdown', 500, 300, { pointerId: 2 });
+  for (let i = 1; i <= 20; i++) {
+    t.fire('pointermove', 300 - i * 5, 300, { pointerId: 1 });
+    t.fire('pointermove', 500 + i * 5, 300, { pointerId: 2 });
+    t.run(16);
+  }
+  t.run(300);
+  check(
+    'spreading two fingers to twice as far halves the height',
+    Math.abs(t.rig.view.height / (start.height / 2) - 1) < 0.03,
+    (t.rig.view.height / start.height).toFixed(3),
+  );
+  t.fire('pointerup', 200, 300, { pointerId: 1 });
+  const v = { ...t.rig.view };
+  t.fire('pointermove', 602, 300, { pointerId: 2 });
+  t.run(50);
+  check('lifting one finger does not jump', Math.abs(t.rig.view.lon - v.lon) * deg < 1);
+  t.fire('pointerup', 602, 300, { pointerId: 2 });
+  check('a pinch is not a tap', t.taps.length === 0);
+}
+{
+  const t = make({ ...start }, { idle: true });
+  const sp = [];
+  let l = t.rig.view.lon;
+  t.rig.idle(true);
+  t.run(5000, () => {
+    sp.push(t.rig.view.lon - l);
+    l = t.rig.view.lon;
+  });
+  check(
+    'the idle turn eases in',
+    sp[2] < sp.at(-1) * 0.1 && sp.at(-1) > 0,
+    (sp.at(-1) * 62.5 * deg).toFixed(2) + ' degrees a second',
+  );
+  t.fire('pointerdown', 300, 300);
+  t.fire('pointerup', 300, 300);
+  check('a still tap is a tap', t.taps.length === 1);
+  t.run(1500);
+  l = t.rig.view.lon;
+  t.run(500);
+  check('and stops the turn', Math.abs(t.rig.view.lon - l) < 1e-5);
+}
+{
+  const t = make({ ...start }, { reducedMotion: true });
+  t.rig.fly({ lon: 1, lat: 0.5, height: 2e6 });
+  check('reduced motion arrives at once', t.rig.view.height === 2e6);
+  t.rig.zoomBy(0.5);
+  t.run(16);
+  check('reduced motion zooms at once', Math.abs(t.rig.view.height - 1e6) < 1);
+}
+console.log(`${ok} passed, ${bad} failed`);
+process.exit(bad ? 1 : 0);

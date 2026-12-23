@@ -225,12 +225,10 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
           retrievedAt: story.latestAt,
         })),
       reason:
-        `No conflict-dataset row. ${ev.owners.size} independently owned outlets ` +
-        `(${outletList}${ev.owners.size > 4 ? ', and others' : ''}) reported active ` +
-        `hostilities involving this country in ${ev.stories.length} ` +
-        `${ev.stories.length === 1 ? 'story' : 'stories'} over the last 7 days, on terms ` +
-        `including "${termList}". This reflects how widely the fighting is being ` +
-        `reported, not a measurement of its scale.`,
+        `${ev.owners.size} separately owned outlets (${outletList}${ev.owners.size > 4 ? ' and others' : ''}) ` +
+        `reported fighting involving this country in ${ev.stories.length} ` +
+        `${ev.stories.length === 1 ? 'story' : 'stories'} over the last 7 days, on terms including ` +
+        `"${termList}". That is how widely it is reported, not how severe it is, and it rests on reporting alone, not on a conflict dataset.`,
       conflictStories: ev.stories.length,
     });
   }

@@ -1,7 +1,7 @@
 import type { NewsItem, SourceHealth, SourceType } from '../types';
 import type { Quake } from '../../shared/live';
 import { NEWS_FEEDS, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
-import { cleanText, hostOf, parseFeed, parseFeedDate } from '../lib/xml';
+import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
 import { categorize } from '../lib/categorize';
 import { matchCountries } from '../lib/match';
 import { hash } from '../lib/dedupe';
@@ -48,7 +48,7 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 2;
+export const LABELS_VERSION = 3;
 
 /** Applies the current rules to a stored item. */
 export function relabel(item: NewsItem): NewsItem {
@@ -68,7 +68,7 @@ export function relabel(item: NewsItem): NewsItem {
 
 /** Turns one feed entry into a NewsItem, or null if it is unusable. */
 function toNewsItem(
-  entry: { title: string; link: string; publishedAt: string | null; summary: string | null; categories: string[] },
+  entry: FeedEntry,
   feed: FeedDef,
 ): NewsItem | null {
   // An item with no readable date cannot be placed on a timeline, sorted, or
@@ -103,6 +103,7 @@ function toNewsItem(
     primaryCountry: primary,
     categories: finalCategories,
     summary,
+    ...(entry.image ? { image: entry.image } : {}),
     matchedBy,
   };
 }

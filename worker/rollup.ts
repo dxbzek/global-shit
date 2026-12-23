@@ -118,6 +118,12 @@ function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
   return reports.map((n, i) => ({ at: new Date(start + i * SLICE_MS).toISOString(), reports: n }));
 }
 
+/** The leading report's own picture, or failing that another outlet's. */
+function pictureOf(s: Story): StoryView['image'] {
+  const from = s.primary.image ? s.primary : s.items.find((i) => i.image && i.sourceType !== 'reddit');
+  return from?.image ? { url: from.image, credit: from.outlet.name } : null;
+}
+
 /** The story as readers get it: scored, with every outlet that carried it. */
 function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
   const conflict = s.countries.map((c) => dataset.get(c)).find(Boolean) ?? null;
@@ -137,6 +143,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
     confidence: s.confidence,
     relevance: s.relevance,
     summary: s.primary.summary,
+    image: pictureOf(s),
     sourceTypes: [...new Set(s.items.map((i) => i.sourceType))],
     accuracy: {
       total: accuracy.total,
@@ -161,7 +168,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
  * it out here is what stops the whole feed being re-sent on every sweep.
  */
 const signature = (s: StoryView): string =>
-  [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.categories.join()].join('\u0000');
+  [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.categories.join(), s.image?.url].join('\u0000');
 
 const countryKey = (c: CountryLive): string =>
   [c.status, c.basis, c.newsCount24h, c.newsCount1h, c.rising, c.reason].join('\u0000');

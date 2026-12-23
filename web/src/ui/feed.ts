@@ -8,6 +8,9 @@ import { StoryList, type StoryContext } from './story';
 /** How long a story that just arrived keeps its "New" tag. */
 const NEW_MS = 3 * 60_000;
 
+/** Stories set at the top of an unfiltered feed, however old within the day. */
+const TOP = 4;
+
 /** Below this much scroll the reader is at the top and sees arrivals land. */
 const AT_TOP = 40;
 
@@ -26,8 +29,15 @@ export class FeedView {
   private readonly note: HTMLElement;
   private readonly filtersButton: HTMLButtonElement;
   private readonly pill: HTMLButtonElement;
+  /** Until when the feed is on its way to the top, and must not be stopped. */
+  private rising = 0;
+  /** At the end of the list, for whoever gets there. */
+  private readonly more = el('p', { class: 'detail feed-more', hidden: 'hidden' });
   private readonly scroller: HTMLElement;
   private readonly list: StoryList;
+  private readonly top: StoryList;
+  private readonly topSection: HTMLElement;
+  private readonly restHeading: HTMLElement;
   private readonly filtersId = 'feed-filters';
   private filtersOpen = false;
   /** Arrived while the page was open, and when. */
@@ -48,16 +58,23 @@ export class FeedView {
     this.filters = el('div', { class: 'filters', id: this.filtersId, hidden: 'hidden' });
     this.note = el('div', { class: 'feed-note' });
     this.list = new StoryList(context, 'Latest stories');
+    this.top = new StoryList(context, 'Top stories');
+    this.topSection = el('section', { class: 'top-stories', hidden: 'hidden' }, [
+      el('h3', { class: 'eyebrow feed-heading', text: 'Top stories', title: 'Carried by the most separately owned outlets, newer ones first' }),
+      this.top.root,
+    ]);
+    this.restHeading = el('h3', { class: 'eyebrow feed-heading', hidden: 'hidden', text: 'Newest' });
     this.filtersButton = button({ class: 'filters-toggle', 'aria-controls': this.filtersId }, ['Filters'], () => {
       this.filtersOpen = !this.filtersOpen;
       this.renderControls();
       if (this.filtersOpen) this.scroller.scrollTop = 0;
     });
     this.pill = button({ class: 'new-pill', hidden: 'hidden' }, [], () => {
+      this.rising = performance.now() + 1500;
       this.scroller.scrollTo({ top: 0, behavior: 'smooth' });
       this.clearUnseen();
     });
-    this.scroller = el('div', { class: 'pane-scroll' }, [this.filters, this.applied, this.note, this.list.root]);
+    this.scroller = el('div', { class: 'pane-scroll' }, [this.filters, this.applied, this.topSection, this.restHeading, this.note, this.list.root, this.more]);
 
     root.replaceChildren(
       el('header', { class: 'pane-head' }, [
@@ -97,6 +114,28 @@ export class FeedView {
     this.pill.textContent = `${n} new ${n === 1 ? 'story' : 'stories'}`;
   }
 
+  /**
+   * Notes the story being read, and returns what puts it back where it was.
+   * Browsers do this themselves, but hold on to whatever is topmost, which can
+   * be a heading that new stories arrive under, and not all of them do it.
+   */
+  private holdPlace(): () => void {
+    const { scroller } = this;
+    if (scroller.scrollTop < AT_TOP || performance.now() < this.rising) return () => {};
+    const view = scroller.getBoundingClientRect();
+    const line = view.top + view.height * 0.4;
+    const reading = [...scroller.querySelectorAll('.story')].find((n) => n.getBoundingClientRect().bottom > line);
+    const id = reading instanceof HTMLElement ? reading.dataset.id : undefined;
+    if (!reading || !id) return () => {};
+    const was = reading.getBoundingClientRect().top;
+    return () => {
+      // Redrawn in place, it is a new element with the same story in it.
+      const still = reading.isConnected ? reading : scroller.querySelector(`.story[data-id="${CSS.escape(id)}"]`);
+      const moved = still ? still.getBoundingClientRect().top - was : 0;
+      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+    };
+  }
+
   renderList(model: Model): void {
     if (model.pending) return;
     const state = this.store.get();
@@ -108,12 +147,23 @@ export class FeedView {
       this.summary.title = `${model.counts.items} reports from the last 7 days, grouped into ${model.counts.stories} stories, ${model.counts.confirmed} of them carried by more than one owner.`;
     }
 
+    const keepPlace = this.holdPlace();
+    // The front page: what the most outlets are carrying, before the newest.
+    const front = state.sort === 'newest' && !hasActiveFilters(state) && !state.watching
+      ? [...stories].filter((s) => s.outletCount > 1).sort((a, b) => b.relevance - a.relevance).slice(0, TOP)
+      : [];
+    const onFront = new Set(front.length < 2 ? [] : front.map((s) => s.id));
+    const lead = front.find((s) => s.image) ?? front[0];
+    this.topSection.hidden = this.restHeading.hidden = onFront.size === 0;
+    this.top.update(onFront.size ? [lead!, ...front.filter((s) => s !== lead)] : [], new Set(this.fresh.keys()), new Map(), lead?.id ?? null);
+    const rest = stories.filter((s) => !onFront.has(s.id));
+
     // A line where the reader left off. It only means something in time order.
     const markers = new Map<string, HTMLElement>();
     if (this.lastVisit !== null && state.sort === 'newest') {
       const cut = stories.findIndex((s) => Date.parse(s.latestAt) <= this.lastVisit!);
-      const boundary = stories[cut];
-      if (cut > 0 && boundary) {
+      const boundary = cut > 0 ? stories.slice(cut).find((s) => !onFront.has(s.id)) : undefined;
+      if (boundary && boundary !== rest[0]) {
         const iso = new Date(this.lastVisit).toISOString();
         markers.set(
           boundary.id,
@@ -124,12 +174,14 @@ export class FeedView {
         );
       }
     }
-    this.list.update(stories, new Set(this.fresh.keys()), markers);
+    this.list.update(rest, new Set(this.fresh.keys()), markers);
+    keepPlace();
 
     this.note.replaceChildren();
     if (stories.length) {
+      this.more.hidden = total <= stories.length;
       if (total > stories.length) {
-        this.note.replaceChildren(el('p', { class: 'detail', text: `Showing the first ${stories.length} of ${total}. Filter to see the rest.` }));
+        this.more.textContent = `These are the newest ${stories.length} of ${total}. Filter to see the rest.`;
       }
       return;
     }

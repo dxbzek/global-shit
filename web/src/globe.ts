@@ -13,11 +13,11 @@ import {
   ColorGeometryInstanceAttribute,
   createWorldImageryAsync,
   createWorldTerrainAsync,
-  EasingFunction,
+  DirectionalLight,
+  DynamicAtmosphereLightingType,
   EllipsoidTerrainProvider,
   GeometryInstance,
   HorizontalOrigin,
-  ImageryLayer,
   Ion,
   LabelCollection,
   LabelStyle,
@@ -25,19 +25,15 @@ import {
   Math as CMath,
   NearFarScalar,
   PerInstanceColorAppearance,
-  PointPrimitiveCollection,
   PolygonGeometry,
   PolygonHierarchy,
   PolylineCollection,
   PolylineColorAppearance,
   PolylineGeometry,
+  PolylineMaterialAppearance,
   Primitive,
-  Rectangle,
   SceneMode,
   SceneTransforms,
-  ScreenSpaceEventHandler,
-  ScreenSpaceEventType,
-  SingleTileImageryProvider,
   TileMapServiceImageryProvider,
   VerticalOrigin,
   type ImageryProvider,
@@ -45,7 +41,9 @@ import {
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Quake, StatusId } from '../../shared/live';
-import { nightCanvas } from './night';
+import { shortName } from './names';
+import { earthMaterial, Halo, lightCities, sunDirection } from './earth';
+import { Rig, type View } from './rig';
 
 /**
  * The globe.
@@ -82,6 +80,8 @@ const BORDER: Record<StatusId, Color> = {
   peace: Color.fromCssColorString('#7ba381').withAlpha(0.7),
   unknown: Color.fromCssColorString('#ede8e0').withAlpha(0.3),
 };
+/** Laid over every other country while one is open, so the eye goes to it. */
+const VEIL = Color.BLACK.withAlpha(0.46);
 
 const PAPER = Color.fromCssColorString('#ede8e0');
 const INK_RED = Color.fromCssColorString('#c8372d');
@@ -94,6 +94,7 @@ const PIN: Record<StatusId, Color> = {
 };
 
 const EARTH_RADIUS = 6_378_137;
+/** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
 /**
  * Fills and borders are see-through but drawn in the opaque pass, which keeps
@@ -111,13 +112,69 @@ function underlay<T extends Appearance>(appearance: T): T {
   return appearance;
 }
 
+/**
+ * Borders thin out towards the edge of the globe, where they are seen side-on
+ * and crowd into a bright rim. Everything else is Cesium's own shader.
+ */
+function borderAppearance(): PolylineColorAppearance {
+  const { vertexShaderSource } = new PolylineColorAppearance({ translucent: false });
+  return new PolylineColorAppearance({
+    translucent: false,
+    vertexShaderSource: vertexShaderSource.replace(
+      'v_color = color;',
+      `v_color = color;
+    vec3 at = position3DHigh + position3DLow;
+    v_color.a *= smoothstep(0.0, 0.42, dot(normalize(czm_viewerPositionWC - at), normalize(at)));`,
+    ),
+  });
+}
+
 const NAME_FONT = '500 12px Archivo, sans-serif';
 /** Pixels between a country's centre and its name. */
 const NAME_DROP = 10;
-const easeOut = EasingFunction.CUBIC_OUT;
+/** Seconds a name takes to come or go. */
+const NAME_FADE = 0.22;
+
+/** A paper line with a soft edge, drawn round the open country. */
+const outlineMaterial = (): Material =>
+  new Material({
+    fabric: {
+      type: 'WorldPulseOutline',
+      uniforms: { ink: PAPER },
+      source: `
+czm_material czm_getMaterial(czm_materialInput here) {
+  czm_material material = czm_getDefaultMaterial(here);
+  float off = abs(here.st.t - 0.5) * 2.0;
+  material.diffuse = ink.rgb;
+  material.alpha = max(1.0 - smoothstep(0.16, 0.34, off), pow(1.0 - off, 2.0) * 0.32);
+  return material;
+}`,
+    },
+    translucent: true,
+  });
+
+/** A line that is drawn outwards by moving `head` from 0 to 1, and thins as it goes. */
+const arcMaterial = (ink: Color, end: number): Material =>
+  new Material({
+    fabric: {
+      type: 'WorldPulseArc',
+      uniforms: { ink, end, head: 0 },
+      source: `
+czm_material czm_getMaterial(czm_materialInput here) {
+  czm_material material = czm_getDefaultMaterial(here);
+  float along = here.st.s;
+  float drawn = 1.0 - smoothstep(head - 0.004, head, along);
+  float spark = exp(-pow((head - along) / 0.05, 2.0)) * (1.0 - smoothstep(0.85, 1.0, head));
+  material.diffuse = ink.rgb;
+  material.alpha = clamp(ink.a * mix(1.0, end, along) + spark * 0.7, 0.0, 1.0) * drawn;
+  return material;
+}`,
+    },
+    translucent: true,
+  });
 
 /** What the pointer found. Attached to every pickable primitive as its id. */
-type PickId = { iso2: string } | { quake: string };
+export type PickId = { iso2: string } | { quake: string };
 
 export interface GlobeCountry {
   iso2: string;
@@ -162,27 +219,30 @@ export class Globe {
   private painted = new Map<string, string>();
   private selected: string | null = null;
   private hovered: string | null = null;
-  private readonly pins: PointPrimitiveCollection;
+  private readonly pins: BillboardCollection;
   private readonly rings: BillboardCollection;
   private readonly names: LabelCollection;
   /** Largest country first, which is the order names are given room in. */
-  private nameInfo: Array<{ label: Label; position: Cartesian3; normal: Cartesian3; metres: number; width: number }> = [];
+  private nameInfo: Array<{ label: Label; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
   private readonly namesFrom = new Cartesian3();
   private namesWidth = 0;
   private readonly lines: PolylineCollection;
-  private night: ImageryLayer | null = null;
-  private nightOn = true;
+  private readonly earth: Material;
+  private readonly halo: Halo;
+  private sun = sunDirection(new Date());
+  private readonly rig: Rig;
   private tileset: Cesium3DTileset | null = null;
-  private spinning: boolean;
-  /** Longitude the idle globe is turning towards, in radians still to go. */
-  private turn = 0;
-  private atHome = true;
+  /** What the camera is framing, so it can be framed again when the room for it changes. */
+  private framed: 'home' | { bbox: [number, number, number, number]; centroid: [number, number] } | null = 'home';
+  /** How strongly unmarked borders are drawn, in steps, by how close the camera is. */
+  private borderStep = -1;
+  private pointer: Cartesian2 | null = null;
+  private pointerStale = false;
   private imageryFailed = false;
   private lineRun = 0;
 
   constructor(private readonly opts: GlobeOptions) {
     this.reducedMotion = opts.reducedMotion;
-    this.spinning = !opts.reducedMotion;
     if (opts.ionToken) Ion.defaultAccessToken = opts.ionToken;
 
     this.widget = new CesiumWidget(opts.container, {
@@ -209,11 +269,12 @@ export class Globe {
 
     scene.backgroundColor = Color.TRANSPARENT;
     scene.globe.baseColor = Color.fromCssColorString('#12110f');
-    // A thin, cool, quiet limb. The default blue glow is louder than the news.
+    // Air at the edge of the globe, lit from where the sun is.
     if (scene.skyAtmosphere) {
-      scene.skyAtmosphere.brightnessShift = -0.22;
-      scene.skyAtmosphere.saturationShift = -0.55;
+      scene.skyAtmosphere.brightnessShift = -0.28;
+      scene.skyAtmosphere.saturationShift = -0.05;
     }
+    scene.atmosphere.dynamicLighting = DynamicAtmosphereLightingType.SCENE_LIGHT;
     if (scene.skyBox) scene.skyBox.show = false;
     if (scene.sun) scene.sun.show = false;
     if (scene.moon) scene.moon.show = false;
@@ -221,31 +282,95 @@ export class Globe {
     scene.fog.enabled = false;
     scene.globe.enableLighting = false;
     scene.highDynamicRange = false;
+    // Finer imagery than the default, and enough of it kept that turning back
+    // the way you came does not load it again.
+    scene.globe.maximumScreenSpaceError = opts.lowDetail ? 2 : 1.5;
+    scene.globe.tileCacheSize = 320;
+    scene.globe.preloadSiblings = !opts.lowDetail;
 
-    const controls = scene.screenSpaceCameraController;
-    controls.minimumZoomDistance = 180_000;
-    controls.enableTilt = false;
-    controls.enableLook = false;
+    // The engine's own controls glide only after a very quick drag and zoom in
+    // steps, so the camera is moved by the rig instead.
+    scene.screenSpaceCameraController.enableInputs = false;
+
+    this.halo = new Halo(scene.primitives.add(new BillboardCollection({ scene })));
+    this.earth = earthMaterial(new Date());
+    scene.globe.material = this.earth;
+    const lights = opts.lowDetail ? 'city-lights-small.webp' : 'city-lights.webp';
+    lightCities(this.earth, new URL(`data/${lights}`, document.baseURI).href).then(
+      () => this.render(),
+      () => {
+        // Night is then simply dark.
+      },
+    );
 
     this.lines = scene.primitives.add(new PolylineCollection());
-    this.pins = scene.primitives.add(new PointPrimitiveCollection());
+    this.pins = scene.primitives.add(new BillboardCollection({ scene }));
     this.rings = scene.primitives.add(new BillboardCollection({ scene }));
     this.names = scene.primitives.add(new LabelCollection({ scene }));
 
-    void this.setImagery(opts.imagery);
-    void this.refreshNight();
-    window.setInterval(() => void this.refreshNight(), 5 * 60_000);
-    this.installIdleSpin();
-    this.installPicking();
-    this.goHome(false);
+    const canvas = this.widget.canvas;
+    this.rig = new Rig(
+      {
+        surface: canvas,
+        focal: () => canvas.clientHeight / 2 / Math.tan(this.fovy() / 2),
+        apply: (view) => this.aim(view),
+        reducedMotion: opts.reducedMotion,
+        onTap: (x, y) => this.tap(x, y),
+        onTake: () => {
+          this.framed = null;
+        },
+      },
+      { lon: CMath.toRadians(HOME[0]), lat: CMath.toRadians(HOME[1]), height: 2e7 },
+    );
+    this.widget.clock.onTick.addEventListener(() => this.tick());
 
-    // Keep the whole globe in frame as the space for it changes, until the
-    // reader has taken the camera somewhere themselves.
+    void this.setImagery(opts.imagery);
+    this.moveSun();
+    window.setInterval(() => this.moveSun(), 60_000);
+    this.installHover();
+    this.frameHome();
+
+    // Keep whatever is framed in frame as the space for it changes.
+    let sized = false;
     new ResizeObserver(() => {
       this.widget.resize();
-      if (this.atHome) this.goHome(false);
+      this.reframe(sized);
+      sized = true;
       this.render();
     }).observe(opts.container);
+  }
+
+  private fovy(): number {
+    return (this.widget.camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
+  }
+
+  private aim(view: View): void {
+    this.widget.camera.setView({ destination: Cartesian3.fromRadians(view.lon, view.lat, view.height) });
+    this.halo.update(this.widget.camera, this.sun);
+    const step = Math.round(CMath.clamp(Math.log(2.4e7 / view.height) / Math.log(2.4e7 / 2e6), 0, 1) * 5);
+    if (step !== this.borderStep) {
+      this.borderStep = step;
+      this.repaint();
+    }
+  }
+
+  private ticked = 0;
+  private wasBusy = false;
+  private tick(): void {
+    const now = performance.now();
+    const { busy } = this.rig;
+    // The idle turn is so slow that half the frames look the same as all of them.
+    if (!busy && !this.wasBusy && this.rig.idling && now - this.ticked < 30) return;
+    const dt = Math.min(0.06, (now - this.ticked) / 1000);
+    this.ticked = now;
+    if (this.rig.step(now)) this.render();
+    if (this.fadeNames(dt)) this.render();
+    // What is under the pointer is only worked out once the globe holds still:
+    // doing it is a render of its own, and mid-drag it cost every other frame.
+    if (busy && this.hovered !== null) this.point(null);
+    if (this.wasBusy && !busy) this.pointerStale = true;
+    this.wasBusy = busy;
+    if (!busy && this.pointerStale) this.hover();
   }
 
   render(): void {
@@ -322,15 +447,13 @@ export class Globe {
     this.opts.onImageryError(message);
   }
 
-  /** Redraws the shadow where it is night. The line moves a degree every four minutes. */
-  private async refreshNight(): Promise<void> {
-    const layers = this.widget.imageryLayers;
-    const provider = await SingleTileImageryProvider.fromUrl(nightCanvas(new Date()).toDataURL('image/png'));
-    const next = layers.addImageryProvider(provider);
-    next.show = this.nightOn;
-    if (this.night) layers.remove(this.night);
-    this.night = next;
-    layers.raiseToTop(next);
+  /** Light comes from where the sun is now. It moves a degree every four minutes. */
+  private moveSun(): void {
+    const sun = sunDirection(new Date());
+    this.sun = sun;
+    this.halo.update(this.widget.camera, sun);
+    (this.earth.uniforms as { sunWC: Cartesian3 }).sunWC = sun;
+    this.widget.scene.light = new DirectionalLight({ direction: Cartesian3.negate(sun, new Cartesian3()) });
     this.render();
   }
 
@@ -407,12 +530,18 @@ export class Globe {
     this.borders = primitives.add(
       new Primitive({
         geometryInstances: borders,
-        appearance: underlay(new PolylineColorAppearance({ translucent: false })),
+        appearance: underlay(borderAppearance()),
         allowPicking: false,
       }),
       1,
     );
     this.addNames(countries);
+    // A country can be opened from its link before its shape has arrived.
+    const waiting = this.selected;
+    if (waiting) {
+      this.selected = null;
+      this.select(waiting);
+    }
 
     // Geometry is built in workers; keep rendering until both are on screen.
     const settle = window.setInterval(() => {
@@ -443,12 +572,19 @@ export class Globe {
     if (!this.fills?.ready || !this.borders?.ready) return;
     for (const iso2 of this.shapes.keys()) {
       const status = this.statuses.get(iso2) ?? 'unknown';
-      const look = `${status}${iso2 === this.hovered ? '+hover' : ''}`;
+      const veiled = this.selected !== null && this.shapes.has(this.selected) && iso2 !== this.selected;
+      const hovered = iso2 === this.hovered;
+      const look = `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}`;
       if (this.painted.get(iso2) === look) continue;
       this.painted.set(iso2, look);
 
-      const base = FILL[status];
-      const fill = iso2 === this.hovered ? Color.lerp(base, PAPER, 0.35, new Color()).withAlpha(base.alpha + 0.14) : base;
+      let fill = FILL[status];
+      if (veiled) fill = over(VEIL, fill);
+      if (hovered) fill = over(PAPER.withAlpha(0.17), fill);
+      let border = BORDER[status];
+      // From far off, small islands are nearly all border, and used to glare.
+      if (status === 'unknown') border = border.withAlpha(0.15 + 0.045 * this.borderStep);
+      if (veiled) border = border.withAlpha(border.alpha * 0.6);
       const write = (primitive: Primitive, ids: string[] | undefined, colour: Color) => {
         for (const id of ids ?? []) {
           const attributes = primitive.getGeometryInstanceAttributes(id) as { color: Uint8Array } | undefined;
@@ -456,7 +592,7 @@ export class Globe {
         }
       };
       write(this.fills, this.fillIds.get(iso2), fill);
-      write(this.borders, this.borderIds.get(iso2), BORDER[status]);
+      write(this.borders, this.borderIds.get(iso2), border);
     }
     this.render();
   }
@@ -473,14 +609,16 @@ export class Globe {
           position,
           normal: Cartesian3.normalize(position, new Cartesian3()),
           metres: Math.max(wide, (north - south) * 0.8) * 111_000,
-          width: ctx.measureText(c.name).width,
+          width: ctx.measureText(shortName(c.iso2, c.name)).width,
+          wanted: false,
+          alpha: 0,
           label: this.names.add({
             position,
             show: false,
-            text: c.name,
+            text: shortName(c.iso2, c.name),
             font: NAME_FONT,
-            fillColor: PAPER.withAlpha(0.9),
-            outlineColor: Color.BLACK.withAlpha(0.8),
+            fillColor: PAPER.withAlpha(0),
+            outlineColor: Color.BLACK.withAlpha(0),
             outlineWidth: 3,
             style: LabelStyle.FILL_AND_OUTLINE,
             horizontalOrigin: HorizontalOrigin.CENTER,
@@ -507,25 +645,41 @@ export class Globe {
     Cartesian3.clone(at, this.namesFrom);
     this.namesWidth = canvas.clientWidth;
 
-    const fovy = (camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
-    const scale = canvas.clientHeight / (2 * Math.tan(fovy / 2));
+    const scale = canvas.clientHeight / (2 * Math.tan(this.fovy() / 2));
     const toCamera = new Cartesian3();
     const taken: Array<[number, number, number]> = [];
-    for (const { label, position, normal, metres, width } of this.nameInfo) {
+    for (const name of this.nameInfo) {
+      const { position, normal, metres, width, wanted } = name;
       Cartesian3.subtract(at, position, toCamera);
       const distance = Cartesian3.magnitude(toCamera);
       const facing = Cartesian3.dot(toCamera, normal) / distance;
       // A name already up is kept a little longer, so it does not flicker.
-      const room = (metres * scale) / distance > width * (label.show ? 0.78 : 0.9);
-      let show = room && facing > (label.show ? 0.36 : 0.42);
+      const room = (metres * scale) / distance > width * (wanted ? 0.78 : 0.9);
+      let show = room && facing > (wanted ? 0.36 : 0.42);
       if (show) {
         const p = SceneTransforms.worldToWindowCoordinates(scene, position);
         const half = width / 2 + 5;
         show = p !== undefined && !taken.some(([x, y, h]) => Math.abs(x - p.x) < h + half && Math.abs(y - p.y) < 17);
         if (show) taken.push([p!.x, p!.y, half]);
       }
-      if (label.show !== show) label.show = show;
+      name.wanted = show;
     }
+  }
+
+  /** Brings names in and out gently. Returns whether any is still on its way. */
+  private fadeNames(dt: number): boolean {
+    let moved = false;
+    for (const name of this.nameInfo) {
+      const to = name.wanted ? 1 : 0;
+      if (name.alpha === to) continue;
+      const step = this.reducedMotion ? 1 : dt / NAME_FADE;
+      name.alpha = to ? Math.min(1, name.alpha + step) : Math.max(0, name.alpha - step);
+      name.label.show = name.alpha > 0;
+      name.label.fillColor = PAPER.withAlpha(0.92 * name.alpha);
+      name.label.outlineColor = Color.BLACK.withAlpha(0.72 * name.alpha);
+      moved = true;
+    }
+    return moved;
   }
 
   select(iso2: string | null): void {
@@ -535,8 +689,9 @@ export class Globe {
     if (this.outline) primitives.remove(this.outline);
     this.outline = null;
 
-    // Selection is a heavier paper-white border. Filling the country hid the
-    // imagery and the status colour, which are what the reader came to see.
+    // A fine paper line round it, and a veil over everywhere else. Filling the
+    // country would hide the imagery and the status colour, which are what the
+    // reader came to see.
     const shape = iso2 ? this.shapes.get(iso2) : undefined;
     if (shape) {
       this.outline = primitives.add(
@@ -546,20 +701,20 @@ export class Globe {
               new GeometryInstance({
                 geometry: new PolylineGeometry({
                   positions: ring,
-                  width: 2.6,
+                  width: 9,
                   arcType: ArcType.NONE,
-                  vertexFormat: PolylineColorAppearance.VERTEX_FORMAT,
+                  vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
                 }),
-                attributes: { color: ColorGeometryInstanceAttribute.fromColor(PAPER) },
               }),
           ),
-          appearance: new PolylineColorAppearance({ translucent: false }),
+          appearance: new PolylineMaterialAppearance({ material: outlineMaterial(), translucent: true }),
           allowPicking: false,
           asynchronous: false,
         }),
         2,
       );
     }
+    this.repaint();
     this.render();
   }
 
@@ -574,13 +729,12 @@ export class Globe {
     for (const pin of pins) {
       this.pins.add({
         position: Cartesian3.fromDegrees(pin.centroid[0], pin.centroid[1]),
-        pixelSize: 4 + 9 * Math.sqrt(pin.count / most),
-        color: PIN[pin.status],
-        outlineColor: Color.BLACK.withAlpha(0.7),
-        outlineWidth: 1.5,
-        scaleByDistance: new NearFarScalar(2e6, 1.25, 2.6e7, 0.8),
+        // The dot is a third of its image; the rest is the light around it.
+        width: 3 * (4.5 + 8.5 * Math.sqrt(pin.count / most)),
+        height: 3 * (4.5 + 8.5 * Math.sqrt(pin.count / most)),
+        scaleByDistance: new NearFarScalar(2e6, 1.25, 2.6e7, 0.85),
         id: { iso2: pin.iso2 } satisfies PickId,
-      });
+      }).setImage(`pin-${PIN[pin.status].toCssHexString()}`, pinImage(PIN[pin.status]));
     }
     this.render();
   }
@@ -605,8 +759,7 @@ export class Globe {
 
   setLayer(layer: Layer, on: boolean): void {
     if (layer === 'night') {
-      this.nightOn = on;
-      if (this.night) this.night.show = on;
+      (this.earth.uniforms as { night: number }).night = on ? 1 : 0;
     } else if (layer === 'quakes') this.rings.show = on;
     else if (layer === 'names') {
       this.names.show = on;
@@ -620,25 +773,26 @@ export class Globe {
   drawLines(from: [number, number], targets: Array<{ centroid: [number, number]; kind: 'pact' | 'adversary' }>): void {
     this.clearLines();
     const run = ++this.lineRun;
-    const arcs = targets.map((t) => ({
-      arc: greatCircleArc(from, t.centroid),
-      line: this.lines.add({
-        positions: [],
-        width: t.kind === 'adversary' ? 2 : 1,
-        material: Material.fromType('Color', {
-          color: t.kind === 'adversary' ? INK_RED : PAPER.withAlpha(0.42),
-        }),
-      }),
-    }));
+    const arcs = targets.map((t) => {
+      const material = t.kind === 'adversary' ? arcMaterial(INK_RED, 0.7) : arcMaterial(PAPER.withAlpha(0.34), 0.12);
+      this.lines.add({
+        positions: greatCircleArc(from, t.centroid),
+        width: t.kind === 'adversary' ? 2 : 1.2,
+        material,
+      });
+      return material.uniforms as { head: number };
+    });
 
     const started = performance.now();
     const draw = () => {
       if (run !== this.lineRun || this.widget.isDestroyed()) return;
       let done = true;
-      arcs.forEach(({ arc, line }, i) => {
-        const t = this.reducedMotion ? 1 : CMath.clamp((performance.now() - started - i * 40) / 800, 0, 1);
+      arcs.forEach((arc, i) => {
+        // Set off one after another, all within the first half second.
+        const wait = (i / Math.max(1, arcs.length)) * 450;
+        const t = this.reducedMotion ? 1 : CMath.clamp((performance.now() - started - wait) / 1100, 0, 1);
         if (t < 1) done = false;
-        line.positions = arc.slice(0, Math.max(2, Math.round(arc.length * easeOut(t))));
+        arc.head = t === 1 ? 1.01 : 1 - (1 - t) ** 3;
       });
       this.render();
       if (!done) requestAnimationFrame(draw);
@@ -675,86 +829,87 @@ export class Globe {
   /** Height that fits the whole globe in the canvas with a margin around it. */
   private homeHeight(): number {
     const { clientWidth: w, clientHeight: h } = this.widget.canvas;
-    const frustum = this.widget.camera.frustum as { fov?: number };
-    const half = Math.tan((frustum.fov ?? CMath.PI_OVER_THREE) / 2) * (Math.min(w, h) / Math.max(w, h, 1) || 1);
-    return EARTH_RADIUS / Math.sin(Math.atan(half * 0.87)) - EARTH_RADIUS;
+    const half = Math.tan(this.fovy() / 2) * Math.min(1, w / Math.max(h, 1));
+    return EARTH_RADIUS / Math.sin(Math.atan(half * 0.88)) - EARTH_RADIUS;
   }
 
-  goHome(animate = true): void {
-    this.atHome = true;
-    this.spinning = !this.reducedMotion;
-    this.turn = 0;
+  /** Height at which a place this many degrees across fills most of the view. */
+  private heightFor(degreesWide: number, degreesHigh: number): number {
+    const { clientWidth: w, clientHeight: h } = this.widget.canvas;
+    const focal = h / 2 / Math.tan(this.fovy() / 2);
+    const fit = (degrees: number, pixels: number) => {
+      const angle = CMath.toRadians(Math.min(100, degrees)) / 2;
+      return EARTH_RADIUS * ((focal * Math.sin(angle)) / (pixels / 2) - (1 - Math.cos(angle)));
+    };
+    return CMath.clamp(Math.max(fit(degreesWide, w * 0.68), fit(degreesHigh, h * 0.66)), 420_000, this.homeHeight() * 0.86);
+  }
+
+  private frameHome(): void {
     const height = this.homeHeight();
-    this.widget.scene.screenSpaceCameraController.maximumZoomDistance = height * 1.5;
-    const camera = this.widget.camera;
-    if (!animate) {
-      // Resizing must not throw away how far the globe has already turned.
-      const here = camera.positionCartographic;
-      const kept = here.height > 1_000_000 && here.height < 1e9 && this.fills;
-      camera.setView({
-        destination: kept
-          ? Cartesian3.fromRadians(here.longitude, here.latitude, height)
-          : Cartesian3.fromDegrees(HOME[0], HOME[1], height),
-      });
-      return;
-    }
-    const lon = CMath.toDegrees(camera.positionCartographic.longitude);
-    this.fly(Cartesian3.fromDegrees(lon, HOME[1], height), 1.2);
+    this.rig.setHighest(height * 1.5);
+    this.rig.jump({ lon: CMath.toRadians(HOME[0]), lat: CMath.toRadians(HOME[1]), height });
+  }
+
+  /** Fits what is framed to a view that changed size. */
+  private reframe(ease: boolean): void {
+    const home = this.homeHeight();
+    this.rig.setHighest(home * 1.5);
+    if (!this.framed) return;
+    const to = this.framed === 'home' ? { ...this.rig.view, height: home } : this.viewOf(this.framed);
+    if (ease) this.rig.settle(to);
+    else this.rig.jump(to);
+  }
+
+  /** Back to the whole globe, facing whichever way it already faces. */
+  goHome(): void {
+    this.framed = 'home';
+    this.rig.fly({ lon: this.rig.view.lon, lat: CMath.toRadians(HOME[1]), height: this.homeHeight() });
+    this.rig.idle(true);
+  }
+
+  private viewOf({ bbox, centroid }: { bbox: [number, number, number, number]; centroid: [number, number] }): View {
+    const [west, south, east, north] = bbox;
+    const wide = (east - west + 360) % 360;
+    const middle = (north + south) / 2;
+    // Russia, the United States and others whose outlying parts reach most of
+    // the way round are framed on the middle of the country itself.
+    const spread = wide > 90;
+    return {
+      lon: CMath.negativePiToPi(CMath.toRadians(spread ? centroid[0] : west + wide / 2)),
+      lat: CMath.toRadians(CMath.clamp(spread ? centroid[1] : middle, -80, 80)),
+      height: this.heightFor((spread ? 70 : wide) * Math.cos(CMath.toRadians(middle)), Math.min(60, north - south)),
+    };
   }
 
   /** Frames a country by its size, so Russia and Monaco both fill the view. */
   flyTo(bbox: [number, number, number, number], centroid: [number, number]): void {
     this.leaveHome();
-    const [west, south, east, north] = bbox;
-    const width = (east - west + 360) % 360;
-    const padLon = Math.max(1.6, width * 0.45);
-    const padLat = Math.max(1.6, (north - south) * 0.45);
-
-    if (width + padLon * 2 > 110) {
-      // Too wide to frame as a rectangle without looking from over the pole.
-      this.fly(Cartesian3.fromDegrees(centroid[0], centroid[1], Math.min(this.homeHeight() * 0.8, 1.1e7)), 1.5);
-      return;
-    }
-    const wrap = (lon: number) => CMath.negativePiToPi(CMath.toRadians(lon));
-    this.fly(
-      new Rectangle(
-        wrap(west - padLon),
-        CMath.toRadians(Math.max(-88, south - padLat)),
-        wrap(east + padLon),
-        CMath.toRadians(Math.min(88, north + padLat)),
-      ),
-      1.5,
-    );
+    this.framed = { bbox, centroid };
+    this.rig.fly(this.viewOf(this.framed));
   }
 
   /** Moves to a point, coming no closer than a regional view. */
   lookAt([lon, lat]: [number, number]): void {
     this.leaveHome();
-    const height = Math.min(this.widget.camera.positionCartographic.height, 5_500_000);
-    this.fly(Cartesian3.fromDegrees(lon, lat, height), 1.3);
+    this.rig.fly({ lon: CMath.toRadians(lon), lat: CMath.toRadians(lat), height: Math.min(this.rig.view.height, 5_500_000) });
   }
 
-  zoom(direction: 1 | -1): void {
-    this.leaveHome();
-    const at = this.widget.camera.positionCartographic;
-    const height = CMath.clamp(at.height * (direction > 0 ? 0.55 : 1.8), 200_000, this.homeHeight() * 1.4);
-    this.fly(Cartesian3.fromRadians(at.longitude, at.latitude, height), 0.45);
+  zoom(direction: 1 | -1, small = false): void {
+    this.rig.zoomBy((small ? 0.9 : 0.56) ** direction);
   }
 
-  private fly(destination: Cartesian3 | Rectangle, duration: number): void {
-    this.widget.camera.flyTo({
-      destination,
-      duration: this.reducedMotion ? 0 : duration,
-      easingFunction: easeOut,
-      complete: () => this.render(),
-    });
-    this.render();
+  /** Zooms for as long as a button is held; 0 lets go. */
+  holdZoom(direction: 1 | -1 | 0): void {
+    this.rig.hold(direction * -1.5);
+  }
+
+  pan(right: number, up: number): void {
+    this.rig.panBy(right, up);
   }
 
   private leaveHome(): void {
-    this.atHome = false;
-    this.spinning = false;
-    this.turn = 0;
+    this.framed = null;
+    this.rig.idle(false);
   }
 
   /**
@@ -762,77 +917,93 @@ export class Globe {
    * reader has taken hold of it, it stays where they put it.
    */
   turnTowards([lon]: [number, number]): void {
-    if (!this.spinning) return;
-    this.turn = CMath.negativePiToPi(CMath.toRadians(lon) - this.widget.camera.positionCartographic.longitude);
-  }
-
-  private installIdleSpin(): void {
-    const { camera, clock, canvas } = this.widget;
-    let last = performance.now();
-    clock.onTick.addEventListener(() => {
-      const now = performance.now();
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      if (!this.spinning) return;
-      // About one revolution every six minutes: present, not distracting.
-      let step = dt * 0.0175;
-      if (Math.abs(this.turn) > 0.01) {
-        step = this.turn * Math.min(1, dt * 1.8);
-        this.turn -= step;
-      }
-      camera.rotate(Cartesian3.UNIT_Z, -step);
-    });
-    for (const type of ['pointerdown', 'wheel', 'touchstart'] as const) {
-      canvas.addEventListener(type, () => this.leaveHome(), { passive: true });
-    }
+    this.rig.face(CMath.toRadians(lon));
   }
 
   // -------------------------------------------------------------------------
   // Pointer
   // -------------------------------------------------------------------------
 
-  private pick(at: Cartesian2): PickId | null {
-    const id: unknown = (this.widget.scene.pick(at, 7, 7) as { id?: unknown } | undefined)?.id;
+  private pick(at: Cartesian2, reach: number): PickId | null {
+    const id: unknown = (this.widget.scene.pick(at, reach, reach) as { id?: unknown } | undefined)?.id;
     // Fill instances carry a plain "UA:3"; everything else an object.
     if (typeof id === 'string') return { iso2: id.slice(0, 2) };
     return id && typeof id === 'object' && ('iso2' in id || 'quake' in id) ? (id as PickId) : null;
   }
 
-  private installPicking(): void {
-    const { canvas } = this.widget;
-    const handler = new ScreenSpaceEventHandler(canvas);
-    handler.setInputAction((e: { position: Cartesian2 }) => {
-      const hit = this.pick(e.position);
-      if (hit && 'quake' in hit) this.opts.onPickQuake(hit.quake);
-      else this.opts.onPickCountry(hit?.iso2 ?? null);
-    }, ScreenSpaceEventType.LEFT_CLICK);
+  private tap(x: number, y: number): void {
+    // A fingertip covers more than a cursor does.
+    const hit = this.pick(new Cartesian2(x, y), this.opts.lowDetail ? 17 : 7);
+    if (hit && 'quake' in hit) this.opts.onPickQuake(hit.quake);
+    else this.opts.onPickCountry(hit?.iso2 ?? null);
+  }
 
-    // At most one pick per frame: each is a render of its own.
-    let pending: Cartesian2 | null = null;
-    const hover = () => {
-      const at = pending;
-      pending = null;
-      if (!at || this.widget.isDestroyed()) return;
-      const hit = this.pick(at);
-      const iso2 = hit && 'iso2' in hit ? hit.iso2 : null;
-      canvas.style.cursor = hit ? 'pointer' : 'grab';
-      if (this.hovered !== iso2) {
-        this.hovered = iso2;
-        this.repaint();
-      }
-      this.opts.onHover(hit ? { ...hit, x: at.x, y: at.y } : null);
-    };
-    handler.setInputAction((e: { endPosition: Cartesian2 }) => {
-      if (!pending) requestAnimationFrame(hover);
-      pending = Cartesian2.clone(e.endPosition);
-    }, ScreenSpaceEventType.MOUSE_MOVE);
+  private installHover(): void {
+    const { canvas } = this.widget;
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const box = canvas.getBoundingClientRect();
+      this.pointer = new Cartesian2(e.clientX - box.left, e.clientY - box.top);
+      this.pointerStale = true;
+    });
     canvas.addEventListener('pointerleave', () => {
-      pending = null;
-      this.hovered = null;
-      this.repaint();
-      this.opts.onHover(null);
+      this.pointer = null;
+      this.pointerStale = false;
+      this.point(null);
     });
   }
+
+  private hover(): void {
+    this.pointerStale = false;
+    const hit = this.pointer && this.pick(this.pointer, 7);
+    this.point(hit ?? null);
+  }
+
+  /** Marks what is under the pointer, or what a list says should be marked. */
+  point(hit: PickId | null, onGlobe = true): void {
+    if (onGlobe) this.widget.canvas.style.cursor = hit ? 'pointer' : '';
+    const iso2 = hit && 'iso2' in hit ? hit.iso2 : null;
+    if (this.hovered !== iso2) {
+      this.hovered = iso2;
+      this.repaint();
+    }
+    if (onGlobe) this.opts.onHover(hit && this.pointer ? { ...hit, x: this.pointer.x, y: this.pointer.y } : null);
+  }
+}
+
+/** Colour `a` laid over colour `b`, as one colour. */
+function over(a: Color, b: Color): Color {
+  const alpha = a.alpha + b.alpha * (1 - a.alpha);
+  const mix = (x: number, y: number) => (x * a.alpha + y * b.alpha * (1 - a.alpha)) / alpha;
+  return new Color(mix(a.red, b.red), mix(a.green, b.green), mix(a.blue, b.blue), alpha);
+}
+
+/** What a map has room for. The lists and the country's own page use the full name. */
+const pinCache = new Map<string, HTMLCanvasElement>();
+/** A dot with light around it, and a little shadow so it reads over desert and ice. */
+function pinImage(colour: Color): HTMLCanvasElement {
+  const css = colour.toCssHexString();
+  const cached = pinCache.get(css);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+  const disc = (radius: number, stops: Array<[number, string]>) => {
+    const fill = ctx.createRadialGradient(72, 72, 0, 72, 72, radius);
+    for (const [at, c] of stops) fill.addColorStop(at, c);
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(72, 72, radius, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  disc(50, [[0.4, 'rgba(0, 0, 0, 0.62)'], [1, 'rgba(0, 0, 0, 0)']]);
+  disc(70, [[0.3, colour.withAlpha(0.42).toCssColorString()], [0.62, colour.withAlpha(0.14).toCssColorString()], [1, colour.withAlpha(0).toCssColorString()]]);
+  ctx.fillStyle = css;
+  ctx.beginPath();
+  ctx.arc(72, 72, 23, 0, Math.PI * 2);
+  ctx.fill();
+  pinCache.set(css, canvas);
+  return canvas;
 }
 
 /** Side of a quake's ring in CSS pixels. Each whole magnitude is a clear step up. */

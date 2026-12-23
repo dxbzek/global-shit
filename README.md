@@ -31,14 +31,18 @@ written from memory, and anything a source does not provide reads **No data**.
   each new story to every open page over a WebSocket. While somebody is
   looking, the wires are asked once a minute and everything else every three to
   five. Nothing on the page is polled or reloaded.
-- **Latest.** A readable feed that updates in place. A story carried by more
-  owners is set larger. If you scroll down, arrivals wait behind a "3 new
+- **Latest.** A readable feed that updates in place, with each outlet's own
+  photo. It opens on what the most separately owned outlets are carrying, then
+  the newest. If you scroll down, arrivals wait behind a "3 new
   stories" button rather than moving the page under you, and a line marks where
   you left off last time.
 - **Globe.** New stories ring out from their country with the headline beside
   it. Countries are coloured by conflict status, dots show where the news is,
-  rings show today's earthquakes, and the shadow is where it is night. Each
-  layer can be turned off.
+  rings show today's earthquakes, and the shadow is where it is night, with its
+  city lights. Each layer can be turned off.
+- **Controls.** Drag and the ground stays under your finger; let go while moving
+  and it glides. The wheel and a pinch zoom towards what you point at, and
+  opening a country flies there. Any of it can be caught mid-way.
 - **Countries.** Every country in one list, by status, by news or by name. Star
   the ones you care about to pin them, filter the feed to them, and optionally
   be notified while the page is in the background.
@@ -52,8 +56,8 @@ written from memory, and anything a source does not provide reads **No data**.
   can be removed on its own, and all are in the URL, so any view can be shared.
 - **On a phone** the panels become one sheet you drag over the globe.
 
-Keys: `/` search, `Esc` close, `c` clear filters, `r` whole globe, `+` `-` zoom,
-`1` to `7` categories, `?` for this list.
+Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
+zoom, `r` whole globe, `1` to `7` categories, `?` for this list.
 
 ## Quick start
 
@@ -338,8 +342,9 @@ Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
 **News (RSS)** — BBC News, Al Jazeera, The Guardian, NPR, Deutsche Welle,
-France 24, UN News, South China Morning Post and others, most of them through
-several section feeds. The list is `worker/lib/outlets.ts`. What matters for
+France 24, UN News and South China Morning Post through several section feeds
+each, and about two dozen more through one, from Dawn and The Hindu to Premium
+Times and MercoPress. The list is `worker/lib/outlets.ts`. What matters for
 the two-owner rule is distinct owners, not feeds.
 
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
@@ -367,7 +372,12 @@ half returns in 3–9s.
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
 **Map** — Natural Earth, shipped with the app, under Esri World Imagery. If the
-satellite tiles cannot load, the map underneath still shows.
+satellite tiles cannot load, the map underneath still shows. The city lights are
+from NASA's night-time imagery, by way of
+[three-globe](https://github.com/vasturiano/three-globe)'s copy.
+
+**Photos** — each outlet's own, from its feed, loaded straight from that outlet
+and never stored here.
 
 ### Sources tested and rejected
 
@@ -377,7 +387,6 @@ Left out deliberately, rather than left in to fail quietly:
 |---|---|
 | Reuters | No public RSS feed; `reutersagency.com` redirects to a dead endpoint |
 | Associated Press | No public RSS feed; third-party relays were unreliable |
-| ABC Australia | World feed returns 404 |
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
 | CBC | World feed timed out on every attempt |
 | Stooq | Connection reset on every request |
@@ -405,6 +414,14 @@ Runs real headlines through the country, category and conflict rules. Most are
 there because the live site once labelled them wrongly. When you see another,
 add it to `scripts/labels-test.mjs`, fix the rule, and raise `LABELS_VERSION`
 in `worker/sources/fetchers.ts` so stories already stored are relabelled.
+
+```bash
+npm run test:motion
+```
+
+Runs the camera on its own against a pretend screen and clock, so it takes a
+second: the ground stays under the finger, nothing starts or stops with a lurch,
+and any movement can be caught by another.
 
 ```bash
 npm run test:live

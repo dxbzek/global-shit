@@ -21,7 +21,7 @@
    * Hairlines, warm rather than blue. Two weights: a resting rule and a
    * hovered one. Everything in the layout is separated by rules, not borders.
    */
-  --rule: rgba(237, 232, 224, 0.13);
+  --rule: rgba(237, 232, 224, 0.12);
   --rule-strong: rgba(237, 232, 224, 0.26);
 
   /* Type. Warm off-white, the colour of newsprint under lamplight. */
@@ -51,10 +51,10 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Layout */
-  --bar-h: 52px;
-  --left-w: 276px;
-  --right-w: 412px;
-  --gutter: 18px;
+  --bar-h: 60px;
+  --left-w: 272px;
+  --right-w: 436px;
+  --gutter: 20px;
 
   /* Source Serif carries editorial text; Archivo carries anything measured. */
   --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
@@ -235,6 +235,7 @@ button {
   transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     background-color var(--t-fast) var(--ease);
 }
+.chip:active { transform: translateY(1px); }
 
 button.chip:hover {
   color: var(--ink);

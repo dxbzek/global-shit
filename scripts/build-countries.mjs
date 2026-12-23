@@ -88,6 +88,36 @@ const dedupeRings = (geom) => {
   return polys.length ? { type: 'MultiPolygon', coordinates: polys } : null;
 };
 
+// Where a line doubles back over itself, a map this coarse leaves a little loop
+// or a needle. Filled, a loop is painted twice and shows as a dark sliver.
+const cross = ([ax, ay], [bx, by], [cx, cy], [dx, dy]) => {
+  const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (!d) return null;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? [ax + t * (bx - ax), ay + t * (by - ay)] : null;
+};
+const LONGEST_LOOP = 5;
+const untangle = (ring) => {
+  let pts = ring.slice(0, -1);
+  for (let i = 0; i < pts.length && pts.length > 6; i++) {
+    const at = (k) => pts[(i + k) % pts.length];
+    for (let k = 2; k <= LONGEST_LOOP; k++) {
+      const x = cross(at(0), at(1), at(k), at(k + 1));
+      if (!x) continue;
+      const drop = new Set(Array.from({ length: k }, (_, n) => (i + 1 + n) % pts.length));
+      const first = (i + 1) % pts.length;
+      pts = pts.flatMap((p, n) => (n === first ? [x] : drop.has(n) ? [] : [p]));
+      break;
+    }
+  }
+  return [...pts, pts[0]];
+};
+const untangleAll = (geom) => ({
+  ...geom,
+  coordinates: geom.type === 'Polygon' ? geom.coordinates.map(untangle) : geom.coordinates.map((p) => p.map(untangle)),
+});
+
 const build = (resolution) => {
   const topo = JSON.parse(readFileSync(resolve(root, `node_modules/world-atlas/countries-${resolution}.json`), 'utf8'));
   return topojson.feature(topo, topo.objects.countries);
@@ -119,7 +149,7 @@ const emit = (resolution, outFile, dp) => {
       if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
     }
 
-    const geometry = dedupeRings({ ...f.geometry, coordinates: quantize(f.geometry.coordinates, dp) });
+    const geometry = dedupeRings({ ...f.geometry, coordinates: quantize(untangleAll(f.geometry).coordinates, dp) });
     if (geometry) features.push({ type: 'Feature', id: a2, properties: { iso2: a2, iso3: a3, name }, geometry });
 
     if (!registry[a2]) {

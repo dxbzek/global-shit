@@ -1,9 +1,18 @@
+import { listName } from '../names';
 import type { AppMeta, CountryRow } from '../api';
 import type { Store } from '../state';
 import type { Watchlist } from '../prefs';
 import { button, el } from './dom';
 
 const RANK: Record<string, number> = { war: 0, conflict: 1, tension: 2, peace: 3, unknown: 4 };
+
+type Cache = Map<string, { node: HTMLElement; key: string }>;
+/** One line of a list: what identifies it, what it shows, and how to draw it. */
+interface Line {
+  id: string;
+  key: string;
+  draw: () => HTMLElement;
+}
 
 /**
  * The Countries panel: the map legend, which doubles as a status filter, and
@@ -17,8 +26,8 @@ export class CountriesView {
   private readonly watching: HTMLElement;
   private readonly list: HTMLElement;
   private readonly summary: HTMLElement;
-  private readonly rows = new Map<string, { node: HTMLElement; key: string }>();
-  private readonly pinned = new Map<string, { node: HTMLElement; key: string }>();
+  private readonly rows: Cache = new Map();
+  private readonly pinned: Cache = new Map();
 
   constructor(
     root: HTMLElement,
@@ -81,30 +90,57 @@ export class CountriesView {
       .filter((c) => !state.statuses.length || state.statuses.includes(c.status))
       .filter((c) => !state.regions.length || (c.continent && state.regions.includes(c.continent)))
       .sort((a, b) => {
-        const byName = a.name.localeCompare(b.name);
+        const byName = listName(a).localeCompare(listName(b));
         if (state.countrySort === 'news') return b.newsCount24h - a.newsCount24h || byName;
         if (state.countrySort === 'status') return (RANK[a.status] ?? 5) - (RANK[b.status] ?? 5) || b.newsCount24h - a.newsCount24h || byName;
         return byName;
       });
     this.summary.textContent = shown.length === all.length ? String(all.length) : `${shown.length} of ${all.length}`;
 
-    this.fill(this.list, this.rows, shown, state.country);
+    // The length of a row's bar is its share of the busiest country's news.
+    const most = Math.max(1, ...all.map((c) => c.newsCount24h));
+    this.list.style.setProperty('--most', String(most));
+    this.watching.style.setProperty('--most', String(most));
+
+    const line = (c: CountryRow): Line => {
+      const watched = this.watchlist.has(c.iso2);
+      const current = state.country === c.iso2;
+      return {
+        id: c.iso2,
+        key: [c.status, c.newsCount24h, c.rising, watched, current].join(),
+        draw: () => this.row(c, watched, current),
+      };
+    };
+    // In order of status the list reads as groups, each under its own name.
+    const lines = shown.flatMap((c, i): Line[] => {
+      if (state.countrySort !== 'status' || c.status === shown[i - 1]?.status) return [line(c)];
+      const n = shown.filter((x) => x.status === c.status).length;
+      const heading: Line = {
+        id: `group-${c.status}`,
+        key: String(n),
+        draw: () =>
+          el('div', { class: 'country-group', role: 'presentation', 'data-status': c.status }, [
+            el('span', { class: 'eyebrow', text: c.statusLabel }),
+            el('span', { class: 'num', text: String(n) }),
+          ]),
+      };
+      return [heading, line(c)];
+    });
+    this.fill(this.list, this.rows, lines);
     const watched = all.filter((c) => this.watchlist.has(c.iso2)).sort((a, b) => b.newsCount1h - a.newsCount1h || b.newsCount24h - a.newsCount24h || a.name.localeCompare(b.name));
     this.alerts.hidden = watched.length === 0;
-    this.fill(this.watching, this.pinned, watched, state.country);
+    this.fill(this.watching, this.pinned, watched.map(line));
   }
 
   /** Rebuilds only the rows that changed and moves only those out of order. */
-  private fill(list: HTMLElement, cache: Map<string, { node: HTMLElement; key: string }>, rows: CountryRow[], current: string | null): void {
+  private fill(list: HTMLElement, cache: Cache, lines: Line[]): void {
     const keep = new Set<string>();
     let at = list.firstElementChild;
-    for (const c of rows) {
-      keep.add(c.iso2);
-      const watched = this.watchlist.has(c.iso2);
-      const key = [c.status, c.newsCount24h, c.rising, watched, current === c.iso2].join();
-      let entry = cache.get(c.iso2);
+    for (const { id, key, draw } of lines) {
+      keep.add(id);
+      let entry = cache.get(id);
       if (!entry || entry.key !== key) {
-        const node = this.row(c, watched, current === c.iso2);
+        const node = draw();
         if (entry) {
           const inside = entry.node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className : null;
           if (at === entry.node) at = node;
@@ -112,21 +148,21 @@ export class CountriesView {
           if (inside) node.querySelector<HTMLElement>(`.${inside.split(' ')[0]}`)?.focus({ preventScroll: true });
         }
         entry = { node, key };
-        cache.set(c.iso2, entry);
+        cache.set(id, entry);
       }
       if (entry.node === at) at = at.nextElementSibling;
       else list.insertBefore(entry.node, at);
     }
-    for (const [iso2, entry] of cache) {
-      if (keep.has(iso2)) continue;
+    for (const [id, entry] of cache) {
+      if (keep.has(id)) continue;
       entry.node.remove();
-      cache.delete(iso2);
+      cache.delete(id);
     }
   }
 
   private row(c: CountryRow, watched: boolean, current: boolean): HTMLElement {
     const news = c.newsCount24h ? `, ${c.newsCount24h} ${c.newsCount24h === 1 ? 'story' : 'stories'} today` : '';
-    return el('div', { class: 'country-row', role: 'listitem', 'data-status': c.status, 'data-current': current ? '' : null }, [
+    return el('div', { class: 'country-row', role: 'listitem', 'data-status': c.status, 'data-current': current ? '' : null, style: `--n:${c.newsCount24h}` }, [
       button(
         {
           class: 'country-open',
@@ -136,7 +172,7 @@ export class CountriesView {
         },
         [
           el('span', { class: 'dot' }),
-          el('span', { class: 'country-name', text: c.name }),
+          el('span', { class: 'country-name', text: listName(c), title: listName(c) === c.name ? null : c.name }),
           c.rising
             ? el('span', { class: 'rising', text: 'Rising', title: `${c.newsCount1h} stories in the last hour, well above its usual rate` })
             : null,

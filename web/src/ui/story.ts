@@ -1,3 +1,4 @@
+import { shortName } from '../names';
 import type { Band, StoryView } from '../api';
 import { button, el, timeEl, exactTime } from './dom';
 
@@ -33,6 +34,8 @@ export interface StoryContext {
   onOpenCountry: (iso2: string) => void;
   /** Left out of the row, because the reader is already on its page. */
   omitCountry?: string;
+  /** The reader is considering a story, or has moved on. */
+  onConsider?: (story: StoryView | null) => void;
 }
 
 /**
@@ -42,13 +45,45 @@ export interface StoryContext {
 const weightOf = (s: StoryView): number => (s.outletCount >= 6 ? 3 : s.outletCount >= 3 ? 2 : 1);
 
 /** Everything a row displays. If this is unchanged, so is the row. */
-const signature = (s: StoryView): string =>
-  [s.title, s.url, s.latestAt, s.outlet.name, s.outletCount, s.citations.length, s.accuracy.band, s.countries.join(), s.categories.join()].join('\u0000');
+const signature = (s: StoryView, weight: number): string =>
+  [weight, s.image?.url, s.title, s.url, s.latestAt, s.outlet.name, s.outletCount, s.citations.length, s.accuracy.band, s.countries.join(), s.categories.join()].join('\u0000');
 
-function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open: boolean): HTMLElement {
+/**
+ * The outlet's own picture. Its space is held before it loads, so nothing on
+ * the page moves, and it goes away if the outlet will not serve it.
+ */
+function photo(story: StoryView, large: boolean): HTMLElement | null {
+  if (!story.image) return null;
+  const { url, credit } = story.image;
+  const img = el('img', {
+    src: url,
+    // The headline beside it says what it shows; repeating that helps nobody.
+    alt: '',
+    loading: 'lazy',
+    decoding: 'async',
+    referrerpolicy: 'no-referrer',
+  });
+  const figure = el('a', {
+    class: 'photo',
+    href: story.url,
+    target: '_blank',
+    rel: 'noopener noreferrer',
+    tabindex: '-1',
+    'aria-hidden': 'true',
+    title: `Photo: ${credit}`,
+  }, [img, large && credit !== story.outlet.name ? el('span', { class: 'photo-credit', text: `Photo: ${credit}` }) : null]);
+  img.addEventListener('load', () => {
+    // Placeholders and tracking dots are not pictures.
+    if (img.naturalWidth < 60) figure.remove();
+    else img.classList.add('is-loaded');
+  });
+  img.addEventListener('error', () => figure.remove());
+  return figure;
+}
+
+function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open: boolean, weight: number): HTMLElement {
   const detail = el('div', { class: 'story-detail', hidden: 'hidden' });
   const outlets = story.outletCount || story.citations.length;
-  const weight = weightOf(story);
 
   const evidence = button(
     {
@@ -61,7 +96,8 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
         el('i'), el('i'), el('i'), el('i'),
       ]),
       el('span', { text: `${outlets} source${outlets === 1 ? '' : 's'}` }),
-      el('span', { class: 'band-label', text: story.accuracy.bandLabel }),
+      // One outlet is the usual case, and the ticks already say it.
+      outlets > 1 ? el('span', { class: 'band-label', text: story.accuracy.bandLabel }) : null,
     ],
     () => setOpen(detail.hidden),
   );
@@ -75,7 +111,8 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
   const places = story.countries.filter((c) => c !== context.omitCountry);
   const category = story.categories.map((c) => CATEGORY_LABEL[c]).find(Boolean);
 
-  const node = el('article', { class: 'story', 'data-weight': String(weight), 'data-new': isNew ? '' : null }, [
+  const node = el('article', { class: 'story', 'data-id': story.id, 'data-weight': String(weight), 'data-new': isNew ? '' : null }, [
+    photo(story, weight > 1),
     el('div', { class: 'story-top' }, [
       isNew ? el('span', { class: 'tag-new', text: 'New' }) : null,
       el('span', { class: 'story-outlet', text: story.outlet.name }),
@@ -96,7 +133,7 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
       evidence,
       places.length
         ? el('span', { class: 'story-places' }, places.slice(0, 4).map((iso2) =>
-            button({ class: 'place', title: `Open ${context.countryName(iso2)}` }, [context.countryName(iso2)], () =>
+            button({ class: 'place', title: `Open ${context.countryName(iso2)}` }, [shortName(iso2, context.countryName(iso2))], () =>
               context.onOpenCountry(iso2),
             ),
           ))
@@ -105,6 +142,10 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
     detail,
   ]);
   if (open) setOpen(true);
+  if (context.onConsider) {
+    node.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && context.onConsider!(story));
+    node.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && context.onConsider!(null));
+  }
   return node;
 }
 
@@ -134,20 +175,26 @@ export class StoryList {
 
   /**
    * `markers` are extra nodes, such as the "last here" line, keyed by the id
-   * of the story they come before.
+   * of the story they come before. `lead` is set as large as a story gets.
    */
-  update(stories: StoryView[], fresh: ReadonlySet<string> = new Set(), markers: ReadonlyMap<string, HTMLElement> = new Map()): void {
+  update(
+    stories: StoryView[],
+    fresh: ReadonlySet<string> = new Set(),
+    markers: ReadonlyMap<string, HTMLElement> = new Map(),
+    lead: string | null = null,
+  ): void {
     const next = new Map<string, Entry>();
     const order: HTMLElement[] = [];
 
     for (const story of stories) {
-      const sig = signature(story);
+      const weight = story.id === lead ? 3 : lead ? 1 : weightOf(story);
+      const sig = signature(story, weight);
       const isNew = fresh.has(story.id);
       let entry = this.entries.get(story.id);
       if (!entry || entry.signature !== sig || entry.isNew !== isNew) {
         const was = entry?.node;
         const open = was?.querySelector<HTMLElement>('.story-detail')?.hidden === false;
-        const node = storyItem(story, this.context, isNew, open);
+        const node = storyItem(story, this.context, isNew, open, weight);
         // Only a row that was not here before gets to animate in.
         if (!was && isNew) node.classList.add('is-arriving');
         const focused = was?.contains(document.activeElement) ? document.activeElement : null;

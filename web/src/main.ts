@@ -46,6 +46,9 @@ const MAJOR_QUAKE = 6;
 /** Countries that get a dot. One for every country would be confetti. */
 const MOST_PINS = 45;
 
+/** Arrow keys move the globe when nothing else has the focus. */
+const PAN: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = window.matchMedia('(max-width: 900px)');
 
@@ -82,7 +85,19 @@ async function boot(): Promise<void> {
   const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
   const open = (iso2: string) => store.set({ country: iso2 }, true);
   const close = () => store.set({ country: null }, true);
-  const context: StoryContext = { countryName: nameOf, onOpenCountry: open };
+  // A story under the pointer lights up its country, so the list and the globe
+  // read as one thing. It waits a moment: a pointer crossing the list is not
+  // asking about everything it passes.
+  let considering: number | undefined;
+  const onConsider = (story: StoryView | null) => {
+    window.clearTimeout(considering);
+    considering = window.setTimeout(() => {
+      const at = story?.countries.map((c) => model.countries.get(c)).find(Boolean);
+      globe.point(at ? { iso2: at.iso2 } : null, false);
+      if (at && !store.get().country && !globe.project(at.centroid)) globe.turnTowards(at.centroid);
+    }, story ? 220 : 60);
+  };
+  const context: StoryContext = { countryName: nameOf, onOpenCountry: open, onConsider };
 
   const feed = new FeedView($('#latest'), store, meta, lastVisit, context);
   const countriesView = new CountriesView(
@@ -94,6 +109,7 @@ async function boot(): Promise<void> {
     alertsToggle(alertsWanted, () => toast('Notifications are blocked for this site in your browser settings.')),
   );
   const panel = new CountryPanel($('#country'), watchlist, context, close);
+  $('#today').textContent = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const pulse = new PulseStrip();
   $('#pulse').append(pulse.root);
 
@@ -378,11 +394,15 @@ async function boot(): Promise<void> {
       else return;
     } else if (e.key === '/') search.focus();
     else if (e.key === '?') {
-      toast('Keys: / search, Esc close, c clear filters, r whole globe, + and − zoom, 1 to 7 categories.', { key: 'help' });
+      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, 1 to 7 categories.', { key: 'help' });
     } else if (e.key === 'c') store.clearFilters();
     else if (e.key === 'r') globe.goHome();
-    else if (e.key === '+' || e.key === '=') globe.zoom(1);
-    else if (e.key === '-') globe.zoom(-1);
+    else if (e.key === '+' || e.key === '=') globe.zoom(1, e.repeat);
+    else if (e.key === '-') globe.zoom(-1, e.repeat);
+    else if (PAN[e.key] && (document.activeElement === document.body || $('#map').contains(document.activeElement))) {
+      const [right, up] = PAN[e.key]!;
+      globe.pan(right * (e.repeat ? 0.25 : 1), up * (e.repeat ? 0.25 : 1));
+    }
     else if (digit >= 1 && digit <= meta.categories.length) store.toggleIn('categories', meta.categories[digit - 1]!.id);
     else return;
     e.preventDefault();
@@ -490,8 +510,29 @@ function installTabs(app: HTMLElement, sheet: Sheet, feed: FeedView): (id: strin
 }
 
 function installMapTools(globe: Globe): void {
-  $('#zoom-in').addEventListener('click', () => globe.zoom(1));
-  $('#zoom-out').addEventListener('click', () => globe.zoom(-1));
+  for (const [id, direction] of [['#zoom-in', 1], ['#zoom-out', -1]] as const) {
+    const node = $(id);
+    let timer: number | undefined;
+    let held = false;
+    // A click zooms one step; keeping it pressed zooms until let go.
+    node.addEventListener('pointerdown', () => {
+      held = false;
+      timer = window.setTimeout(() => {
+        held = true;
+        globe.holdZoom(direction);
+      }, 280);
+    });
+    for (const end of ['pointerup', 'pointerleave', 'pointercancel']) {
+      node.addEventListener(end, () => {
+        window.clearTimeout(timer);
+        if (held) globe.holdZoom(0);
+      });
+    }
+    node.addEventListener('click', () => {
+      if (!held) globe.zoom(direction);
+      held = false;
+    });
+  }
   $('#zoom-home').addEventListener('click', () => globe.goHome());
 
   const toggle = $<HTMLButtonElement>('#layers-toggle');

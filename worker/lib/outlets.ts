@@ -35,13 +35,12 @@ const O = (domain: string, name: string, owner: string, country: string | null):
  * under one owner cannot confirm each other, so a list weighted to one group
  * would rarely produce a confirmed story.
  *
- * Every feed here was verified live by scripts/verify-sources.mjs. Four were
- * removed after testing rather than left in to fail quietly:
+ * `/api/health` says how each one is answering. These were removed after
+ * testing rather than left in to fail quietly:
  *   - Reuters (reutersagency.com) redirects to a dead endpoint; Reuters has no
  *     public RSS feed any more.
  *   - Associated Press has no public RSS feed; third-party relays for it were
  *     unreliable.
- *   - ABC Australia's world feed returns 404.
  *   - ReliefWeb's RSS returns 406 "Blocked due to bot activity".
  *   - CBC's world feed timed out on every attempt, direct and relayed.
  * Adding an outlet means adding one entry here plus a probe in the harness.
@@ -100,6 +99,33 @@ export const NEWS_FEEDS: FeedDef[] = [
   { id: 'france24', url: 'https://www.france24.com/en/rss', outlet: O('france24.com', 'France 24', 'France Medias Monde', 'FR'), sourceType: 'news' },
   { id: 'un-news', url: 'https://news.un.org/feed/subscribe/en/news/all/rss.xml', outlet: O('news.un.org', 'UN News', 'United Nations', null), sourceType: 'news' },
   { id: 'scmp-news', url: 'https://www.scmp.com/rss/91/feed', outlet: O('scmp.com', 'South China Morning Post', 'Alibaba Group', 'HK'), sourceType: 'news' },
+
+  // One feed each, from owners nothing above shares. These are what lets a
+  // story be corroborated, and the only ones reporting from many of these places.
+  { id: 'sky-world', url: 'https://feeds.skynews.com/feeds/rss/world.xml', outlet: O('news.sky.com', 'Sky News', 'Comcast', 'GB'), sourceType: 'news' },
+  { id: 'independent-world', url: 'https://www.independent.co.uk/news/world/rss', outlet: O('independent.co.uk', 'The Independent', 'Independent Digital News & Media', 'GB'), sourceType: 'news' },
+  { id: 'nyt-world', url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', outlet: O('nytimes.com', 'The New York Times', 'The New York Times Company', 'US'), sourceType: 'news' },
+  { id: 'cbs-world', url: 'https://www.cbsnews.com/latest/rss/world', outlet: O('cbsnews.com', 'CBS News', 'Paramount', 'US'), sourceType: 'news' },
+  { id: 'abcnews-intl', url: 'https://abcnews.go.com/abcnews/internationalheadlines', outlet: O('abcnews.go.com', 'ABC News', 'The Walt Disney Company', 'US'), sourceType: 'news' },
+  { id: 'pbs-world', url: 'https://www.pbs.org/newshour/feeds/rss/world', outlet: O('pbs.org', 'PBS NewsHour', 'PBS', 'US'), sourceType: 'news' },
+  { id: 'euronews', url: 'https://www.euronews.com/rss?format=mrss&level=theme&name=news', outlet: O('euronews.com', 'Euronews', 'Euronews', 'FR'), sourceType: 'news' },
+  { id: 'politico-eu', url: 'https://www.politico.eu/feed/', outlet: O('politico.eu', 'Politico Europe', 'Axel Springer', 'BE'), sourceType: 'news' },
+  { id: 'lemonde-en', url: 'https://www.lemonde.fr/en/international/rss_full.xml', outlet: O('lemonde.fr', 'Le Monde', 'Groupe Le Monde', 'FR'), sourceType: 'news' },
+  { id: 'kyiv-independent', url: 'https://kyivindependent.com/news-archive/rss/', outlet: O('kyivindependent.com', 'The Kyiv Independent', 'The Kyiv Independent', 'UA'), sourceType: 'news' },
+  { id: 'cna-asia', url: 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511', outlet: O('channelnewsasia.com', 'CNA', 'Mediacorp', 'SG'), sourceType: 'news' },
+  { id: 'hindu-world', url: 'https://www.thehindu.com/news/international/feeder/default.rss', outlet: O('thehindu.com', 'The Hindu', 'The Hindu Group', 'IN'), sourceType: 'news' },
+  { id: 'toi-world', url: 'https://timesofindia.indiatimes.com/rssfeeds/296589292.cms', outlet: O('timesofindia.indiatimes.com', 'The Times of India', 'Times Group', 'IN'), sourceType: 'news' },
+  { id: 'dawn', url: 'https://www.dawn.com/feeds/home', outlet: O('dawn.com', 'Dawn', 'Dawn Media Group', 'PK'), sourceType: 'news' },
+  { id: 'japantimes', url: 'https://www.japantimes.co.jp/feed/', outlet: O('japantimes.co.jp', 'The Japan Times', 'The Japan Times', 'JP'), sourceType: 'news' },
+  { id: 'yonhap', url: 'https://en.yna.co.kr/RSS/news.xml', outlet: O('yna.co.kr', 'Yonhap', 'Yonhap News Agency', 'KR'), sourceType: 'news' },
+  { id: 'abc-au', url: 'https://www.abc.net.au/news/feed/51120/rss.xml', outlet: O('abc.net.au', 'ABC Australia', 'Australian Broadcasting Corporation', 'AU'), sourceType: 'news' },
+  { id: 'globalnews-ca', url: 'https://globalnews.ca/world/feed/', outlet: O('globalnews.ca', 'Global News', 'Corus Entertainment', 'CA'), sourceType: 'news' },
+  { id: 'toi-israel', url: 'https://www.timesofisrael.com/feed/', outlet: O('timesofisrael.com', 'The Times of Israel', 'The Times of Israel', 'IL'), sourceType: 'news' },
+  { id: 'arabnews', url: 'https://www.arabnews.com/rss.xml', outlet: O('arabnews.com', 'Arab News', 'Saudi Research and Media Group', 'SA'), sourceType: 'news' },
+  { id: 'middleeasteye', url: 'https://www.middleeasteye.net/rss', outlet: O('middleeasteye.net', 'Middle East Eye', 'Middle East Eye', 'GB'), sourceType: 'news' },
+  { id: 'premiumtimes-ng', url: 'https://www.premiumtimesng.com/feed', outlet: O('premiumtimesng.com', 'Premium Times', 'Premium Times', 'NG'), sourceType: 'news' },
+  { id: 'dailymaverick', url: 'https://www.dailymaverick.co.za/dmrss/', outlet: O('dailymaverick.co.za', 'Daily Maverick', 'Daily Maverick', 'ZA'), sourceType: 'news' },
+  { id: 'mercopress', url: 'https://en.mercopress.com/rss/', outlet: O('mercopress.com', 'MercoPress', 'MercoPress', 'UY'), sourceType: 'news' },
 ];
 
 /**

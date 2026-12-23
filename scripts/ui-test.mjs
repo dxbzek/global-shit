@@ -23,10 +23,16 @@ const OUT = env.UI_TEST_OUT ?? 'test-results';
 mkdirSync(OUT, { recursive: true });
 
 /** Optional extras from other hosts. Losing one must not break the app. */
-const EXTERNAL = /flagcdn\.com|arcgisonline\.com|cesium\.com|googleapis\.com|gstatic\.com/;
+const EXTERNAL = /photos\.example\.com|flagcdn\.com|arcgisonline\.com|cesium\.com|googleapis\.com|gstatic\.com/;
 
 const results = [];
 const problems = [];
+
+/** Stands in for the outlets' picture servers. One of them has lost its picture. */
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="#3b4a52"/><circle cx="520" cy="190" r="90" fill="#c9b48a"/></svg>';
+const servePhotos = (context) =>
+  context.route(/photos\.example\.com/, (route) =>
+    route.fulfill(/lost/.test(route.request().url()) ? { status: 404 } : { contentType: 'image/svg+xml', body: PICTURE }));
 
 function reader(who, page) {
   page.setDefaultTimeout(20_000);
@@ -70,6 +76,7 @@ const count = async (page) => Number.parseInt(await page.locator('.pane-latest .
 
 async function atDesk(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  if (FIXTURE) await servePhotos(context);
   const page = await context.newPage();
   const { check, shot } = reader('desk', page);
 
@@ -98,8 +105,44 @@ async function atDesk(browser) {
     must(await page.locator('#live-menu').isHidden(), 'the menu did not close');
   });
 
+  await check('the front page leads with a picture, and the rest follow', async () => {
+    const lead = page.locator('.top-stories .story').first();
+    await lead.locator('.photo img.is-loaded').waitFor();
+    const [photo, column] = [await lead.locator('.photo').boundingBox(), await page.locator('#latest').boundingBox()];
+    must(photo.width > column.width - 20, `the lead picture is ${photo.width}px in a ${column.width}px column`);
+    const titles = await page.locator('#latest .story-title').allInnerTexts();
+    must(new Set(titles).size === titles.length, 'a story is shown twice');
+    return `${await page.locator('.top-stories .story').count()} top stories`;
+  });
+
+  await check('the globe turns under the pointer, and a click opens what is there', async () => {
+    const box = await page.locator('#globe canvas').boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const pick = async () => {
+      await page.mouse.click(x, y);
+      await has(page, 'c=');
+      const iso2 = new URL(page.url()).searchParams.get('c');
+      await page.keyboard.press('Escape');
+      await lacks(page, 'c=');
+      return iso2;
+    };
+    // The shapes arrive a moment after the page does.
+    await page.waitForTimeout(2500);
+    const first = await pick();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 140, y, { steps: 8 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    must(!page.url().includes('c='), 'a drag was taken for a click');
+    const second = await pick();
+    must(first !== second, `still ${first} after a drag`);
+    await page.locator('#zoom-home').click();
+    return `${first}, then ${second}`;
+  });
+
   await check('imagery is credited on screen', async () => {
-    must(/Natural Earth/.test(await page.locator('#credits').evaluate((n) => getComputedStyle(n, '::before').content)), 'no credit');
+    must(/Natural Earth.*NASA/.test(await page.locator('#credits').evaluate((n) => getComputedStyle(n, '::before').content)), 'no credit');
     // Cesium pins its credits to the corner of the page unless told otherwise.
     const stray = await page.evaluate(() => {
       const line = document.querySelector('.stage-foot').getBoundingClientRect();
@@ -238,6 +281,7 @@ async function atDesk(browser) {
 
 async function onPhone(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  if (FIXTURE) await servePhotos(context);
   const page = await context.newPage();
   const { check, shot } = reader('phone', page);
   const top = async () => (await page.locator('#sheet-head').boundingBox()).y;
@@ -310,6 +354,7 @@ async function onPhone(browser) {
 
 async function leftOpen(browser) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 640 } });
+  await servePhotos(context);
   // As if the reader had been here before, an hour ago.
   await context.addInitScript(() => localStorage.setItem('world-pulse:last-here', JSON.stringify(Date.now() - 3_600_000)));
   const page = await context.newPage();
@@ -337,6 +382,13 @@ async function leftOpen(browser) {
     await shot('arrival');
     must((await page.evaluate(() => performance.timeOrigin)) === before, 'the page reloaded');
     return `${(took / 1000).toFixed(1)} s after it was published`;
+  });
+
+  await check('a picture that cannot be loaded leaves no gap', async () => {
+    await publish('/inject', { title: 'Lost and found office in Iceland returns a ring', hosts: ['feeds.bbci.co.uk'] });
+    const story = page.locator('#latest .story', { hasText: 'Lost and found office' });
+    await story.waitFor({ timeout: 30_000 });
+    await page.waitForFunction((n) => !n.querySelector('.photo'), await story.elementHandle());
   });
 
   await check('a reader further down keeps their place and is told', async () => {

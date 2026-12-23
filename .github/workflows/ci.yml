@@ -40,6 +40,9 @@ jobs:
       - name: Check how real headlines are labelled
         run: npm run test:labels
 
+      - name: Check how the globe moves
+        run: npm run test:motion
+
       - name: Build
         run: npm run build
 

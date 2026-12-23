@@ -41,6 +41,23 @@ const CASES = [
   { title: 'Let us know what you think of the new fine china', countries: [] },
   { title: 'Georgia governor signs bill on school funding', countries: [] },
 
+  // Places that stand for a country
+  { title: 'Millions in California brace for ‘king tides’ and flooding amid cold snap', countries: ['US'] },
+  { title: 'Stormont must raise extra £175m as part of budget deal', countries: ['GB'] },
+  { title: 'Five children among 19 dead after flash flood engulfs Ecuadorean coastal town', countries: ['EC'] },
+  { title: 'Knesset to probe claims of Iran strike', countries: ['IR', 'IL'], leads: 'IR' },
+  { title: 'Joey Barton remains in prison as bail refused', countries: [] },
+  { title: 'Sweden Democrats set terms for new coalition', countries: ['SE'] },
+  { title: 'Guterres urges continued UN reform as he presents final UN80 progress report', countries: [] },
+  { title: 'Russian strikes kill at least 14 in Ukraine on eve of Christmas ceasefire', summary: 'Those killed include a mother and two daughters in Zaporizhzhia, with attacks on Kharkiv, Odesa and Sumy.', countries: ['RU', 'UA'], leads: 'UA' },
+
+  // A longer name is not the shorter one inside it
+  { title: 'Famine projected in three areas of South Sudan by March', countries: ['SS'] },
+  { title: 'Equatorial Guinea could send man deported by US back to Eritrea, UN warns', countries: ['GQ', 'US', 'ER'] },
+  { title: 'Bushfires in New South Wales force hundreds from their homes', countries: ['AU'] },
+  { title: 'New Mexico wildfire doubles in size', countries: ['US'] },
+  { title: '‘Like a bad film’: Latin Americans rage at plight', countries: [] },
+
   // Good news
   { title: 'Israeli forces intensify occupied West Bank raids, arrest dozens', summary: 'Palestinian Prisoners Club says the arrest campaign targeted released prisoners and other citizens.', not: ['good'], is: ['war'] },
   { title: 'Cost of living squeeze hitting foodbank donations', not: ['good'] },

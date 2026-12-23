@@ -120,8 +120,43 @@ const HOSTS = [
   'news.un.org',
 ];
 
+/** Outlets with one feed each. Every one carries a single event of its own. */
+const SINGLES = [
+  'abcnews.go.com',
+  'en.mercopress.com',
+  'en.yna.co.kr',
+  'feeds.skynews.com',
+  'globalnews.ca',
+  'kyivindependent.com',
+  'rss.nytimes.com',
+  'timesofindia.indiatimes.com',
+  'www.abc.net.au',
+  'www.arabnews.com',
+  'www.cbsnews.com',
+  'www.channelnewsasia.com',
+  'www.dailymaverick.co.za',
+  'www.dawn.com',
+  'www.euronews.com',
+  'www.independent.co.uk',
+  'www.japantimes.co.jp',
+  'www.lemonde.fr',
+  'www.middleeasteye.net',
+  'www.pbs.org',
+  'www.politico.eu',
+  'www.premiumtimesng.com',
+  'www.thehindu.com',
+  'www.timesofisrael.com',
+];
+
 /** The entries one upstream carries, newest first. */
 function entriesFor(host) {
+  if (SINGLES.includes(host)) {
+    const n = SINGLES.indexOf(host);
+    return [
+      { titles: [], at: START - (200 + n * 31) * MIN, title: `Notes from sample outlet number ${n + 1} (sample)`, summary: 'One quiet item.' },
+      ...events.filter((e) => e.hosts?.includes(host)).map((e) => ({ ...e, title: e.titles[0] })),
+    ];
+  }
   const h = Math.max(0, HOSTS.indexOf(host));
   const out = [];
   events.forEach((e, i) => {
@@ -139,13 +174,24 @@ function entriesFor(host) {
   return out.filter((e) => e.at <= Date.now()).sort((a, b) => b.at - a.at);
 }
 
+/**
+ * Two sizes, as real feeds list them. A few outlets supply none, and nothing
+ * answers at this address: a test that wants to see photos has to serve them.
+ */
+const photo = (host, e) =>
+  ['www.aljazeera.com', 'rss.dw.com', ...SINGLES].includes(host)
+    ? ''
+    : [140, 700]
+        .map((w) => `<media:content url="https://photos.example.com/${w}/${slug(e.title)}.jpg" width="${w}" type="image/jpeg"/>`)
+        .join('');
+
 const link = (host, e) => `https://example.com/sample/${host}/${slug(e.title)}`;
 
 const rss = (host) =>
   `<?xml version="1.0"?><rss version="2.0"><channel><title>Sample feed for ${host}</title>${entriesFor(host)
     .map(
       (e) =>
-        `<item><title>${esc(e.title)}</title><link>${link(host, e)}</link>` +
+        `<item><title>${esc(e.title)}</title><link>${link(host, e)}</link>${photo(host, e)}` +
         `<pubDate>${new Date(e.at).toUTCString()}</pubDate><description>${esc(e.summary ?? '')}</description></item>`,
     )
     .join('')}</channel></rss>`;
@@ -259,7 +305,7 @@ function answer(target) {
       .map((e) => ({ title: `Press conference: ${e.titles[0]}`, at: e.at + 25 * MIN, url: `https://www.youtube.com/watch?v=${slug(e.titles[0]).slice(0, 11)}` }));
     return ['application/atom+xml', atom('Sample channel', entries)];
   }
-  if (HOSTS.includes(host)) return ['application/rss+xml', rss(host)];
+  if (HOSTS.includes(host) || SINGLES.includes(host)) return ['application/rss+xml', rss(host)];
   return null;
 }
 

@@ -17,6 +17,8 @@ export interface FeedEntry {
   summary: string | null;
   categories: string[];
   author: string | null;
+  /** The picture the feed supplies for this entry, as an https address. */
+  image: string | null;
 }
 
 const ENTITIES: Record<string, string> = {
@@ -124,6 +126,44 @@ function atomLink(block: string): string | null {
   return fallback;
 }
 
+/** Wide enough for a lead story on a sharp screen; more is only weight. */
+const IMAGE_WIDTH = 1000;
+
+/**
+ * The picture a feed gives for an entry. Outlets put it in any of four places,
+ * and often list several sizes, of which the largest reasonable one is used.
+ * Addresses are never guessed: only what the feed offers to its readers.
+ */
+function picture(block: string): string | null {
+  const found: Array<{ url: string; width: number }> = [];
+  for (const m of block.matchAll(/<(?:media:)?(content|thumbnail|enclosure)\b([^>]*)>/gi)) {
+    const attrs = m[2] ?? '';
+    const get = (name: string) => new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attrs)?.[1] ?? '';
+    const url = decodeEntities(get('url'));
+    const kind = `${get('type')} ${get('medium')}`;
+    if (!url || /video|audio/i.test(kind)) continue;
+    // Atom's own <content> has no url, and an untyped enclosure may be a podcast.
+    if (!/image/i.test(kind) && m[1]!.toLowerCase() !== 'thumbnail' && !/\.(jpe?g|png|webp|avif)\b/i.test(url)) continue;
+    found.push({ url, width: Number(get('width')) || 0 });
+  }
+  if (!found.length) {
+    // Inside the article text, which some feeds escape and some wrap in CDATA.
+    const inline = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/i.exec(block.includes('&lt;img') ? decodeEntities(block) : block);
+    if (inline?.[1]) found.push({ url: decodeEntities(inline[1]), width: 0 });
+  }
+  const best = found.sort((a, b) => {
+    const [fa, fb] = [a.width <= IMAGE_WIDTH, b.width <= IMAGE_WIDTH];
+    return fa !== fb ? (fa ? -1 : 1) : fa ? b.width - a.width : a.width - b.width;
+  })[0];
+  if (!best) return null;
+  const url = best.url
+    .replace(/^http:/i, 'https:')
+    // The BBC's feeds point at its smallest size of a picture it serves in many.
+    .replace(/^(https:\/\/ichef\.bbci\.co\.uk\/ace\/(?:standard|ws))\/\d+\//, '$1/800/');
+  // Tracking pixels and share buttons are images too.
+  return /^https:\/\/[^\s"'<>]{8,500}$/i.test(url) && !/feedburner|doubleclick|pixel|\/ico(n)?s?\/|\.gif\b/i.test(url) ? url : null;
+}
+
 /**
  * Parses a feed date. Covers RFC 822 (RSS), ISO 8601 (Atom) and the
  * loose variants outlets actually emit. Returns null rather than guessing,
@@ -197,6 +237,7 @@ export function parseFeed(xml: string): FeedEntry[] {
       summary: tag(block, 'description', 'summary', 'content', 'encoded') || null,
       categories: tagAll(block, 'category'),
       author: tag(block, 'creator', 'author', 'name'),
+      image: picture(block),
     });
   }
   return out;

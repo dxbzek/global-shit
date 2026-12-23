@@ -55,6 +55,8 @@ export interface NewsItem {
   primaryCountry: string | null;
   categories: Category[];
   summary: string | null;
+  /** The picture its feed supplied, if any. */
+  image?: string;
   /** Which matcher rule attached this item to its countries. */
   matchedBy: string;
   /** When World Pulse first saw this item. Stamped by the hub, never a source. */

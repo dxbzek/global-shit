@@ -19,6 +19,8 @@ import { StoryList, type StoryContext } from './story';
 /** Stories shown before "Show all", so the sections below stay within reach. */
 const STORIES_SHOWN = 8;
 const MEMBERSHIPS_SHOWN = 8;
+/** Evidence listed before the rest is asked for. The newest comes first. */
+const EVIDENCE_SHOWN = 3;
 
 export class CountryPanel {
   private readonly head: HTMLElement;
@@ -89,7 +91,7 @@ export class CountryPanel {
     this.head.dataset.iso2 = iso2;
     this.heading = el('h2', { tabindex: '-1', text: name });
     this.head.replaceChildren(
-      flag(iso2, name, 80),
+      flag(iso2, name, 160),
       el('div', { class: 'panel-title' }, [this.heading, el('span', { class: 'panel-place', text: place })]),
       starButton(this.watchlist, iso2, name, this.watchlist.has(iso2)),
       button({ class: 'close', 'aria-label': 'Back to the latest news', title: 'Close (Esc)' }, [
@@ -160,10 +162,26 @@ function statusSection({ status }: CountryDetail): HTMLElement {
     ]),
     // The rule that produced the status is always on screen, never hidden.
     el('p', { class: 'reason', text: status.reason }),
-    status.evidence.length
-      ? el('div', { class: 'evidence' }, [el('span', { class: 'eyebrow', text: 'Evidence' }), ...status.evidence.map((e) => cite(e))])
-      : null,
+    status.evidence.length ? evidenceList(status.evidence) : null,
   ]);
+}
+
+function evidenceList(evidence: CountryDetail['status']['evidence']): HTMLElement {
+  const item = (e: (typeof evidence)[number]) => {
+    // Reports are named "Outlet: headline"; a dataset is just named.
+    const [, outlet, headline] = /^([^:]{2,40}): (.+)$/s.exec(e.source) ?? [];
+    const node = cite(headline ? { ...e, source: headline } : e);
+    return el('li', {}, [outlet ? el('span', { class: 'evidence-outlet', text: outlet }) : null, node]);
+  };
+  const list = el('ul', { class: 'evidence' }, evidence.slice(0, EVIDENCE_SHOWN).map(item));
+  const rest = evidence.slice(EVIDENCE_SHOWN);
+  if (rest.length) {
+    const more = el('li', {}, [
+      button({ class: 'link' }, [`${rest.length} more ${rest.length === 1 ? 'report' : 'reports'}`], () => more.replaceWith(...rest.map(item))),
+    ]);
+    list.append(more);
+  }
+  return el('div', {}, [el('h4', { class: 'eyebrow', text: 'Evidence' }), list]);
 }
 
 function leadersSection(detail: CountryDetail): HTMLElement {
@@ -175,7 +193,7 @@ function leadersSection(detail: CountryDetail): HTMLElement {
             l.role,
             [
               el('span', { class: 'person', text: l.name }),
-              el('span', { class: 'since', text: l.since ? `since ${l.since}` : 'start date not recorded' }),
+              el('span', { class: 'since', text: l.since ? `since ${sinceDay(l.since)}` : 'start date not recorded', title: l.since ?? null }),
             ],
             l.source,
           ),
@@ -184,6 +202,12 @@ function leadersSection(detail: CountryDetail): HTMLElement {
     metaLine(detail.meta.leaders),
   ]);
 }
+
+/** "20 May 2019", or only the year when that is all the source has. */
+const sinceDay = (iso: string): string =>
+  /^\d{4}-\d{2}-\d{2}/.test(iso)
+    ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+    : iso;
 
 function conflictSection(detail: CountryDetail): HTMLElement {
   const heading = el('h3', { class: 'eyebrow', text: 'Conflicts on record' });

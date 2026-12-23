@@ -1,4 +1,5 @@
 import { COUNTRY_LIST, COUNTRIES, type CountryRef } from './countries.generated';
+import { EXCEPT, NOT_A_PLACE, PLACES } from './places';
 
 /**
  * Attaches countries to a piece of text.
@@ -20,9 +21,11 @@ interface Matcher {
    * demonyms are slightly weaker because they also appear in compounds.
    */
   weight: number;
-  kind: 'name' | 'capital' | 'demonym';
+  kind: 'name' | 'capital' | 'demonym' | 'place';
   /** When true, this needle only counts alongside another country signal. */
   requireContext: boolean;
+  /** Can make its country the story's leading one. */
+  leads: boolean;
 }
 
 /**
@@ -62,7 +65,15 @@ const MATCHERS: Matcher[] = (() => {
     const key = `${iso2}|${lower}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ iso2, needle, lower, weight, kind, requireContext: AMBIGUOUS.has(lower) });
+    out.push({
+      iso2,
+      needle,
+      lower,
+      weight,
+      kind,
+      requireContext: AMBIGUOUS.has(lower),
+      leads: kind !== 'place' && needle.length > 2,
+    });
   };
 
   for (const [iso2, needle] of INITIALS) push(iso2, needle, 'name', 3);
@@ -72,15 +83,21 @@ const MATCHERS: Matcher[] = (() => {
     push(c.iso2, c.capital, 'capital', 2);
     for (const d of c.match.demonyms) push(c.iso2, d, 'demonym', 2);
   }
+  for (const [iso2, list] of Object.entries(PLACES)) {
+    for (const place of list.split(',')) push(iso2, place.replace(/\s+/g, ' '), 'place', 2);
+  }
 
-  // Longest first, so "South Korea" wins over "Korea" and "South Sudan" over
-  // "Sudan" when both would match the same span.
+  // Longest first, and what one matches is taken out of the text, so "South
+  // Sudan" is not also Sudan and "New South Wales" is not Wales.
   return out.sort((a, b) => b.needle.length - a.needle.length);
 })();
 
 interface Text {
   original: string;
+  /** What is still to be matched: anything already claimed is blanked out. */
   lower: string;
+  /** Everything, for looking at the words around a match. */
+  whole: string;
   /** All capitals, where a capital letter says nothing. */
   shouting: boolean;
 }
@@ -90,7 +107,19 @@ function readText(raw: string): Text {
   // Lowercasing can change the length of a string in a few scripts, and the
   // two are compared by position.
   const lower = original.toLowerCase();
-  return { original: lower.length === original.length ? original : lower, lower, shouting: !/[a-z]/.test(raw) };
+  const text = {
+    original: lower.length === original.length ? original : lower,
+    lower,
+    whole: lower,
+    shouting: !/[a-z]/.test(raw),
+  };
+  for (const phrase of NOT_A_PLACE) claim(text, phrase.toLowerCase());
+  return text;
+}
+
+/** Takes every appearance of some words out of what is still to be matched. */
+function claim(text: Text, lower: string): void {
+  if (text.lower.includes(lower)) text.lower = text.lower.replaceAll(lower, '\u0000'.repeat(lower.length));
 }
 
 /**
@@ -100,6 +129,9 @@ function findWord(text: Text, m: Matcher): number {
   const { original, lower, shouting } = text;
   const initials = m.needle.length <= 2;
   if (initials && shouting) return -1;
+  if (m.kind === 'place' && EXCEPT[m.lower]?.test(text.whole)) return -1;
+  // Abbreviations have to be written as such: FBI, AfD, NHS.
+  const exact = initials || (m.kind === 'place' && /^[A-Z]+[A-Z0-9]+$/.test(m.needle));
   let from = 0;
   for (;;) {
     const at = lower.indexOf(m.lower, from);
@@ -110,6 +142,10 @@ function findWord(text: Text, m: Matcher): number {
     // Allow possessives and plurals: "Ukraine's", "Israelis".
     if (/[a-z0-9]/.test(before) || (/[a-z0-9]/.test(after) && after !== 's')) continue;
     const written = original.slice(at, at + m.needle.length);
+    if (exact && !initials) {
+      if (written === m.needle && !shouting) return at;
+      continue;
+    }
     // "US$15 million" is a currency.
     if (initials ? written === m.needle && after !== '$' && after !== 's' : written[0] !== written[0]!.toLowerCase()) return at;
   }
@@ -144,19 +180,30 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
   /** Where in the headline each country is first named. */
   const firstAt = new Map<string, number>();
   const contextual: Array<{ m: Matcher; inTitle: boolean }> = [];
+  /** Countries only a place points to, and how strongly. */
+  const placed = new Map<string, { gain: number; reason: string }>();
 
   for (const m of MATCHERS) {
     const at = findWord(t, m);
     const inTitle = at >= 0;
-    if (!inTitle && !(s && findWord(s, m) >= 0)) continue;
+    const inSummary = s !== null && findWord(s, m) >= 0;
+    if (!inTitle && !inSummary) continue;
+    if (inTitle) claim(t, m.lower);
+    if (inSummary) claim(s, m.lower);
 
     if (m.requireContext) {
       contextual.push({ m, inTitle });
       continue;
     }
     const gain = m.weight * (inTitle ? 2 : 1);
+    if (m.kind === 'place') {
+      if (gain > (placed.get(m.iso2)?.gain ?? 0)) {
+        placed.set(m.iso2, { gain, reason: `${m.kind} "${m.needle}" in ${inTitle ? 'title' : 'summary'}` });
+      }
+      continue;
+    }
     scores.set(m.iso2, (scores.get(m.iso2) ?? 0) + gain);
-    if (inTitle && m.needle.length > 2) {
+    if (inTitle && m.leads) {
       titleHits.set(m.iso2, (titleHits.get(m.iso2) ?? 0) + m.weight);
       firstAt.set(m.iso2, Math.min(firstAt.get(m.iso2) ?? Infinity, at));
     }
@@ -168,10 +215,12 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
   // Ambiguous needles count only once something unambiguous has already
   // matched, or when the needle appears in the headline with another
   // ambiguous one (two weak signals together are worth one real signal).
-  const unambiguousHits = scores.size;
+  const unambiguousHits = scores.size + placed.size;
   for (const { m, inTitle } of contextual) {
     const supported = unambiguousHits > 0 || contextual.length > 1;
     if (!supported) continue;
+    // Beside anything American, Georgia is the state.
+    if (m.lower === 'georgia' && (scores.has('US') || placed.has('US')) && !/tbilisi|georgian|russia/.test(t.whole + (s?.whole ?? ''))) continue;
     const gain = (m.weight - 1) * (inTitle ? 2 : 1);
     scores.set(m.iso2, (scores.get(m.iso2) ?? 0) + gain);
     if (!reasons.has(m.iso2)) {
@@ -179,12 +228,20 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
     }
   }
 
+  // Places add countries that nothing else named. They never add to one that
+  // was: five American cities must not outweigh the one mention of Russia.
+  const best = Math.max(0, ...scores.values()) || Math.max(0, ...[...placed.values()].map((p) => p.gain));
+  for (const [iso2, { gain, reason }] of placed) {
+    if (scores.has(iso2)) continue;
+    scores.set(iso2, gain);
+    reasons.set(iso2, reason);
+  }
+
   if (!scores.size) return { countries: [], primary: null, matchedBy: 'no country matched' };
 
   // Keep the strong matches. A story mentioning eight countries in passing is
   // not "about" all eight, so only those within range of the best score stay.
   const ranked = [...scores.entries()].sort((a, b) => b[1] - a[1]);
-  const best = ranked[0]![1];
   const kept = ranked.filter(([, v]) => v >= Math.max(2, best * 0.4)).slice(0, 6);
 
   // The leading title match, by title score alone. Ties break on overall

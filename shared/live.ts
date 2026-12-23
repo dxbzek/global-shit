@@ -46,6 +46,8 @@ export interface StoryView {
   confidence: 'confirmed' | 'single-source';
   relevance: number;
   summary: string | null;
+  /** A picture from one of the outlets carrying it, and whose it is. */
+  image: { url: string; credit: string } | null;
   sourceTypes: string[];
   accuracy: {
     total: number;
