@@ -1,6 +1,6 @@
 import type { LiveState, PriceView, SourceSummary } from '../api';
 import { now } from '../clock';
-import { $, button, el, exactTime } from './dom';
+import { $, button, calendarDay, el, exactTime } from './dom';
 
 /**
  * The Live button and what is behind it.
@@ -101,10 +101,14 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
   const order: Record<string, number> = { brent: 0, wti: 1, natgas: 2 };
   if (!prices.length) {
     root.replaceChildren(
-      el('span', { class: 'price-missing', text: 'Oil and gas: no data', title: why ?? 'No price source is configured.' }),
+      el('span', { class: 'price-missing', text: 'Oil and gas: no data', title: why ?? 'No prices could be loaded.' }),
     );
     return;
   }
+  // The figures run days behind, so the bar says which day they are for: once
+  // when they share it, otherwise beside each.
+  const oneDay = new Set(prices.map((p) => p.asOf)).size === 1;
+  const day = (p: PriceView): HTMLElement => el('span', { class: 'price-day', text: calendarDay(p.asOf) });
   root.replaceChildren(
     ...[...prices]
       .sort((a, b) => (order[a.key] ?? 9) - (order[b.key] ?? 9))
@@ -126,9 +130,11 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
             p.changePct === null
               ? null
               : el('span', { class: 'price-change num', text: `${p.changePct >= 0 ? '+' : '−'}${Math.abs(p.changePct).toFixed(1)}%` }),
+            oneDay ? null : day(p),
           ],
         ),
       ),
+    ...(oneDay ? [day(prices[0]!)] : []),
   );
 }
 

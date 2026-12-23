@@ -605,11 +605,11 @@ export class PulseHub extends DurableObject<Env> {
     const options: FetchOptions = { bridge: this.env.FETCH_BRIDGE };
     switch (id) {
       case 'prices': {
-        const got = await fetchPrices(this.env.EIA_API_KEY, options);
+        const got = await fetchPrices(options);
         const before = quoteKey(this.prices);
         this.prices = this.keep('prices', this.prices, got, got.data.length > 0);
         if (quoteKey(this.prices) !== before) this.publish({ prices: true });
-        return got.health.ok || !this.env.EIA_API_KEY;
+        return got.health.ok;
       }
       case 'conflicts': {
         const got = await fetchConflicts(this.env.UCDP_API_TOKEN, options);

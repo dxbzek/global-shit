@@ -78,6 +78,9 @@ async function atDesk(browser) {
     await page.locator('#latest .story-title').nth(3).waitFor();
     must((await page.locator('#countries .country-row').count()) > 200, 'the country list is not complete');
     await page.locator('#markets .price').nth(2).waitFor();
+    const markets = await page.locator('#markets').innerText();
+    must(/Brent crude\s+78\.42/.test(markets) && /Nat gas\s+2\.86/.test(markets), `prices read "${markets}"`);
+    must((await page.locator('#markets .price-day').count()) === 1, 'the bar does not say which day the prices are for');
     const box = await page.locator('#globe canvas').boundingBox();
     must(box && box.width > 400 && box.height > 400, `globe is ${JSON.stringify(box)}`);
     return `${await count(page)} stories`;

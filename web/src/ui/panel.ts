@@ -296,8 +296,8 @@ function pricesSection(detail: CountryDetail): HTMLElement {
             ]),
           ),
         )
-      : noData('No price source is configured.'),
-    prices.length ? el('p', { class: 'detail price-from', text: `From ${[...agencies].join(' and ')}. Each figure links to its series.` }) : null,
+      : noData('No prices could be loaded.'),
+    prices.length ? el('p', { class: 'detail price-from', text: `From ${[...agencies].join(' and ')}. Each figure links to its source.` }) : null,
     // Presenting a benchmark as a local pump price would be exactly the kind
     // of invention this app is built to avoid.
     el('p', { class: 'reason', text: detail.localPrices.note }),

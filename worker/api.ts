@@ -44,7 +44,7 @@ export const TTL = {
   leaders: 24 * 3600,
   relations: 24 * 3600,
   conflicts: 12 * 3600,
-  /** EIA publishes on business days, so a day-old quote is still current. */
+  /** Checked hourly, though EIA publishes far less often. */
   prices: 36 * 3600,
 } as const;
 
@@ -254,7 +254,6 @@ function health(s: Snapshot, env: Env): Response {
     sourcesDown: down,
     keysConfigured: {
       // Reported so a deployment can be diagnosed without exposing values.
-      EIA_API_KEY: Boolean(env.EIA_API_KEY),
       UCDP_API_TOKEN: Boolean(env.UCDP_API_TOKEN),
       ACLED_API_KEY: Boolean(env.ACLED_API_KEY),
       GOOGLE_MAPS_API_KEY: Boolean(env.GOOGLE_MAPS_API_KEY),
@@ -399,7 +398,7 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
       available: false,
       note:
         'No free source for verified country-level retail fuel prices was found, so none is shown. ' +
-        'The figures above are international benchmark spot prices from the EIA, not local pump prices.',
+        'The figures above are international benchmark spot prices published by the EIA, not local pump prices.',
     },
     confidence,
     meta: {

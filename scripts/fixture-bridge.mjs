@@ -228,18 +228,10 @@ function sparql(query) {
   return [...eu.map((i) => row(i, 'Q458')), ...nato.map((i) => row(i, 'Q7184')), ...un.map((i) => row(i, 'Q1065'))];
 }
 
-function eia(url) {
-  const series = url.searchParams.get('facets[series][]');
-  const base = { RBRTE: 78.42, RWTC: 74.1, RNGWHHD: 2.86 }[series] ?? 1;
+function spotPrices(path) {
+  const base = path.includes('brent') ? 78.42 : path.includes('wti') ? 74.1 : 2.86;
   const day = (n) => new Date(START - n * 1440 * MIN).toISOString().slice(0, 10);
-  return {
-    response: {
-      data: [
-        { period: day(1), value: base, units: series === 'RNGWHHD' ? '$/MMBTU' : '$/BBL', 'series-description': `Sample ${series}` },
-        { period: day(2), value: base * 0.991, units: '$/BBL' },
-      ],
-    },
-  };
+  return `Date,Price\n${day(2)},${(base * 0.991).toFixed(2)}\n${day(1)},${base}\n`;
 }
 
 // ---------------------------------------------------------------------------
@@ -254,7 +246,7 @@ function answer(target) {
   if (host === 'query.wikidata.org') {
     return ['application/json', JSON.stringify({ results: { bindings: sparql(target.searchParams.get('query') ?? '') } })];
   }
-  if (host === 'api.eia.gov') return ['application/json', JSON.stringify(eia(target))];
+  if (host === 'datahub.io') return ['text/csv', spotPrices(target.pathname)];
   if (host === 'www.reddit.com') {
     const entries = events
       .filter((e, i) => !e.hosts && i % 4 === 1)

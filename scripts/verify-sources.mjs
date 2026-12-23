@@ -567,56 +567,33 @@ const SOURCES = [
 
   // Each series is checked on its own so a single retired series is visible.
   ...[
-    ['brent', 'RBRTE', 'Brent crude spot (Europe FOB)'],
-    ['wti', 'RWTC', 'WTI crude spot (Cushing OK FOB)'],
-    ['natgas', 'RNGWHHD', 'Henry Hub natural gas spot'],
-  ].map(([key, series, label]) => ({
+    ['brent', 'oil-prices/_r/-/data/brent-daily.csv', 'Brent crude spot (Europe FOB)'],
+    ['wti', 'oil-prices/_r/-/data/wti-daily.csv', 'WTI crude spot (Cushing OK FOB)'],
+    ['natgas', 'natural-gas/_r/-/data/daily.csv', 'Henry Hub natural gas spot'],
+  ].map(([key, file, label]) => ({
     id: `price-${key}`,
-    name: `${label} - EIA ${series}`,
+    name: `${label} - EIA, via DataHub`,
     required: true,
-    note: 'needs a free EIA_API_KEY from https://www.eia.gov/opendata/register.php',
     async run() {
-      const apiKey = env.EIA_API_KEY;
-      if (!apiKey) {
-        fail('EIA_API_KEY not set. Register free at https://www.eia.gov/opendata/register.php');
-      }
-      const qs = new URLSearchParams({
-        api_key: apiKey,
-        frequency: 'daily',
-        'data[0]': 'value',
-        'facets[series][]': series,
-        'sort[0][column]': 'period',
-        'sort[0][direction]': 'desc',
-        length: '5',
-      });
-      const dataset = key === 'natgas' ? 'natural-gas/pri/fut' : 'petroleum/pri/spt';
-      const res = await fetchThrottled(`https://api.eia.gov/v2/${dataset}/data/?${qs}`);
+      const res = await fetchThrottled(`https://datahub.io/core/${file}`);
       const text = await res.text();
       expect(res.ok, `HTTP ${res.status}: ${text.slice(0, 250)}`);
-      const json = JSON.parse(text);
-      const rows = json?.response?.data ?? [];
-      expect(rows.length > 0, `no rows for series ${series}: ${text.slice(0, 200)}`);
+      const rows = text.trim().split('\n');
+      expect(rows[0].trim() === 'Date,Price', `unexpected columns "${rows[0].slice(0, 80)}"`);
 
-      const row = rows[0];
-      for (const f of ['period', 'value', 'units']) {
-        expect(row[f] != null, `row missing "${f}" (fields: ${Object.keys(row)})`);
-      }
-      expect(Number.isFinite(Number(row.value)), `value "${row.value}" is not numeric`);
+      const [period, price] = rows.at(-1).trim().split(',');
+      expect(/^\d{4}-\d{2}-\d{2}$/.test(period), `last row has no date: "${rows.at(-1).slice(0, 80)}"`);
+      expect(price !== '' && Number.isFinite(Number(price)), `price "${price}" is not numeric`);
 
-      // Spot series publish on business days and lag by a few days, so the
-      // bar is "within two weeks", not "today".
-      const days = (Date.now() - new Date(`${row.period}T00:00:00Z`).getTime()) / 86_400_000;
-      expect(days < 21, `latest period ${row.period} is ${days.toFixed(0)} days old`);
+      // EIA publishes these in weekly batches and pauses for holidays, so the
+      // bar is "within three weeks", not "today".
+      const days = (Date.now() - new Date(`${period}T00:00:00Z`).getTime()) / 86_400_000;
+      expect(days < 21, `latest period ${period} is ${days.toFixed(0)} days old`);
 
       return {
-        count: json.response.total ?? rows.length,
-        note: `unit "${row.units}", latest period ${row.period} (${days.toFixed(0)} days back)`,
-        sample: {
-          series: row['series-description'] ?? series,
-          period: row.period,
-          value: Number(row.value),
-          units: row.units,
-        },
+        count: rows.length - 1,
+        note: `latest period ${period} (${days.toFixed(0)} days back)`,
+        sample: { period, value: Number(price) },
       };
     },
   })),

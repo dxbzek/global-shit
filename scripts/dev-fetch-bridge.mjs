@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
 
   // Pass through only the headers an upstream legitimately needs.
   const forward = {};
-  for (const name of ['user-agent', 'accept', 'x-ucdp-access-token', 'if-none-match', 'if-modified-since']) {
+  for (const name of ['user-agent', 'accept', 'x-ucdp-access-token', 'range', 'if-none-match', 'if-modified-since']) {
     const value = req.headers[name];
     if (typeof value === 'string') forward[name] = value;
   }

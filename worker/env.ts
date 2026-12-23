@@ -4,8 +4,6 @@ export interface Env {
   /** The one Durable Object that holds the news and pushes it to readers. */
   HUB: DurableObjectNamespace<PulseHub>;
   ASSETS: Fetcher;
-  /** Free key from https://www.eia.gov/opendata/register.php */
-  EIA_API_KEY?: string;
   /** Optional. UCDP now requires one: https://ucdp.uu.se/apidocs/ */
   UCDP_API_TOKEN?: string;
   /** Optional second conflict dataset. */

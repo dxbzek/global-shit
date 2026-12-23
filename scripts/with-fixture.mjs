@@ -65,7 +65,6 @@ start('node', ['scripts/fixture-bridge.mjs', '8899']);
 start('npx', [
   'wrangler', 'dev', '--port', '8787', '--local', '--persist-to', state,
   '--var', `FETCH_BRIDGE:${FIXTURE}/`,
-  '--var', 'EIA_API_KEY:fixture',
   // Sources are asked ten times as often, so a test waits seconds, not minutes.
   '--var', 'PACE_SCALE:0.1',
 ]);

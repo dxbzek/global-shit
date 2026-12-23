@@ -122,7 +122,7 @@ npm run deploy
 [Keys](#keys) for what each one adds.
 
 ```bash
-npx wrangler secret put EIA_API_KEY
+npx wrangler secret put UCDP_API_TOKEN
 ```
 
 **4. Check it.**
@@ -164,7 +164,6 @@ All keys live on the server. None is ever sent to the browser. See
 
 | Key | Needed for | Cost | Without it |
 |---|---|---|---|
-| `EIA_API_KEY` | Brent, WTI and natural gas prices | Free, instant — [register](https://www.eia.gov/opendata/register.php) | The market bar reads **No data** and says the key is missing |
 | `UCDP_API_TOKEN` | Conflict dataset — [register](https://ucdp.uu.se/apidocs/) | Free | Conflict status falls back to the two-outlet rule, and **no country is ever shown as "At peace"** (see below) |
 | `ACLED_API_KEY`, `ACLED_EMAIL` | Optional second conflict dataset | Free | Nothing; UCDP and the two-outlet rule are used |
 | `CESIUM_ION_TOKEN` | Cesium World Imagery and terrain | Free tier | Esri World Imagery is used, which needs no key |
@@ -297,10 +296,12 @@ never inferred from reporting.
 
 ### Prices
 
-Spot prices from the EIA, an official statistical source, with the unit,
-period and series name shown exactly as returned. These are **published spot
-prices, not live futures**: they settle on business days and lag a few days, so
-each is labelled with its own period and marked stale against that.
+Daily spot prices from the EIA, an official statistical agency, read from the
+open copies [DataHub](https://datahub.io/core/oil-prices) refreshes from it every
+day. No key is needed. These are **published spot prices, not live futures**:
+the EIA releases them in weekly batches, so the newest is usually a few days old
+and can be over a week. The market bar and the country page both show the date
+each figure is for.
 
 The app shows **no country-level retail fuel prices**. No free source for them
 was verified, so rather than present an international benchmark as a local pump
@@ -359,7 +360,9 @@ half returns in 3–9s.
 
 **Conflicts** — UCDP (now requires a token), optionally ACLED.
 
-**Prices** — EIA open data.
+**Prices** — the EIA's daily spot series, through DataHub's public-domain copies:
+[oil](https://datahub.io/core/oil-prices) and
+[natural gas](https://datahub.io/core/natural-gas).
 
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
@@ -378,7 +381,8 @@ Left out deliberately, rather than left in to fail quietly:
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
 | CBC | World feed timed out on every attempt |
 | Stooq | Connection reset on every request |
-| Yahoo Finance | Returns 429 to any non-browser client. Working around a bot check to take data a service is refusing is not something this project does, so EIA is used instead |
+| Yahoo Finance | Returns 429 to any non-browser client. Working around a bot check to take data a service is refusing is not something this project does, so the EIA's figures are used instead |
+| EIA's own API | Refuses requests from Cloudflare with "Access Denied" before it reads the key, so the same figures are read from DataHub |
 | GDELT TV API | Returned no clips even with a station filter; YouTube channel feeds cover TV instead |
 
 ---
@@ -445,8 +449,8 @@ worker cannot hide behind itself.
   blocked upstream never fails a pull request. Screenshots are uploaded whether
   the browser test passes or fails.
 - **Source health** runs `verify-sources` on `main` and on demand, never on a
-  pull request, and never blocks. Add `EIA_API_KEY` and `UCDP_API_TOKEN` as
-  repository secrets to cover those sources too.
+  pull request, and never blocks. Add `UCDP_API_TOKEN` as a
+  repository secret to cover that source too.
 
 ## Static preview
 

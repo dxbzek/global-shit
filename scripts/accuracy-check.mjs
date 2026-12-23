@@ -296,29 +296,18 @@ n += 1;
   const { prices, meta } = await app('/api/prices');
   if (!prices.length) {
     const why = meta.sources.find((s) => !s.ok)?.error ?? 'unknown';
-    record(n, 'Oil and gas prices', 'EIA', true, {
+    record(n, 'Oil and gas prices', 'EIA, via DataHub', true, {
       app: 'No data (shown as "No data", no estimate substituted)',
       source: why,
-      note: 'Correct behaviour with no key: the app refuses to show a number it cannot source.',
+      note: 'Correct behaviour with no source: the app refuses to show a number it cannot source.',
     });
   } else {
     const brent = prices.find((p) => p.key === 'brent');
-    const res = await fetch(
-      `https://api.eia.gov/v2/petroleum/pri/spt/data/?${new URLSearchParams({
-        api_key: env.EIA_API_KEY ?? '',
-        frequency: 'daily',
-        'data[0]': 'value',
-        'facets[series][]': 'RBRTE',
-        'sort[0][column]': 'period',
-        'sort[0][direction]': 'desc',
-        length: '1',
-      })}`,
-      { headers: { 'user-agent': UA } },
-    );
-    const row = (await res.json())?.response?.data?.[0];
-    record(n, 'Brent spot price', 'EIA series RBRTE', Boolean(row) && Number(row.value) === brent.value, {
-      app: `${brent.value} ${brent.unit} as of ${brent.asOf.slice(0, 10)}`,
-      source: row ? `${row.value} ${row.units} as of ${row.period}` : 'no row returned',
+    const res = await fetch('https://datahub.io/core/oil-prices/_r/-/data/brent-daily.csv', { headers: { 'user-agent': UA } });
+    const [period, value] = (await res.text()).trim().split('\n').at(-1).trim().split(',');
+    record(n, 'Brent spot price', 'EIA daily series, via DataHub', Number(value) === brent.value && brent.asOf.startsWith(period), {
+      app: `${brent.value} ${brent.unit} for ${brent.asOf.slice(0, 10)}`,
+      source: `${value} for ${period}`,
     });
   }
 }

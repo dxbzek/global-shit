@@ -123,8 +123,7 @@ jobs:
 
       - name: Verify sources
         env:
-          # Optional. Without them the harness reports those sources as
+          # Optional. Without it the harness reports that source as
           # unavailable with the reason, which is the point of the job.
-          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
           UCDP_API_TOKEN: ${{ secrets.UCDP_API_TOKEN }}
         run: npm run verify-sources

@@ -64,6 +64,13 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/**
+ * A calendar date the source gave with no time, such as a trading day. Read as
+ * UTC, because local time would show the day before anywhere west of London.
+ */
+export const calendarDay = (iso: string): string =>
+  new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 /** Absolute time for the title attribute, so the exact moment is available. */
 export function exactTime(iso: string): string {
   const d = new Date(iso);

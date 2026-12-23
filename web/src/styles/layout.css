@@ -115,6 +115,7 @@
 .price { display: flex; align-items: baseline; gap: 6px; }
 .price-label { color: var(--ink-faint); }
 .price-change { color: var(--ink-dim); }
+.price-day { color: var(--ink-faint); white-space: nowrap; }
 .price:hover .price-label { color: var(--ink); }
 .price-missing { color: var(--ink-faint); }
 
