@@ -161,6 +161,7 @@
 }
 .arrival[data-left] .arrival-card { right: 20px; left: auto; }
 .arrival:not([data-up]) .arrival-card { top: 20px; bottom: auto; }
+.arrival[data-ring-only] .arrival-card { visibility: hidden; }
 @keyframes caption-in {
   from { opacity: 0; transform: translateY(6px); }
 }

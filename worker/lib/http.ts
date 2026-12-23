@@ -5,7 +5,7 @@
  * identical everywhere, and so the dev bridge below has one place to hook.
  */
 
-export const USER_AGENT = 'WorldPulse/1.0 (+https://github.com/dxbzek/global-shit)';
+export const USER_AGENT = 'WorldPulse/1.0 (news reader)';
 
 export interface FetchOptions {
   headers?: Record<string, string>;

@@ -49,11 +49,17 @@ jobs:
           path: dist
           retention-days: 1
 
-  ui:
-    name: Browser test
+  test:
+    name: ${{ matrix.name }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Live updates, script: 'test:live', browser: false }
+          - { name: Browser test, script: 'test:ui', browser: true }
     steps:
       - uses: actions/checkout@v4
 
@@ -73,65 +79,25 @@ jobs:
       # playwright is a devDependency, so npm ci already installed the module;
       # this fetches the matching browser binary and its system libraries.
       - name: Install Playwright Chromium
+        if: matrix.browser
         run: npx playwright install --with-deps chromium
 
-      # wrangler dev serves dist/ and the API together, which is the same shape
-      # the deployed worker has. Cron does not fire under wrangler dev, so the
-      # caches are filled once by hand below.
-      - name: Start worker
-        run: |
-          nohup npx wrangler dev --port 8787 --local > /tmp/wrangler.log 2>&1 &
-          disown
-          for i in $(seq 1 60); do
-            if curl -fsS --max-time 3 http://127.0.0.1:8787/api/meta > /dev/null; then
-              echo "worker up after ${i}s"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "worker did not start"
-          cat /tmp/wrangler.log
-          exit 1
-
-      - name: Fill caches
-        run: |
-          curl -fsS -X POST --max-time 30 http://127.0.0.1:8787/api/refresh
-          # Ingestion runs in the background; wait for the first rollup rather
-          # than a fixed sleep, so a slow upstream does not fail the run.
-          for i in $(seq 1 90); do
-            items=$(curl -fsS --max-time 8 http://127.0.0.1:8787/api/health \
-              | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log((JSON.parse(d).counts||{}).items||0)}catch{console.log(0)}})")
-            if [ "${items:-0}" -gt 20 ]; then
-              echo "cache filled with $items items after ${i}s"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "cache did not fill; upstreams may be unreachable from this runner"
-          curl -fsS http://127.0.0.1:8787/api/health || true
-          exit 1
-
-      - name: Run browser test
-        env:
-          # The script defaults to a local scratch directory; point it
-          # somewhere the upload step can find.
-          UI_TEST_OUT: /tmp/world-pulse-ui
-        run: npm run test:ui
+      # Both run against sample news served from this repository, so a slow or
+      # blocked upstream can never fail a pull request. Real sources are
+      # covered by the job below.
+      - name: ${{ matrix.name }}
+        run: npm run ${{ matrix.script }}
 
       # Screenshots are the fastest way to see what a failure actually looked
       # like, so they are kept whether the run passed or failed.
       - name: Upload screenshots
-        if: always()
+        if: always() && matrix.browser
         uses: actions/upload-artifact@v4
         with:
           name: ui-screenshots
-          path: /tmp/world-pulse-ui
+          path: test-results
           retention-days: 7
           if-no-files-found: ignore
-
-      - name: Worker log on failure
-        if: failure()
-        run: tail -100 /tmp/wrangler.log || true
 
   sources:
     name: Source health

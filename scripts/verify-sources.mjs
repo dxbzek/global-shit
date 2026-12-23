@@ -51,7 +51,7 @@ async function configureEgress() {
 const egress = await configureEgress();
 
 const UA =
-  'WorldPulse/1.0 (+https://github.com/dxbzek/global-shit) source-verification';
+  'WorldPulse/1.0 (news reader) source-verification';
 
 const args = argv.slice(2);
 const asJson = args.includes('--json');
@@ -542,6 +542,29 @@ const SOURCES = [
   // ---- Markets -----------------------------------------------------------
   // EIA is the price source: official US government spot prices, documented
   // for programmatic use, with an explicit unit and period on every row.
+  // ---- Earthquakes -------------------------------------------------------
+  {
+    id: 'usgs-quakes',
+    name: 'USGS earthquakes, magnitude 4.5 and up (GeoJSON)',
+    required: false,
+    async run() {
+      const res = await fetchThrottled('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
+      expect(res.ok, `HTTP ${res.status}`);
+      const { features } = await res.json();
+      expect(Array.isArray(features), 'no features array');
+      // A day without one is possible, if rare, so an empty list is not a failure.
+      const first = features[0];
+      if (first) {
+        for (const f of ['mag', 'place', 'time', 'url']) expect(first.properties?.[f] != null, `event missing "${f}"`);
+        expect(first.geometry?.coordinates?.length === 3, 'event has no longitude, latitude and depth');
+      }
+      return {
+        count: features.length,
+        sample: first ? { title: first.properties.title, url: first.properties.url, at: new Date(first.properties.time).toISOString() } : null,
+      };
+    },
+  },
+
   // Each series is checked on its own so a single retired series is visible.
   ...[
     ['brent', 'RBRTE', 'Brent crude spot (Europe FOB)'],
@@ -566,7 +589,8 @@ const SOURCES = [
         'sort[0][direction]': 'desc',
         length: '5',
       });
-      const res = await fetchThrottled(`https://api.eia.gov/v2/petroleum/pri/spt/data/?${qs}`);
+      const dataset = key === 'natgas' ? 'natural-gas/pri/fut' : 'petroleum/pri/spt';
+      const res = await fetchThrottled(`https://api.eia.gov/v2/${dataset}/data/?${qs}`);
       const text = await res.text();
       expect(res.ok, `HTTP ${res.status}: ${text.slice(0, 250)}`);
       const json = JSON.parse(text);

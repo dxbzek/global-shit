@@ -5,10 +5,16 @@ import { button, el } from './dom';
 /** Headlines on the globe at once. More than this and they cover each other. */
 const MOST = 3;
 const SHOW_MS = 9000;
+/** Between a country's centre and its headline. Matches the stylesheet. */
+const GAP = 20;
+/** Kept clear for the map buttons down the right side. */
+const TOOLS = 56;
 
 interface Callout {
   at: [number, number];
   node: HTMLElement;
+  /** Measured once: it does not change, and reading it every frame is slow. */
+  size: [number, number];
   timer: number;
 }
 
@@ -45,7 +51,8 @@ export class Arrivals {
       ], () => this.open(iso2)),
     ]);
     this.root.append(node);
-    this.shown.set(iso2, { at: centroid, node, timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
+    const card = node.querySelector<HTMLElement>('.arrival-card')!;
+    this.shown.set(iso2, { at: centroid, node, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
     this.place();
     this.globe.render();
   }
@@ -59,18 +66,37 @@ export class Arrivals {
     window.setTimeout(() => callout.node.remove(), 250);
   }
 
+  /**
+   * Puts each headline on whichever side of its country has room, newest
+   * first. One that would run off the map or cover a newer one is left out,
+   * and its country keeps only the ring.
+   */
   private place(): void {
     if (!this.shown.size) return;
-    const { clientWidth, clientHeight } = this.root;
-    for (const { at, node } of this.shown.values()) {
+    const { clientWidth: w, clientHeight: h } = this.root;
+    const taken: Array<[number, number, number, number]> = [];
+    for (const { at, node, size } of [...this.shown.values()].reverse()) {
       const p = this.globe.project(at);
-      const visible = p !== null && p.x > 0 && p.y > 0 && p.x < clientWidth && p.y < clientHeight;
+      const visible = p !== null && p.x > 0 && p.y > 0 && p.x < w && p.y < h;
       node.style.visibility = visible ? 'visible' : 'hidden';
       if (!visible) continue;
-      node.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
-      // The headline goes on whichever side has room for it.
-      node.toggleAttribute('data-left', p.x > clientWidth * 0.55);
-      node.toggleAttribute('data-up', p.y > clientHeight * 0.7);
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      node.style.transform = `translate(${x}px, ${y}px)`;
+
+      const [cw, ch] = size;
+      const sides = [[false, false], [true, false], [false, true], [true, true]] as const;
+      const side = sides.find(([left, up]) => {
+        const x0 = left ? x - GAP - cw : x + GAP;
+        const y0 = up ? y - GAP - ch : y + GAP;
+        const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w - TOOLS && y0 + ch <= h;
+        if (!inside || taken.some(([a, b, c, d]) => x0 < c && x0 + cw > a && y0 < d && y0 + ch > b)) return false;
+        taken.push([x0, y0, x0 + cw, y0 + ch]);
+        return true;
+      });
+      node.toggleAttribute('data-left', side?.[0] ?? false);
+      node.toggleAttribute('data-up', side?.[1] ?? false);
+      node.toggleAttribute('data-ring-only', !side);
     }
   }
 }

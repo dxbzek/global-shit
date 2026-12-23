@@ -6,3 +6,4 @@ preview/
 .dev.vars
 .env
 *.log
+test-results/

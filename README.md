@@ -1,8 +1,9 @@
 # World Pulse
 
-A live 3D globe of world news. Spin it, click any country, and see who runs it,
-whether it is at war, who it shares alliances with, and what is being reported
-there right now.
+World news on a live globe. Stories appear in the feed, and on the map where
+they happened, as they are published. Open any country to see who runs it,
+whether it is at war, what it is a member of and what is being reported there
+now.
 
 Every item on screen carries its source, a link and a timestamp. Nothing is
 written from memory, and anything a source does not provide reads **No data**.
@@ -26,25 +27,33 @@ written from memory, and anything a source does not provide reads **No data**.
 
 ## What it does
 
-- **Globe.** CesiumJS with free satellite imagery and no API key. Countries are
-  coloured by conflict status, conflict zones pulse, and clicking one flies the
-  camera to frame it.
-- **Editorial look.** True black, warm paper-white type, a serif for reporting
-  and a grotesk for anything measured, hairline rules, square corners. No
-  blur, no glow, no rounded glass. See [Design](#design).
-- **Country panel.** Current head of state and head of government, conflict
-  status with the rule that produced it, multilateral memberships, lines drawn
-  on the globe to co-members and to any opposing party, and the latest news
-  grouped by category.
-- **Accuracy score.** Every story gets a 0–100 score from five named
+- **Live.** One Durable Object asks the sources around the clock and pushes
+  each new story to every open page over a WebSocket. While somebody is
+  looking, the wires are asked once a minute and everything else every three to
+  five. Nothing on the page is polled or reloaded.
+- **Latest.** A readable feed that updates in place. A story carried by more
+  owners is set larger. If you scroll down, arrivals wait behind a "3 new
+  stories" button rather than moving the page under you, and a line marks where
+  you left off last time.
+- **Globe.** New stories ring out from their country with the headline beside
+  it. Countries are coloured by conflict status, dots show where the news is,
+  rings show today's earthquakes, and the shadow is where it is night. Each
+  layer can be turned off.
+- **Countries.** Every country in one list, by status, by news or by name. Star
+  the ones you care about to pin them, filter the feed to them, and optionally
+  be notified while the page is in the background.
+- **Country panel.** Conflict status with the rule that produced it, head of
+  state and of government, the latest news, conflicts on record, memberships,
+  and lines on the globe to co-members and any opposing party.
+- **Accuracy score.** Every story gets a 0 to 100 score from five named
   components, shown with the score so it can be checked.
-- **Live.** The worker ingests continuously and pushes an event when new data
-  lands, so the page updates without a reload.
-- **Filters.** Category, country, region, source type, outlet, time range,
-  minimum score and confirmed-only — combinable, each removable as a chip, all
-  stored in the URL so any view can be shared.
+- **Filters and search.** Category, status, region, source type, time range,
+  minimum score, confirmed only, and words in the headline. They combine, each
+  can be removed on its own, and all are in the URL, so any view can be shared.
+- **On a phone** the panels become one sheet you drag over the globe.
 
----
+Keys: `/` search, `Esc` close, `c` clear filters, `r` whole globe, `+` `-` zoom,
+`1` to `7` categories, `?` for this list.
 
 ## Quick start
 
@@ -52,15 +61,14 @@ written from memory, and anything a source does not provide reads **No data**.
 npm install
 ```
 
+To see it working with no network and no keys, build it once and run it against
+sample news. Every headline then ends in "(sample)":
+
 ```bash
-npm run verify-sources
+npm run build && npm run dev:offline
 ```
 
-That hits every upstream and prints a pass/fail table with a live sample from
-each. Run it before anything else: if a source has changed or died, this is
-where you find out.
-
-Then, in two terminals:
+To run it against the real sources, use two terminals and open the Vite URL:
 
 ```bash
 npx wrangler dev
@@ -70,13 +78,9 @@ npx wrangler dev
 npm run dev
 ```
 
-The Vite dev server proxies `/api` to `wrangler dev`, so open the Vite URL.
-
-Cron does not fire under `wrangler dev`, so fill the caches once by hand:
-
-```bash
-curl -X POST http://127.0.0.1:8787/api/refresh
-```
+The first request starts the loop and the feed fills within a few seconds.
+`npm run verify-sources` asks every upstream directly and prints a pass or fail
+with a live sample from each, which is the place to look if one has changed.
 
 ### If upstream fetches fail locally
 
@@ -99,66 +103,52 @@ so it is never set in production.
 
 ## Deploying to Cloudflare
 
-**1. Log in, and create a KV namespace if you need your own.**
+It runs on the free plan, and needs no database or namespace created first: the
+Durable Object is created by the deploy.
+
+**1. Log in.**
 
 ```bash
 npx wrangler login
 ```
 
-`wrangler.toml` already points at a namespace on this repository's Cloudflare
-account. Deploying to a different account needs your own:
-
-```bash
-npx wrangler kv namespace create world-pulse
-```
-
-Paste the printed `id` into `wrangler.toml`.
-
-**2. Add your keys as secrets.** Only `EIA_API_KEY` is needed for the market
-bar; the rest are optional. See [Keys](#keys).
-
-```bash
-npx wrangler secret put EIA_API_KEY
-```
-
-**3. Build and deploy.**
+**2. Build and deploy.**
 
 ```bash
 npm run deploy
 ```
 
-That generates the country geometry, builds the front end into `dist/`, and
-publishes the worker with `dist/` as its static assets.
-
-**4. Fill the caches once.** The cron runs every minute, so the app fills
-itself within a minute or two. To do it immediately:
+**3. Add your keys**, if you have them. The app works without any; see
+[Keys](#keys) for what each one adds.
 
 ```bash
-curl -X POST https://world-pulse.<your-subdomain>.workers.dev/api/refresh
+npx wrangler secret put EIA_API_KEY
 ```
 
-**5. Check it.**
+**4. Check it.**
 
 ```bash
 curl https://world-pulse.<your-subdomain>.workers.dev/api/health
 ```
 
-`/api/health` lists every data block with its last-updated time, whether it is
-stale, and any source that is down with the reason. It also reports which keys
-are configured, without revealing their values.
+`/api/health` lists every source with its last success, any that are failing
+and why, when the sources were last checked and when they will be next. It says
+which keys are configured without revealing them.
 
-### Cron and cost
+### Cost
 
-`wrangler.toml` schedules `* * * * *` — one tick a minute. Each tick fetches a
-rotating shard of the feeds rather than all of them, so no upstream is polled
-faster than it tolerates while new items still land every minute.
+The loop works harder when somebody is looking: a sweep every 20 seconds while
+a page is open, every minute for half an hour after, and every five minutes
+when nobody is there. Most sweeps are answered with "not modified" and write
+nothing. Readers' sockets hibernate between pushes, so a page left open costs
+almost nothing.
 
-That is ~43,200 scheduled invocations a month. Cloudflare's free plan covers
-100,000 requests a day, so this fits, but page views count against the same
-budget. To cut it, change the cron to `*/5 * * * *` and raise `TTL.rollup` in
-`worker/cache.ts` to match.
+A page open all day is estimated to use about a third of the free plan's
+100,000 daily row writes. If you go past a free limit Cloudflare stops the
+object until midnight UTC rather than charging you.
 
----
+There is no cron trigger. The object wakes itself with an alarm, and a request
+restarts it if it ever stops.
 
 ## Keys
 
@@ -197,13 +187,16 @@ the way a printed tag works — so nothing competes with the globe.
 That rule is easy to state and easy to break. The first pass broke it twice:
 every accuracy meter filled red, so "Ownership known 20/20" read as an alarm
 rather than a good score, and every source link was red, which put the colour
-beside every fact on the page. Both are now ink. Red survives in exactly two
-places: war status, and the focus ring.
+beside every fact on the page. Both are now ink. Red is left for war, for the
+dot that says the page is live, and for something having failed.
 
 **Two faces, dividing content from data.** Source Serif sets anything
 editorial — headlines, country names, conflict names. Archivo sets anything
 measured — counts, scores, labels, prices, times. A reader can tell reporting
 from measurement without reading either.
+
+**New is black on paper.** The same inversion marks what just arrived: the tag
+in the feed, the headline on the globe, the line where you left off.
 
 **No blur, no shadow, no radius.** Frosted panels with rounded corners are the
 strongest single tell of a generated interface, and print has none of it.
@@ -332,9 +325,10 @@ is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
-**News (RSS)** — BBC World, Al Jazeera, The Guardian, NPR, Deutsche Welle,
-France 24, UN News, South China Morning Post. Eight outlets under eight
-distinct owners, which is what makes the two-owner rule reachable.
+**News (RSS)** — BBC News, Al Jazeera, The Guardian, NPR, Deutsche Welle,
+France 24, UN News, South China Morning Post and others, most of them through
+several section feeds. The list is `worker/lib/outlets.ts`. What matters for
+the two-owner rule is distinct owners, not feeds.
 
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
@@ -356,6 +350,11 @@ half returns in 3–9s.
 
 **Prices** — EIA open data.
 
+**Earthquakes** — USGS, magnitude 4.5 and up over the last day.
+
+**Map** — Natural Earth, shipped with the app, under Esri World Imagery. If the
+satellite tiles cannot load, the map underneath still shows.
+
 ### Sources tested and rejected
 
 Left out deliberately, rather than left in to fail quietly:
@@ -376,13 +375,6 @@ Left out deliberately, rather than left in to fail quietly:
 ## Testing
 
 ```bash
-npm run verify-sources
-```
-
-Hits every upstream, asserts the fields the app actually reads, and prints a
-live sample. Non-zero exit if a required source fails.
-
-```bash
 npm run typecheck
 ```
 
@@ -391,41 +383,50 @@ The worker and the browser bundle are typechecked separately and must be:
 which silently breaks every DOM call in the front end if they share a config.
 
 ```bash
+npm run test:live
+```
+
+Publishes a story to a stand-in source and checks that it is fetched, clustered,
+scored, matched to its country and pushed over the socket; that a second outlet
+confirms the same story in place; and that unchanged feeds cost a 304. The
+sweep, storage and push are the real ones. Only the upstream is sample data,
+and sources are asked ten times as often so it finishes in under a minute.
+
+```bash
 npm run test:ui
 ```
 
-Needs a Chromium build: `npx playwright install chromium`. Where Playwright's
-own build is unavailable, the script falls back to a system Chromium, and
-`PLAYWRIGHT_CHROMIUM_PATH` points it at a specific binary.
-
-Drives the real app in a real browser: clicks five countries, exercises every
-filter and sort, checks the URL carries the state, resizes to a phone, swipes
-the bottom sheet, verifies reduced motion, and fails on console errors or
-failed requests. Screenshots are written to a temp directory.
+Needs `npm run build` first, and a Chromium: `npx playwright install chromium`.
+Three readers use the app at once in a real browser: one at a desk, one on a
+phone, and one who leaves it open while news and an earthquake arrive and the
+connection drops. Console errors and failed requests fail the run.
 
 ```bash
-node scripts/accuracy-check.mjs
+npm run verify-sources
 ```
 
-Cross-checks what the app serves against the original sources. It does not read
-the worker's caches or reuse its queries — it asks Wikidata and the outlets
-directly, so a bug in the worker's query cannot hide behind itself.
+Asks every real upstream, asserts the fields the app reads, and prints a live
+sample. Exits non-zero if a required source fails.
 
----
+```bash
+npm run accuracy-check
+```
+
+Compares what a running app serves with the original sources. It does not reuse
+the worker's queries: it asks Wikidata and the outlets itself, so a bug in the
+worker cannot hide behind itself.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:
 
-- **Typecheck and build** — both TypeScript projects, then the Vite build. The
-  built `dist/` is handed to the next job rather than rebuilt.
-- **Browser test** — starts `wrangler dev` against that build, fills the caches
-  once (cron does not fire under `wrangler dev`), and runs the browser suite.
-  Screenshots are uploaded whether it passes or fails.
-- **Source health** — runs `verify-sources` on `main` and on demand, never on a
-  pull request, and never blocks. Upstreams are third-party services that
-  rate-limit and change without notice, so this reports rather than gates. Add
-  `EIA_API_KEY` and `UCDP_API_TOKEN` as repository secrets to cover those too.
+- **Typecheck and build**, then the build is handed to the two test jobs.
+- **Live updates** and **Browser test**, both against sample news, so a slow or
+  blocked upstream never fails a pull request. Screenshots are uploaded whether
+  the browser test passes or fails.
+- **Source health** runs `verify-sources` on `main` and on demand, never on a
+  pull request, and never blocks. Add `EIA_API_KEY` and `UCDP_API_TOKEN` as
+  repository secrets to cover those sources too.
 
 ## Static preview
 
@@ -433,60 +434,63 @@ directly, so a bug in the worker's query cannot hide behind itself.
 npm run build:preview
 ```
 
-Captures one moment of the running worker's API output to JSON and ships it
-beside the normal build, with a shim that answers the app's own `/api/` calls
-from those files. The app code is untouched; it does not know it is reading a
-capture. The globe, search, filters, sorting, country panels and accuracy
-breakdowns all work.
-
-It is useful for showing the app to someone without deploying it, or for
-reviewing the interface without a worker running. It is deliberately labelled
-in-page as frozen, with its capture time: a preview that looked live would
-misrepresent when the news is from. Needs a worker running at
-`http://127.0.0.1:8787` with its caches filled.
-
-Output goes to `preview/`, which is git-ignored.
+Captures what a running worker is serving and ships it beside the normal build
+in `preview/`, which is git-ignored. It opens anywhere, with no server, and
+carries a notice with the time it was captured. Needs the app running on
+`http://127.0.0.1:8787`.
 
 ## Architecture
 
 ```
+shared/live.ts      What the worker and the browser agree on: story shape,
+                    filter rules, live messages
 worker/
-  index.ts          HTTP routes, SSE live stream, cron entry point
-  pipeline.ts       Sharded ingestion, clustering, status derivation
-  cache.ts          KV wrapper; every blob carries updatedAt, TTL and source health
-  sources/          One module per upstream, each returning data + health
+  index.ts          Front door: static files, and everything else to the hub
+  hub.ts            The Durable Object: asks sources, keeps news, pushes changes
+  store.ts          Its SQLite storage
+  rollup.ts         Items to stories, statuses and counts; what changed between two
+  api.ts            The read endpoints
+  sources/          One module per upstream, each returning data and health
   lib/
-    http.ts         Single outbound path: timeouts, UA, edge cache, dev bridge
+    http.ts         Single outbound path: timeouts, validators, dev bridge
     xml.ts          RSS, Atom and RDF reader (no DOMParser in Workers)
     match.ts        Attaches countries to text
     categorize.ts   Keyword classifier, including the good-news rule
     dedupe.ts       Story clustering and the independence rule
     status.ts       Conflict status derivation
     score.ts        Accuracy scoring and band gating
+    outlets.ts      Feeds, outlet names and who owns whom
 web/src/
-  globe.ts          Cesium: imagery, status colouring, flight, arcs, pins
-  state.ts          App state mirrored to the URL
-  api.ts            Typed API client and the live subscription
-  ui/               DOM builders for panel, stories and primitives
+  main.ts           Wires the reader, the news and the views together
+  model.ts          The news on this page, kept current by the live connection
+  state.ts          What the reader chose, mirrored to the URL
+  prefs.ts          Watchlist, layers and last visit, kept in the browser
+  api.ts            Typed client and the live connection
+  globe.ts          Cesium: imagery, statuses, names, pins, quakes, flight
+  ui/               One module per part of the page
 scripts/
   build-countries.mjs   Generates geometry and the country registry
-  verify-sources.mjs    Live source tests
-  accuracy-check.mjs    Cross-checks served facts against their sources
-  ui-test.mjs           Browser test
+  with-fixture.mjs      Runs the app, or a test, against sample news
+  fixture-bridge.mjs    The sample sources
   dev-fetch-bridge.mjs  Local relay for workerd's DNS limitation
 ```
 
-**Ingestion** runs every minute. Feeds are split into shards and each tick
-handles the fast wires plus one shard, so fresh items land every minute without
-polling any upstream faster than it tolerates. Shard assignment comes from the
-clock, so a missed tick never desynchronises the rotation.
+**One loop.** An alarm fires, the sources that are due are asked with
+`If-None-Match`, new items are stored, stories are re-clustered, and the
+difference from what readers already have is sent to them. One object does all
+of it because it is one global feed and everyone sees the same one.
 
-**Country geometry** is generated from packaged reference datasets — Natural
-Earth polygons, ISO 3166 codes, capitals and continents — so no geography is
-hand-authored. Coordinates are quantised to three decimals (~110 m), which
-roughly halves the file with no visible difference at globe scale.
+**Every change has a number.** Each push carries a revision. A page that missed
+one, because it slept or lost its connection, sees the gap and reloads its data
+once. If sockets are blocked on a network, the page falls back to asking once a
+minute and says so.
 
----
+**The same filter runs on both sides**, from `shared/live.ts`, so a story pushed
+to a filtered page appears exactly when the server would have included it.
+
+**Country geometry** is generated from packaged reference datasets: Natural
+Earth polygons, ISO 3166 codes, capitals and continents. No geography is
+hand-authored.
 
 ## Known limits
 
@@ -495,9 +499,11 @@ roughly halves the file with no visible difference at globe scale.
   edge. Check `/api/health` after deploying to confirm.
 - **Without `UCDP_API_TOKEN`, no country shows "At peace".** That is deliberate
   — peace needs a dataset's negative evidence.
-- **Confirmation needs breadth.** With only the eight RSS outlets, few stories
-  reach two independent owners. GDELT is what makes the rule bite; if it is
-  rate-limited, expect most stories to read "Reported".
+- **"As it is published" means as feeds are updated.** The wires are asked once a
+  minute while a page is open. An outlet that updates its feed late arrives
+  late, and one asked every three to five minutes can be that far behind.
+- **Confirmation needs breadth.** GDELT is what brings in most second owners. If
+  it is rate-limited, expect more stories to read "Reported".
 - **Country tagging is keyword-based.** It matches names, capitals and
   demonyms, requiring a second signal for ambiguous ones (Turkey, Georgia,
   Chad). Every item shows which rule tagged it, under the score breakdown.
@@ -511,3 +517,5 @@ roughly halves the file with no visible difference at globe scale.
   attribution, which must hold, and reports headline drift separately.
 - **Cesium is a large bundle** (~1.1 MB gzipped). It is split into its own
   chunk so app changes do not force a re-download.
+- **Notifications need the page open**, in a background tab at least. There is
+  no push while it is closed.

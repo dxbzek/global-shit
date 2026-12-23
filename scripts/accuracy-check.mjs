@@ -14,7 +14,7 @@ import { argv, env, exit } from 'node:process';
 import { readFileSync } from 'node:fs';
 
 const BASE = argv.find((a) => a.startsWith('http')) ?? 'http://127.0.0.1:8787';
-const UA = 'WorldPulse/1.0 (+https://github.com/dxbzek/global-shit) accuracy-check';
+const UA = 'WorldPulse/1.0 (news reader) accuracy-check';
 
 /**
  * External calls may need a proxy; the app under test is local and must not

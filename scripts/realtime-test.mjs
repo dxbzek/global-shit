@@ -7,9 +7,7 @@
  * with PACE_SCALE, the clock's patience: the sweep, storage, clustering,
  * diffing and WebSocket push are the real ones.
  *
- *   node scripts/fixture-bridge.mjs &
- *   npx wrangler dev --var FETCH_BRIDGE:http://127.0.0.1:8899/ --var PACE_SCALE:0.1 &
- *   npm run test:realtime
+ *   npm run test:live
  */
 
 import { env, exit } from 'node:process';

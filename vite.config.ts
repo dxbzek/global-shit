@@ -56,10 +56,12 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Local dev: the Vite server proxies API calls to `wrangler dev`.
+      // Local dev: the Vite server proxies API calls, and the live socket, to
+      // `wrangler dev`.
       '/api': {
         target: 'http://127.0.0.1:8787',
         changeOrigin: true,
+        ws: true,
       },
     },
   },

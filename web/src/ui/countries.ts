@@ -69,7 +69,7 @@ export class CountriesView {
       ),
     );
     this.sorts.replaceChildren(
-      ...([['status', 'By status'], ['news', 'Most news'], ['name', 'A to Z']] as const).map(([id, label]) =>
+      ...([['status', 'Status'], ['news', 'Most news'], ['name', 'A to Z']] as const).map(([id, label]) =>
         button({ class: 'chip', 'data-key': `csort-${id}`, 'aria-pressed': String(state.countrySort === id) }, [label], () =>
           this.store.set({ countrySort: id }),
         ),
