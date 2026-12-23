@@ -206,13 +206,20 @@ async function boot(): Promise<void> {
 
   /** Shows new stories on the globe, and speaks up for watched countries. */
   function welcome(published: StoryView[], matching: StoryView[]): void {
-    const placed = matching.filter((s) => s.countries[0] && model.countries.has(s.countries[0])).slice(0, 3);
+    const opened = store.get().country;
+    // With this many outlets something is always arriving, and most of it is small.
+    const large = (s: StoryView) =>
+      s.outletCount > 1 || s.categories.some((c) => c === 'war' || c === 'disasters') || s.countries.some((c) => c === opened || watchlist.has(c));
+    const placed = matching
+      .filter((s) => s.countries[0] && model.countries.has(s.countries[0]))
+      .sort((a, b) => Number(large(b)) - Number(large(a)))
+      .slice(0, 3);
     for (const s of placed) {
       const at = model.countries.get(s.countries[0]!)!;
-      arrivals.announce(s, at.iso2, at.centroid, at.name);
+      arrivals.announce(s, at.iso2, at.centroid, at.name, !large(s));
     }
     // Turn to the news only when none of it is already in view.
-    const places = placed.map((s) => model.countries.get(s.countries[0]!)!.centroid);
+    const places = placed.filter(large).map((s) => model.countries.get(s.countries[0]!)!.centroid);
     if (places[0] && !places.some((at) => globe.project(at))) globe.turnTowards(places[0]);
 
     const watched = published.filter((s) => s.countries.some((c) => watchlist.has(c)));

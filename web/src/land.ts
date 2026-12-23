@@ -91,6 +91,12 @@ function underlay<T extends Appearance>(appearance: T): T {
 }
 
 /**
+ * At a sharp corner Cesium stretches a line to four times its width to bring
+ * it to a point. A ragged coast is all sharp corners, and grew spikes.
+ */
+export const withoutSpikes = (shader: string): string => shader.replace('0.0, width * 2.0)', '0.0, width * 0.7)');
+
+/**
  * Borders thin out towards the edge of the globe, where they are seen side-on
  * and crowd into a bright rim. Everything else is Cesium's own shader.
  */
@@ -98,7 +104,7 @@ function borderAppearance(): PolylineColorAppearance {
   const { vertexShaderSource } = new PolylineColorAppearance({ translucent: false });
   return new PolylineColorAppearance({
     translucent: false,
-    vertexShaderSource: vertexShaderSource.replace(
+    vertexShaderSource: withoutSpikes(vertexShaderSource).replace(
       'v_color = color;',
       `v_color = color;
     vec3 at = position3DHigh + position3DLow;

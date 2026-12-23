@@ -35,7 +35,7 @@ import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Quake, StatusId } from '../../shared/live';
 import { shortName } from './names';
 import { Earth, Halo, sunDirection } from './earth';
-import { Land, type Look } from './land';
+import { Land, type Look, withoutSpikes } from './land';
 import { Rig, type View } from './rig';
 
 /**
@@ -117,6 +117,12 @@ czm_material czm_getMaterial(czm_materialInput here) {
     },
     translucent: true,
   });
+
+function outlineAppearance(): PolylineMaterialAppearance {
+  const material = outlineMaterial();
+  const { vertexShaderSource } = new PolylineMaterialAppearance({ material, translucent: true });
+  return new PolylineMaterialAppearance({ material, translucent: true, vertexShaderSource: withoutSpikes(vertexShaderSource) });
+}
 
 /** A line that is drawn outwards by moving `head` from 0 to 1, and thins as it goes. */
 const arcMaterial = (ink: Color, end: number): Material =>
@@ -341,7 +347,8 @@ export class Globe {
     this.halo.update(this.widget.camera, this.sun);
     this.moved = true;
     const across = 2 * Math.tan(this.fovy() / 2) * view.height;
-    this.land?.setGrain(across / (this.widget.canvas.clientHeight * this.density) / 111_000);
+    // By what the eye can tell apart, so past two device pixels no finer.
+    this.land?.setGrain(across / (this.widget.canvas.clientHeight * Math.min(2, this.density)) / 111_000);
     const step = Math.round(CMath.clamp(Math.log(2.4e7 / view.height) / Math.log(2.4e7 / 2e6), 0, 1) * 5);
     if (step !== this.borderStep) {
       this.borderStep = step;
@@ -627,7 +634,7 @@ export class Globe {
                 }),
               }),
           ),
-          appearance: new PolylineMaterialAppearance({ material: outlineMaterial(), translucent: true }),
+          appearance: outlineAppearance(),
           allowPicking: false,
           asynchronous: false,
         }),

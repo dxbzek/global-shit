@@ -29,15 +29,15 @@ written from memory, and anything a source does not provide reads **No data**.
 
 - **Live.** One Durable Object asks the sources around the clock and pushes
   each new story to every open page over a WebSocket. While somebody is
-  looking, the wires are asked once a minute and everything else every three to
-  five. Nothing on the page is polled or reloaded.
+  looking, the wires are asked once a minute, the main outlets every three to
+  five and national papers every fifteen. Nothing on the page is polled or reloaded.
 - **Latest.** A readable feed that updates in place, with each outlet's own
   photo. It opens on what the most separately owned outlets are carrying, then
   the newest. If you scroll down, arrivals wait behind a "3 new
   stories" button rather than moving the page under you, and a line marks where
   you left off last time.
-- **Globe.** New stories ring out from their country with the headline beside
-  it. Countries are coloured by conflict status, dots show where the news is,
+- **Globe.** New stories ring out from their country, large ones with the
+  headline beside it. Countries are coloured by conflict status, dots show where the news is,
   rings show today's earthquakes, and the shadow is where it is night, with its
   city lights. Each layer can be turned off.
 - **Controls.** Drag and the ground stays under your finger; let go while moving

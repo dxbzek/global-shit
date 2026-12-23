@@ -13,6 +13,8 @@ const TOOLS = 56;
 interface Callout {
   at: [number, number];
   node: HTMLElement;
+  /** Only the ring: worth a glance, not worth covering the map for. */
+  quiet: boolean;
   /** Measured once: it does not change, and reading it every frame is slow. */
   size: [number, number];
   timer: number;
@@ -21,8 +23,8 @@ interface Callout {
 /**
  * Marks news on the globe where it happened, as it happens.
  *
- * A ring spreads from the country and the headline stands beside it for a few
- * seconds. These are ordinary page elements placed over the canvas, so the
+ * A ring spreads from the country and, if the news is large, the headline
+ * stands beside it for a few seconds. These are ordinary page elements placed over the canvas, so the
  * type is crisp and they can be clicked, and they are repositioned only when
  * the globe actually redraws.
  */
@@ -37,7 +39,7 @@ export class Arrivals {
     globe.onFrame(() => this.place());
   }
 
-  announce(story: StoryView, iso2: string, centroid: [number, number], countryName: string): void {
+  announce(story: StoryView, iso2: string, centroid: [number, number], countryName: string, quiet: boolean): void {
     // A country speaks once at a time; its newest story replaces the last.
     this.remove(iso2);
     while (this.shown.size >= MOST) this.remove(this.shown.keys().next().value!);
@@ -52,7 +54,7 @@ export class Arrivals {
     ]);
     this.root.append(node);
     const card = node.querySelector<HTMLElement>('.arrival-card')!;
-    this.shown.set(iso2, { at: centroid, node, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
+    this.shown.set(iso2, { at: centroid, node, quiet, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
     this.place();
     this.globe.render();
   }
@@ -75,7 +77,7 @@ export class Arrivals {
     if (!this.shown.size) return;
     const { clientWidth: w, clientHeight: h } = this.root;
     const taken: Array<[number, number, number, number]> = [];
-    for (const { at, node, size } of [...this.shown.values()].reverse()) {
+    for (const { at, node, size, quiet } of [...this.shown.values()].reverse()) {
       const p = this.globe.project(at);
       const visible = p !== null && p.x > 0 && p.y > 0 && p.x < w && p.y < h;
       node.style.visibility = visible ? 'visible' : 'hidden';
@@ -86,7 +88,7 @@ export class Arrivals {
 
       const [cw, ch] = size;
       const sides = [[false, false], [true, false], [false, true], [true, true]] as const;
-      const side = sides.find(([left, up]) => {
+      const side = quiet ? undefined : sides.find(([left, up]) => {
         const x0 = left ? x - GAP - cw : x + GAP;
         const y0 = up ? y - GAP - ch : y + GAP;
         const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w - TOOLS && y0 + ch <= h;

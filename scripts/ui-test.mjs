@@ -428,6 +428,12 @@ async function leftOpen(browser) {
     return `${(took / 1000).toFixed(1)} s after it was published`;
   });
 
+  await check('only large news puts its headline over the map', async () => {
+    must(!(await page.locator('.arrival-card', { hasText: 'Lighthouse' }).isVisible()), 'a small story covers the map');
+    await publish('/inject', { title: 'Flash floods in Oman force thousands to flee their homes', hosts: ['feeds.bbci.co.uk'] });
+    await page.locator('.arrival-card', { hasText: 'Flash floods in Oman' }).waitFor({ state: 'visible', timeout: 30_000 });
+  });
+
   await check('a picture that cannot be loaded leaves no gap', async () => {
     await publish('/inject', { title: 'Lost and found office in Iceland returns a ring', hosts: ['feeds.bbci.co.uk'] });
     const story = page.locator('#latest .story', { hasText: 'Lost and found office' });
@@ -443,9 +449,11 @@ async function leftOpen(browser) {
   await check('a reader further down keeps their place and is told', async () => {
     const scroller = page.locator('#latest .pane-scroll');
     await scroller.evaluate((n) => (n.scrollTop = 900));
-    const seen = page.locator('#latest .story').nth(9);
-    const y = (await seen.boundingBox()).y;
-    const title = await seen.locator('.story-title').innerText();
+    // The one in the middle of the screen, which is the one being read.
+    const { title, y } = await scroller.evaluate((n) => {
+      const seen = [...n.querySelectorAll('.story')].find((story) => story.getBoundingClientRect().bottom > innerHeight / 2);
+      return { title: seen.querySelector('.story-title').innerText, y: seen.getBoundingClientRect().y };
+    });
     await publish('/inject', { title: 'Harbour in Uruguay welcomes record sailing fleet', hosts: ['www.france24.com'] });
     await page.locator('.new-pill:not([hidden])').waitFor({ timeout: 30_000 });
     const after = (await page.locator('#latest .story', { hasText: title.slice(0, 40) }).boundingBox()).y;
