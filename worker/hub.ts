@@ -1,0 +1,623 @@
+import { DurableObject } from 'cloudflare:workers';
+import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } from './types';
+import type { DeltaMessage, LiveMessage, Quake, SourceSummary } from '../shared/live';
+import type { Env } from './env';
+import { HubStore, hourOf } from './store';
+import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
+import { json, respond, TTL, type Snapshot } from './api';
+import { errorMessage, fetchIfChanged, type FetchOptions, type Validators } from './lib/http';
+import { LIVE_SOURCES, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
+import { fetchLeaders, fetchRelations } from './sources/wikidata';
+import { fetchPrices } from './sources/markets';
+import { fetchConflicts } from './sources/conflicts';
+
+/**
+ * The hub: one Durable Object that is the whole live side of World Pulse.
+ *
+ * It asks the sources, keeps the news, and holds every reader's socket. Those
+ * three belong in one place because they are one loop: something arrives, the
+ * stories are re-clustered, and exactly what changed is pushed to everyone
+ * looking, in the same few hundred milliseconds. Nothing is polled by readers
+ * and nothing is refetched after a push.
+ *
+ * The loop runs on the object's own alarm rather than a cron trigger. An alarm
+ * can fire every few seconds instead of once a minute, can speed up the moment
+ * somebody opens the page and slow down when nobody is there, and does not
+ * use one of the account's five free cron slots.
+ *
+ * A single object is a deliberate choice, not a shortcut. There is one global
+ * feed, every reader sees the same one, and readers who are only watching
+ * cost nothing: their sockets hibernate between pushes.
+ */
+
+/** Items older than this are dropped, bounding storage and memory. */
+const RETAIN_MS = 7 * 24 * 3_600_000;
+
+/** Hard ceiling on stored items, so a flood of articles cannot exhaust memory. */
+const MAX_ITEMS = 6000;
+
+/** Items dated further ahead than this come from a broken clock. */
+const FUTURE_MS = 2 * 3_600_000;
+
+/** Upstream requests in flight at once. Workers allow six connections. */
+const CONCURRENCY = 6;
+
+/** How long a sweep waits for slow sources before publishing what it has. */
+const FLUSH_MS = 2500;
+
+/** Re-derive at least this often, so counts and windows age correctly. */
+const REDERIVE_MS = 5 * 60_000;
+
+/** A change touching more stories than this is cheaper to reload than to send. */
+const MAX_DELTA = 150;
+
+/** Sockets accepted at once. Past this a page falls back to reloading. */
+const MAX_SOCKETS = 5000;
+
+/**
+ * How hard to work, by who is looking.
+ *
+ *   watching  at least one page is open
+ *   recent    nobody now, but somebody within the last half hour
+ *   quiet     nobody for a while; stay current enough to open instantly
+ *
+ * `stretch` multiplies each source's own interval. `batch` caps the sources
+ * asked per sweep, which keeps one invocation under 50 upstream requests.
+ */
+const PACE = {
+  watching: { sweepMs: 20_000, stretch: 1, batch: 16 },
+  recent: { sweepMs: 60_000, stretch: 2, batch: 20 },
+  quiet: { sweepMs: 300_000, stretch: 5, batch: 32 },
+} as const;
+
+const RECENT_MS = 30 * 60_000;
+
+/** Slow-moving datasets, refreshed beside the news loop, never inside it. */
+const REFERENCE = {
+  prices: { every: 3600 },
+  conflicts: { every: 6 * 3600 },
+  leaders: { every: 12 * 3600 },
+  relations: { every: 12 * 3600 },
+} as const;
+type ReferenceId = keyof typeof REFERENCE;
+
+/** What the loop remembers about one source between sweeps. */
+interface SourceState {
+  /** Epoch ms it was last asked. */
+  askedAt: number;
+  /** Set while it is failing: leave it alone until then. */
+  restUntil: number;
+  /** Fixed offset, so sources asked together do not all come due together. */
+  spread: number;
+  polls: number;
+  failures: number;
+  validators: Validators;
+  health: SourceHealth | null;
+}
+
+interface HubMeta {
+  revision: number;
+  /** ISO time the last sweep finished. */
+  checkedAt: string | null;
+  /** Epoch ms somebody last asked for anything. */
+  visitedAt: number;
+}
+
+interface Arrival {
+  source: LiveSource;
+  parsed: Parsed;
+}
+
+const freshSource = (): SourceState => ({
+  askedAt: 0,
+  restUntil: 0,
+  spread: 0.9 + Math.random() * 0.2,
+  polls: 0,
+  failures: 0,
+  validators: {},
+  health: null,
+});
+
+export class PulseHub extends DurableObject<Env> {
+  private readonly store: HubStore;
+  private readonly items: Map<string, NewsItem>;
+  private readonly sources: Record<string, SourceState>;
+  private readonly reference: Record<string, { dueAt: number; failures: number }>;
+  private readonly meta: HubMeta;
+  private quakes: Quake[];
+  private leaders: Cached<Leader[]> | null;
+  private relations: Cached<Relation[]> | null;
+  private conflicts: Cached<ConflictBlock> | null;
+  private prices: Cached<PriceQuote[]> | null;
+  private rollup: Rollup;
+  private derivedAt = Date.now();
+  private sweeping = false;
+  private referencing = false;
+  private nextSweepAt: number | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.store = new HubStore(ctx.storage);
+    this.items = new Map(this.store.readItems().map((i) => [i.id, i]));
+    this.sources = this.store.read('sources') ?? {};
+    this.reference = this.store.read('reference') ?? {};
+    this.meta = this.store.read('meta') ?? { revision: 0, checkedAt: null, visitedAt: 0 };
+    this.quakes = this.store.read('quakes') ?? [];
+    this.leaders = this.store.read('leaders');
+    this.relations = this.store.read('relations');
+    this.conflicts = this.store.read('conflicts');
+    this.prices = this.store.read('prices');
+    this.rollup = this.derive();
+
+    // A feed removed from the registry must not keep reporting its last
+    // failure forever, which reads as a broken app rather than a shorter list.
+    const live = new Set(LIVE_SOURCES.map((s) => s.id));
+    for (const id of Object.keys(this.sources)) if (!live.has(id)) delete this.sources[id];
+
+    // Answered by the runtime itself, so a page can prove its connection is
+    // alive without waking this object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  // -------------------------------------------------------------------------
+  // Requests
+  // -------------------------------------------------------------------------
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '');
+
+    if (path === '/api/live') return this.openSocket(request);
+
+    await this.wake();
+    if (path === '/api/refresh' && request.method === 'POST') {
+      // Only ever brings the next sweep forward. Each source still keeps its
+      // own interval, so calling this in a loop cannot hammer an upstream.
+      return json({ ok: true, checkedAt: this.meta.checkedAt, counts: this.rollup.counts });
+    }
+    return respond(path, url, this.snapshot(), this.env);
+  }
+
+  private async openSocket(request: Request): Promise<Response> {
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return json({ error: 'expected a websocket' }, 426);
+    }
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) {
+      return json({ error: 'too many live readers' }, 503);
+    }
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.send(
+      JSON.stringify({
+        type: 'hello',
+        revision: this.meta.revision,
+        serverTime: new Date().toISOString(),
+        checkedAt: this.meta.checkedAt,
+        sources: this.summary(),
+      } satisfies LiveMessage),
+    );
+    await this.wake();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Readers have nothing to say; the socket only carries news outward. */
+  override webSocketMessage(): void {}
+
+  override webSocketClose(ws: WebSocket, code: number): void {
+    try {
+      // 1005 and 1006 describe a close and may not be sent in one.
+      ws.close(code === 1005 || code === 1006 ? 1000 : code);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  override webSocketError(ws: WebSocket): void {
+    this.webSocketClose(ws, 1011);
+  }
+
+  // -------------------------------------------------------------------------
+  // The loop
+  // -------------------------------------------------------------------------
+
+  private pace(now = Date.now()): { sweepMs: number; stretch: number; batch: number } {
+    const pace = this.ctx.getWebSockets().length
+      ? PACE.watching
+      : now - this.meta.visitedAt < RECENT_MS
+        ? PACE.recent
+        : PACE.quiet;
+    const scale = this.scale();
+    return { ...pace, sweepMs: pace.sweepMs * scale, stretch: pace.stretch * scale };
+  }
+
+  /** One in production. Tests against the fixture bridge shorten every wait. */
+  private scale(): number {
+    const scale = Number(this.env.PACE_SCALE);
+    return this.env.FETCH_BRIDGE && scale > 0 ? scale : 1;
+  }
+
+  /**
+   * When a source may next be asked, at the given pace.
+   *
+   * Worked out from the current pace every time rather than booked in advance:
+   * a source last asked while nobody was here must come due at once when
+   * somebody opens the page, not whenever the slow schedule had put it.
+   */
+  private dueAt(source: LiveSource, stretch: number): number {
+    const state = this.sources[source.id];
+    if (!state) return 0;
+    return Math.max(state.restUntil, state.askedAt + source.every * 1000 * stretch * state.spread);
+  }
+
+  private due(now: number, stretch: number): LiveSource[] {
+    return LIVE_SOURCES.map((source) => ({ source, at: this.dueAt(source, stretch) }))
+      .filter((s) => s.at <= now)
+      .sort((a, b) => a.at - b.at)
+      .map((s) => s.source);
+  }
+
+  /**
+   * Notes that somebody is here and makes sure a sweep is coming, soon if the
+   * news has gone stale. This is also what starts the loop on a new deploy:
+   * the first request finds no alarm and sets one.
+   */
+  private async wake(): Promise<void> {
+    const now = Date.now();
+    if (now - this.meta.visitedAt > 60_000) {
+      this.meta.visitedAt = now;
+      this.store.write('meta', this.meta);
+    }
+    if (this.sweeping) return;
+
+    const { sweepMs } = this.pace(now);
+    const checked = this.meta.checkedAt ? Date.parse(this.meta.checkedAt) : 0;
+    const wanted = Math.max(now, checked + sweepMs);
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > wanted + 1000) await this.scheduleSweep(wanted);
+    else this.nextSweepAt = alarm;
+  }
+
+  private async scheduleSweep(at: number): Promise<void> {
+    this.nextSweepAt = at;
+    await this.ctx.storage.setAlarm(at);
+  }
+
+  override async alarm(): Promise<void> {
+    try {
+      await this.sweep();
+    } catch (err) {
+      // Logged, not rethrown: a rethrow would have the runtime retry this
+      // sweep on its own schedule and eventually drop the alarm for good.
+      console.error('sweep failed:', err);
+    } finally {
+      this.sweeping = false;
+      const now = Date.now();
+      const pace = this.pace(now);
+      // More was due than one sweep may ask: a first fill, or the first reader
+      // after a quiet spell. Go straight on rather than make them wait.
+      const backlog = this.due(now, pace.stretch).length >= pace.batch / 2;
+      await this.scheduleSweep(now + (backlog ? 1000 : pace.sweepMs));
+    }
+    this.ctx.waitUntil(this.refreshReference());
+  }
+
+  /** Asks every source that is due, publishing arrivals as they land. */
+  private async sweep(): Promise<void> {
+    this.sweeping = true;
+    const pace = this.pace();
+    const due = this.due(Date.now(), pace.stretch).slice(0, pace.batch);
+
+    let arrivals: Arrival[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      const batch = arrivals;
+      arrivals = [];
+      if (batch.length) this.absorb(batch);
+    };
+
+    const queue = [...due];
+    const lane = async () => {
+      for (let source = queue.shift(); source; source = queue.shift()) {
+        const parsed = await this.ask(source);
+        if (!parsed) continue;
+        arrivals.push({ source, parsed });
+        // One slow publisher must not hold up everyone else's news.
+        timer ??= setTimeout(flush, FLUSH_MS);
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: CONCURRENCY }, lane));
+    } finally {
+      flush();
+    }
+
+    if (Date.now() - this.derivedAt > REDERIVE_MS) this.publish();
+
+    this.meta.checkedAt = new Date().toISOString();
+    this.store.atomically(() => {
+      this.store.write('sources', this.sources);
+      this.store.write('meta', this.meta);
+    });
+    this.broadcast({
+      type: 'beat',
+      revision: this.meta.revision,
+      checkedAt: this.meta.checkedAt,
+      checked: due.length,
+      sources: this.summary(),
+    });
+  }
+
+  /** Asks one source. Null means it had nothing new, or failed. */
+  private async ask(source: LiveSource): Promise<Parsed | null> {
+    const state = (this.sources[source.id] ??= freshSource());
+    const url = source.url(state.polls);
+    const started = Date.now();
+    state.askedAt = started;
+    state.polls += 1;
+
+    const health = (ok: boolean, count: number, error: string | null): SourceHealth => ({
+      id: source.id,
+      name: source.name,
+      url,
+      ok,
+      count,
+      error,
+      ms: Date.now() - started,
+      checkedAt: new Date().toISOString(),
+      failures: state.failures,
+    });
+
+    const options: FetchOptions = {
+      bridge: this.env.FETCH_BRIDGE,
+      ...(source.headers ? { headers: source.headers } : {}),
+      ...(source.retries === undefined ? {} : { retries: source.retries }),
+      ...(source.retryStatuses === undefined ? {} : { retryStatuses: source.retryStatuses }),
+    };
+
+    try {
+      const answer = await fetchIfChanged(url, options, source.conditional ? state.validators : {});
+      const parsed = answer.changed ? source.parse(answer.body) : null;
+      state.failures = 0;
+      state.restUntil = 0;
+      if (answer.changed) state.validators = answer.validators;
+      const count = parsed ? (parsed.items ?? parsed.quakes ?? []).length : (state.health?.count ?? 0);
+      state.health = health(true, count, null);
+      return parsed;
+    } catch (err) {
+      state.failures += 1;
+      // Doubles from the source's own interval up to half an hour, so a feed
+      // that is down or limiting us is left alone rather than retried at pace.
+      state.restUntil = started + Math.min(30 * 60_000, source.every * 1000 * 2 ** state.failures) * this.scale();
+      state.health = health(false, 0, errorMessage(err));
+      return null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Arrivals
+  // -------------------------------------------------------------------------
+
+  /** Merges a batch into storage and memory, then publishes the difference. */
+  private absorb(arrivals: Arrival[]): void {
+    const now = Date.now();
+    const stamp = new Date(now).toISOString();
+    const cutoff = now - RETAIN_MS;
+    const dirty = new Set<number>();
+    const merged = new Map<string, NewsItem>();
+    let quakes: Quake[] | null = null;
+
+    for (const { source, parsed } of arrivals) {
+      if (parsed.quakes && JSON.stringify(parsed.quakes) !== JSON.stringify(this.quakes)) quakes = parsed.quakes;
+
+      for (const item of parsed.items ?? []) {
+        const at = Date.parse(item.publishedAt);
+        // A feed with a broken clock would otherwise pin itself to the top.
+        if (!Number.isFinite(at) || at < cutoff || at > now + FUTURE_MS) continue;
+
+        const was = merged.get(item.id) ?? this.items.get(item.id);
+        if (was) {
+          if (was.via !== source.id) continue;
+          // Slightly ahead of now: keep the time it was first given here.
+          const publishedAt = at > now ? was.publishedAt : item.publishedAt;
+          if (was.title === item.title && was.summary === item.summary && was.publishedAt === publishedAt) continue;
+          dirty.add(hourOf(was.publishedAt));
+          dirty.add(hourOf(publishedAt));
+          merged.set(item.id, { ...item, publishedAt, via: source.id, ...(was.seenAt ? { seenAt: was.seenAt } : {}) });
+        } else {
+          const publishedAt = at > now ? stamp : item.publishedAt;
+          dirty.add(hourOf(publishedAt));
+          merged.set(item.id, { ...item, publishedAt, via: source.id, seenAt: stamp });
+        }
+      }
+    }
+
+    const expired = [...this.items.values()].filter((i) => Date.parse(i.publishedAt) < cutoff);
+    for (const item of expired) dirty.add(hourOf(item.publishedAt));
+
+    if (!dirty.size && !quakes) return;
+
+    const next = new Map(this.items);
+    for (const item of expired) next.delete(item.id);
+    for (const [id, item] of merged) next.set(id, item);
+    if (next.size > MAX_ITEMS) {
+      const oldest = [...next.values()]
+        .sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))
+        .slice(0, next.size - MAX_ITEMS);
+      for (const item of oldest) {
+        next.delete(item.id);
+        dirty.add(hourOf(item.publishedAt));
+      }
+    }
+
+    // Storage first. If this throws, memory still matches what is stored and
+    // the next sweep finds the same articles again.
+    this.store.atomically(() => {
+      this.store.writeHours(dirty, next.values());
+      if (quakes) this.store.write('quakes', quakes);
+    });
+
+    this.items.clear();
+    for (const [id, item] of next) this.items.set(id, item);
+    if (quakes) this.quakes = quakes;
+
+    this.publish(quakes ? { quakes } : {});
+  }
+
+  private derive(): Rollup {
+    this.derivedAt = Date.now();
+    return buildRollup([...this.items.values()], this.conflicts?.data ?? null, this.derivedAt);
+  }
+
+  /** Re-derives everything and pushes what is different to every reader. */
+  private publish(extra: Pick<DeltaMessage, 'quakes' | 'prices'> = {}): void {
+    const before = this.rollup;
+    this.rollup = this.derive();
+    const diff = diffRollups(before, this.rollup);
+    const quiet = !diff.stories.length && !diff.removed.length && !diff.countries.length;
+    if (quiet && !extra.quakes && !extra.prices) return;
+
+    this.meta.revision += 1;
+    this.store.write('meta', this.meta);
+
+    if (diff.stories.length + diff.removed.length > MAX_DELTA) {
+      this.broadcast({ type: 'resync', revision: this.meta.revision });
+      return;
+    }
+    this.broadcast({
+      type: 'delta',
+      revision: this.meta.revision,
+      at: new Date().toISOString(),
+      ...diff,
+      counts: this.rollup.counts,
+      pulse: this.rollup.pulse,
+      ...extra,
+    });
+  }
+
+  private broadcast(message: LiveMessage): void {
+    const sockets = this.ctx.getWebSockets();
+    if (!sockets.length) return;
+    const text = JSON.stringify(message);
+    for (const ws of sockets) {
+      try {
+        ws.send(text);
+      } catch {
+        // Closing or gone; the runtime reports it through webSocketClose.
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Reference data
+  // -------------------------------------------------------------------------
+
+  /**
+   * Refreshes whichever slow datasets are due.
+   *
+   * Outside the sweep because Wikidata can take most of a minute to answer,
+   * and news must not wait for it.
+   */
+  private async refreshReference(): Promise<void> {
+    if (this.referencing) return;
+    this.referencing = true;
+    try {
+      for (const id of Object.keys(REFERENCE) as ReferenceId[]) {
+        const state = (this.reference[id] ??= { dueAt: 0, failures: 0 });
+        if (state.dueAt > Date.now()) continue;
+        let ok = false;
+        try {
+          ok = await this.refreshOne(id);
+        } catch (err) {
+          console.error(`${id} refresh failed:`, err);
+        }
+        state.failures = ok ? 0 : state.failures + 1;
+        const wait = REFERENCE[id].every * 1000;
+        state.dueAt = Date.now() + (ok ? wait : Math.min(wait, 60_000 * 2 ** state.failures));
+        this.store.write('reference', this.reference);
+      }
+    } finally {
+      this.referencing = false;
+    }
+  }
+
+  private async refreshOne(id: ReferenceId): Promise<boolean> {
+    const options: FetchOptions = { bridge: this.env.FETCH_BRIDGE };
+    switch (id) {
+      case 'prices': {
+        const got = await fetchPrices(this.env.EIA_API_KEY, options);
+        const before = quoteKey(this.prices);
+        this.prices = this.keep('prices', this.prices, got, got.data.length > 0);
+        if (quoteKey(this.prices) !== before) this.publish({ prices: true });
+        return got.health.ok || !this.env.EIA_API_KEY;
+      }
+      case 'conflicts': {
+        const got = await fetchConflicts(this.env.UCDP_API_TOKEN, options);
+        this.conflicts = this.keep('conflicts', this.conflicts, got, got.data.coversWorld);
+        this.publish();
+        return got.health.ok || !this.env.UCDP_API_TOKEN;
+      }
+      case 'leaders': {
+        const got = await fetchLeaders(options);
+        this.leaders = this.keep('leaders', this.leaders, got, got.data.length > 0);
+        return got.health.ok;
+      }
+      case 'relations': {
+        const got = await fetchRelations(options);
+        this.relations = this.keep('relations', this.relations, got, got.data.length > 0);
+        return got.health.ok;
+      }
+    }
+  }
+
+  /**
+   * Stores a refreshed dataset. A failed refresh keeps the previous data and
+   * its original date, and records only that the source is failing: old facts
+   * labelled as old are more use than an empty panel.
+   */
+  private keep<T>(id: ReferenceId, was: Cached<T> | null, got: Fetched<T>, usable: boolean): Cached<T> {
+    const next: Cached<T> =
+      usable || !was
+        ? { data: got.data, updatedAt: new Date().toISOString(), ttlSeconds: TTL[id], sources: [got.health] }
+        : { ...was, sources: [got.health] };
+    this.store.write(id, next);
+    return next;
+  }
+
+  // -------------------------------------------------------------------------
+  // Views of the state
+  // -------------------------------------------------------------------------
+
+  private healthLines(): SourceHealth[] {
+    return LIVE_SOURCES.flatMap((s) => this.sources[s.id]?.health ?? []);
+  }
+
+  private summary(): SourceSummary {
+    const lines = this.healthLines();
+    const down = lines.filter((h) => (h.failures ?? 0) >= 2).map(({ id, name, error }) => ({ id, name, error }));
+    return { total: lines.length, up: lines.length - down.length, down };
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      revision: this.meta.revision,
+      rollup: this.rollup,
+      quakes: this.quakes,
+      checkedAt: this.meta.checkedAt,
+      newsTtl: Math.round((this.pace().sweepMs * 2) / 1000) + 30,
+      health: this.healthLines(),
+      summary: this.summary(),
+      watching: this.ctx.getWebSockets().length,
+      nextCheckAt: this.nextSweepAt ? new Date(this.nextSweepAt).toISOString() : null,
+      leaders: this.leaders,
+      relations: this.relations,
+      conflicts: this.conflicts,
+      prices: this.prices,
+    };
+  }
+}
+
+/** What makes prices new: a value or the period it is for, not a refetch. */
+const quoteKey = (prices: Cached<PriceQuote[]> | null): string =>
+  JSON.stringify((prices?.data ?? []).map((q) => [q.key, q.value, q.asOf]));

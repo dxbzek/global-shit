@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
 
   // Pass through only the headers an upstream legitimately needs.
   const forward = {};
-  for (const name of ['user-agent', 'accept', 'x-ucdp-access-token']) {
+  for (const name of ['user-agent', 'accept', 'x-ucdp-access-token', 'if-none-match', 'if-modified-since']) {
     const value = req.headers[name];
     if (typeof value === 'string') forward[name] = value;
   }
@@ -108,8 +108,21 @@ const server = createServer(async (req, res) => {
   try {
     const upstream = await fetch(target, { headers: forward, redirect: 'follow' });
     const body = Buffer.from(await upstream.arrayBuffer());
+    // Validators travel both ways, so the worker's conditional requests behave
+    // here as they do against the real upstream.
+    const validators = {};
+    for (const name of ['etag', 'last-modified']) {
+      const value = upstream.headers.get(name);
+      if (value) validators[name] = value;
+    }
+    if (upstream.status === 304) {
+      res.writeHead(304, { ...cors, ...validators }).end();
+      console.log(`ok  304        0B  ${target.host}${target.pathname}`);
+      return;
+    }
     res.writeHead(upstream.status, {
       ...cors,
+      ...validators,
       'content-type': upstream.headers.get('content-type') ?? 'application/octet-stream',
       'cache-control': 'no-store',
     });

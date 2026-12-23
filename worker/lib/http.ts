@@ -10,7 +10,11 @@ export const USER_AGENT = 'WorldPulse/1.0 (+https://github.com/dxbzek/global-shi
 export interface FetchOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
-  /** Seconds Cloudflare's edge may serve this response from cache. */
+  /**
+   * Seconds Cloudflare's edge may serve this response from cache. Zero, the
+   * default, always asks the origin: the live feeds send validators instead
+   * (see Validators), so freshness costs a 304 rather than a stale copy.
+   */
   cacheTtl?: number;
   /**
    * Set only in local development. `workerd` resolves DNS itself and ignores
@@ -35,6 +39,16 @@ export interface FetchOptions {
   retryStatuses?: readonly number[];
 }
 
+/** What an upstream gave us last time, sent back so it can answer 304. */
+export interface Validators {
+  etag?: string;
+  lastModified?: string;
+}
+
+export type Conditional =
+  | { changed: false }
+  | { changed: true; body: string; validators: Validators };
+
 /** Network errors and timeouts arrive as status 0 and are always transient. */
 const DEFAULT_RETRY_STATUSES: readonly number[] = [0, 500, 502, 503, 504];
 
@@ -49,15 +63,33 @@ export class HttpError extends Error {
  * Fetches a URL, returning the body as text. Throws HttpError on failure.
  *
  * With `retries`, transient failures are retried with exponential backoff.
- * The delays stay short because this runs inside a Worker's CPU budget.
+ * The delays stay short because a sweep waits for its slowest source.
  */
 export async function fetchText(url: string, options: FetchOptions = {}): Promise<string> {
+  const result = await fetchIfChanged(url, options, {});
+  // Without validators in the request a 304 cannot be a valid answer.
+  if (!result.changed) throw new HttpError('HTTP 304 to an unconditional request', 304);
+  return result.body;
+}
+
+/**
+ * Fetches a URL, letting the upstream say "nothing new" with a 304.
+ *
+ * The live loop polls the same few dozen feeds around the clock, and most
+ * polls find nothing. A 304 has no body, so those polls cost the publisher
+ * almost nothing and skip parsing here entirely.
+ */
+export async function fetchIfChanged(
+  url: string,
+  options: FetchOptions,
+  validators: Validators,
+): Promise<Conditional> {
   const { retries = 0, retryStatuses = DEFAULT_RETRY_STATUSES } = options;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 300 * 3 ** (attempt - 1)));
     try {
-      return await fetchOnce(url, options);
+      return await fetchOnce(url, options, validators);
     } catch (err) {
       lastErr = err;
       const status = err instanceof HttpError ? err.status : 0;
@@ -67,8 +99,12 @@ export async function fetchText(url: string, options: FetchOptions = {}): Promis
   throw lastErr;
 }
 
-async function fetchOnce(url: string, options: FetchOptions = {}): Promise<string> {
-  const { timeoutMs = 12_000, cacheTtl = 120, headers = {}, bridge } = options;
+async function fetchOnce(
+  url: string,
+  options: FetchOptions,
+  validators: Validators,
+): Promise<Conditional> {
+  const { timeoutMs = 12_000, cacheTtl = 0, headers = {}, bridge } = options;
 
   const target = bridge ? `${bridge}?url=${encodeURIComponent(url)}` : url;
 
@@ -77,16 +113,31 @@ async function fetchOnce(url: string, options: FetchOptions = {}): Promise<strin
   try {
     const res = await fetch(target, {
       signal: controller.signal,
-      headers: { 'user-agent': USER_AGENT, ...headers },
+      headers: {
+        'user-agent': USER_AGENT,
+        ...headers,
+        ...(validators.etag ? { 'if-none-match': validators.etag } : {}),
+        ...(validators.lastModified ? { 'if-modified-since': validators.lastModified } : {}),
+      },
       // The bridge is local; caching its responses would hide live changes.
-      ...(bridge ? {} : { cf: { cacheTtl, cacheEverything: true } }),
+      ...(!bridge && cacheTtl > 0 ? { cf: { cacheTtl, cacheEverything: true } } : {}),
     } as RequestInit);
 
+    if (res.status === 304) {
+      await res.body?.cancel();
+      return { changed: false };
+    }
     const body = await res.text();
     if (!res.ok) {
       throw new HttpError(`HTTP ${res.status}: ${body.slice(0, 160).trim()}`, res.status);
     }
-    return body;
+    const etag = res.headers.get('etag');
+    const lastModified = res.headers.get('last-modified');
+    return {
+      changed: true,
+      body,
+      validators: { ...(etag ? { etag } : {}), ...(lastModified ? { lastModified } : {}) },
+    };
   } catch (err) {
     if (err instanceof HttpError) throw err;
     if (err instanceof Error && err.name === 'AbortError') {

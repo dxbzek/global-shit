@@ -1,34 +1,45 @@
 import type { NewsItem, SourceHealth, SourceType } from '../types';
+import type { Quake } from '../../shared/live';
 import { NEWS_FEEDS, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate } from '../lib/xml';
 import { categorize } from '../lib/categorize';
 import { matchCountries } from '../lib/match';
 import { hash } from '../lib/dedupe';
-import { errorMessage, fetchText, type FetchOptions } from '../lib/http';
+import { HttpError } from '../lib/http';
 
+/** A reference dataset fetch: the data, and how the fetch went. */
 export interface Fetched<T> {
   data: T;
   health: SourceHealth;
 }
 
-const health = (
-  id: string,
-  name: string,
-  url: string,
-  started: number,
-  ok: boolean,
-  count: number,
-  error: string | null,
-): SourceHealth => ({
-  id,
-  name,
-  url,
-  ok,
-  count,
-  error,
-  ms: Date.now() - started,
-  checkedAt: new Date().toISOString(),
-});
+/** What one poll of a live source produced. */
+export interface Parsed {
+  items?: NewsItem[];
+  quakes?: Quake[];
+}
+
+/**
+ * One live upstream, described as data.
+ *
+ * The hub owns the loop: when each source is next due, how to back off, and
+ * what to do with a 304. A source only says where it lives, how often it may
+ * be asked, and how to read the answer, so adding one is one entry here.
+ */
+export interface LiveSource {
+  id: string;
+  name: string;
+  /** Upstream URL for the nth poll. Only GDELT varies it. */
+  url: (poll: number) => string;
+  headers?: Record<string, string>;
+  /** Seconds between polls while someone is watching. */
+  every: number;
+  /** False where the URL rotates, so last time's validators mean nothing. */
+  conditional: boolean;
+  retries?: number | undefined;
+  retryStatuses?: readonly number[] | undefined;
+  parse: (body: string) => Parsed;
+}
 
 /** Turns one feed entry into a NewsItem, or null if it is unusable. */
 function toNewsItem(
@@ -71,27 +82,27 @@ function toNewsItem(
   };
 }
 
-/** Fetches and parses one RSS/Atom feed. */
-export async function fetchFeed(feed: FeedDef, opts: FetchOptions = {}): Promise<Fetched<NewsItem[]>> {
-  const started = Date.now();
-  try {
-    const xml = await fetchText(feed.url, {
-      ...opts,
-      headers: { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
-      ...(feed.retries === undefined ? {} : { retries: feed.retries }),
-      ...(feed.retryStatuses === undefined ? {} : { retryStatuses: feed.retryStatuses }),
-    });
-    const items = parseFeed(xml)
-      .map((e) => toNewsItem(e, feed))
-      .filter((i): i is NewsItem => i !== null);
-    return {
-      data: items,
-      health: health(feed.id, feed.outlet.name, feed.url, started, true, items.length, null),
-    };
-  } catch (err) {
-    return { data: [], health: health(feed.id, feed.outlet.name, feed.url, started, false, 0, errorMessage(err)) };
-  }
-}
+/**
+ * The fastest-moving of the verified feeds. They are asked every minute; the
+ * rest every three, which is as often as most of them publish.
+ */
+const HOT_FEED_IDS = new Set(['bbc-top', 'bbc-world', 'aljazeera-all', 'guardian-intl', 'guardian-world', 'france24']);
+
+const feedSource = (feed: FeedDef): LiveSource => ({
+  id: feed.id,
+  name: feed.outlet.name,
+  url: () => feed.url,
+  headers: { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
+  every: feed.sourceType === 'tv' ? 300 : HOT_FEED_IDS.has(feed.id) ? 60 : 180,
+  conditional: true,
+  retries: feed.retries,
+  retryStatuses: feed.retryStatuses,
+  parse: (xml) => ({
+    items: parseFeed(xml)
+      .map((entry) => toNewsItem(entry, feed))
+      .filter((item): item is NewsItem => item !== null),
+  }),
+});
 
 /**
  * Reddit, read through the Atom feed rather than the JSON API: the .json
@@ -100,16 +111,18 @@ export async function fetchFeed(feed: FeedDef, opts: FetchOptions = {}): Promise
  * Reddit is never treated as confirmation of anything. Items are tagged
  * sourceType 'reddit' and excluded from the independence count.
  */
-export const SUBREDDITS = ['worldnews', 'geopolitics', 'UpliftingNews'] as const;
+const SUBREDDITS = ['worldnews', 'geopolitics', 'UpliftingNews'] as const;
 
-export async function fetchSubreddit(sub: string, opts: FetchOptions = {}): Promise<Fetched<NewsItem[]>> {
-  const started = Date.now();
-  const url = `https://www.reddit.com/r/${sub}/new/.rss?limit=50`;
-  const id = `reddit-${sub.toLowerCase()}`;
-  try {
-    const entries = parseFeed(await fetchText(url, opts));
+const subredditSource = (sub: string): LiveSource => ({
+  id: `reddit-${sub.toLowerCase()}`,
+  name: `r/${sub}`,
+  url: () => `https://www.reddit.com/r/${sub}/new/.rss?limit=50`,
+  // Unauthenticated clients are limited hard, so this stays well clear of it.
+  every: 300,
+  conditional: true,
+  parse: (xml) => {
     const items: NewsItem[] = [];
-    for (const e of entries) {
+    for (const e of parseFeed(xml)) {
       if (!e.publishedAt) continue;
       const summary = e.summary ? cleanText(e.summary).slice(0, 300) : null;
       const { categories } = categorize(e.title, summary);
@@ -128,11 +141,18 @@ export async function fetchSubreddit(sub: string, opts: FetchOptions = {}): Prom
         matchedBy,
       });
     }
-    return { data: items, health: health(id, `r/${sub}`, url, started, true, items.length, null) };
-  } catch (err) {
-    return { data: [], health: health(id, `r/${sub}`, url, started, false, 0, errorMessage(err)) };
-  }
-}
+    return { items };
+  },
+});
+
+/** Rotated one per poll, so GDELT sees one request a minute at most. */
+const GDELT_QUERIES = [
+  '(war OR conflict OR offensive OR airstrike OR ceasefire)',
+  '(election OR parliament OR sanctions OR summit OR protest)',
+  '(oil OR "natural gas" OR OPEC OR pipeline OR "energy crisis")',
+  '(earthquake OR flood OR hurricane OR wildfire OR "state of emergency")',
+  '("press conference" OR "news conference" OR "addresses the nation")',
+];
 
 /**
  * GDELT DOC 2.0. Broadens outlet coverage well beyond the hand-picked feeds,
@@ -141,33 +161,26 @@ export async function fetchSubreddit(sub: string, opts: FetchOptions = {}): Prom
  *
  * GDELT rate-limits hard and returns plain-text errors with HTTP 200, so this
  * is strictly best-effort: a failure degrades coverage and is reported in
- * /api/health, but never breaks a refresh.
+ * /api/health, but never breaks a sweep.
  */
-export async function fetchGdelt(
-  query: string,
-  maxRecords = 75,
-  opts: FetchOptions = {},
-): Promise<Fetched<NewsItem[]>> {
-  const started = Date.now();
-  const url =
+const gdeltSource: LiveSource = {
+  id: 'gdelt-doc',
+  name: 'GDELT DOC 2.0',
+  url: (poll) =>
     'https://api.gdeltproject.org/api/v2/doc/doc?' +
     new URLSearchParams({
-      query: `${query} sourcelang:eng`,
+      query: `${GDELT_QUERIES[poll % GDELT_QUERIES.length]} sourcelang:eng`,
       mode: 'artlist',
-      maxrecords: String(maxRecords),
+      maxrecords: '75',
       format: 'json',
       sort: 'datedesc',
       timespan: '24h',
-    });
-  try {
-    const text = await fetchText(url, opts);
+    }),
+  every: 60,
+  conditional: false,
+  parse: (text) => {
     // GDELT answers malformed or throttled queries with a bare message.
-    if (!text.trimStart().startsWith('{')) {
-      return {
-        data: [],
-        health: health('gdelt-doc', 'GDELT DOC 2.0', url, started, false, 0, text.slice(0, 120).trim()),
-      };
-    }
+    if (!text.trimStart().startsWith('{')) throw new HttpError(text.slice(0, 120).trim() || 'empty response', 0);
     const json = JSON.parse(text) as {
       articles?: Array<{ url?: string; title?: string; seendate?: string; domain?: string; sourcecountry?: string }>;
     };
@@ -198,13 +211,70 @@ export async function fetchGdelt(
         matchedBy,
       });
     }
-    return { data: items, health: health('gdelt-doc', 'GDELT DOC 2.0', url, started, true, items.length, null) };
-  } catch (err) {
-    return { data: [], health: health('gdelt-doc', 'GDELT DOC 2.0', url, started, false, 0, errorMessage(err)) };
-  }
-}
+    return { items };
+  },
+};
 
-/** All text-news feeds, fetched together. */
-export const newsFeeds = () => NEWS_FEEDS;
-/** All broadcaster channel feeds. */
-export const tvFeeds = () => TV_FEEDS;
+/**
+ * USGS earthquakes, magnitude 4.5 and above, last 24 hours.
+ *
+ * The catalogue is regenerated every minute and is the one source here that
+ * reports an event rather than reporting about one: a quake appears within
+ * minutes, usually before the first headline.
+ */
+const quakeSource: LiveSource = {
+  id: 'usgs-quakes',
+  name: 'USGS Earthquake Hazards Program',
+  url: () => 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson',
+  every: 60,
+  conditional: true,
+  parse: (text) => {
+    const json = JSON.parse(text) as {
+      features?: Array<{
+        id?: string;
+        properties?: {
+          mag?: number | null;
+          place?: string | null;
+          time?: number;
+          url?: string;
+          tsunami?: number;
+          alert?: string | null;
+          type?: string;
+        };
+        geometry?: { coordinates?: number[] } | null;
+      }>;
+    };
+    if (!Array.isArray(json.features)) throw new HttpError('no features in response', 0);
+    const quakes: Quake[] = [];
+    for (const f of json.features) {
+      const p = f.properties;
+      const [lon, lat, depth] = f.geometry?.coordinates ?? [];
+      // The catalogue also lists quarry blasts and explosions.
+      if (!f.id || !p || p.type !== 'earthquake') continue;
+      if (p.mag == null || !p.time || !p.url || lon == null || lat == null) continue;
+      quakes.push({
+        id: f.id,
+        magnitude: p.mag,
+        place: p.place ?? 'Location not named',
+        at: new Date(p.time).toISOString(),
+        lon,
+        lat,
+        depthKm: depth ?? null,
+        tsunami: p.tsunami === 1,
+        alert: p.alert ?? null,
+        url: p.url,
+      });
+    }
+    return { quakes: quakes.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) };
+  },
+};
+
+/** Every live source, in the order a first fill asks them. */
+export const LIVE_SOURCES: readonly LiveSource[] = [
+  ...NEWS_FEEDS.filter((f) => HOT_FEED_IDS.has(f.id)).map(feedSource),
+  quakeSource,
+  gdeltSource,
+  ...NEWS_FEEDS.filter((f) => !HOT_FEED_IDS.has(f.id)).map(feedSource),
+  ...SUBREDDITS.map(subredditSource),
+  ...TV_FEEDS.map(feedSource),
+];

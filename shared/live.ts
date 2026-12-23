@@ -1,0 +1,212 @@
+/**
+ * The contract between the worker and the browser.
+ *
+ * Both sides import this file, so the shape of a story, the filter rules and
+ * the live messages cannot drift apart. That matters most for the filters: a
+ * story pushed over the live socket is filtered in the browser, and it has to
+ * pass or fail exactly as it would have on the server.
+ */
+
+export type Band = 'verified' | 'corroborated' | 'reported' | 'unconfirmed';
+export type StatusId = 'war' | 'conflict' | 'tension' | 'peace' | 'unknown';
+
+export interface ScoreComponent {
+  id: string;
+  label: string;
+  points: number;
+  max: number;
+  detail: string;
+}
+
+export interface Citation {
+  outlet: string;
+  /** Registrable domain, which is what the outlet filter compares. */
+  domain: string;
+  owner: string;
+  url: string;
+  publishedAt: string;
+  type: string;
+}
+
+export interface StoryView {
+  id: string;
+  title: string;
+  url: string;
+  outlet: { domain: string; name: string; owner: string; country: string | null };
+  publishedAt: string;
+  /** Newest publication time across the outlets carrying it. */
+  latestAt: string;
+  /** Oldest publication time across the outlets carrying it. */
+  firstSeenAt: string;
+  /** When World Pulse first picked the story up. */
+  addedAt: string;
+  countries: string[];
+  categories: string[];
+  outletCount: number;
+  confidence: 'confirmed' | 'single-source';
+  relevance: number;
+  summary: string | null;
+  sourceTypes: string[];
+  accuracy: {
+    total: number;
+    band: Band;
+    bandLabel: string;
+    summary: string;
+    components: ScoreComponent[];
+  };
+  citations: Citation[];
+  matchedBy: string;
+}
+
+/** One earthquake from the USGS catalogue. */
+export interface Quake {
+  id: string;
+  magnitude: number;
+  place: string;
+  /** ISO 8601 origin time. */
+  at: string;
+  lon: number;
+  lat: number;
+  depthKm: number | null;
+  tsunami: boolean;
+  /** PAGER alert level when USGS has issued one. */
+  alert: string | null;
+  url: string;
+}
+
+/** Reports published in one slice of the last 24 hours. */
+export interface PulseSlice {
+  /** ISO 8601 start of the slice. */
+  at: string;
+  reports: number;
+}
+
+export interface CountryLive {
+  iso2: string;
+  status: StatusId;
+  statusLabel: string;
+  basis: 'dataset' | 'two-outlet' | 'none';
+  reason: string | null;
+  newsCount24h: number;
+  newsCount1h: number;
+  /** Coverage in the last hour is well above this country's own daily rate. */
+  rising: boolean;
+}
+
+export interface Counts {
+  items: number;
+  stories: number;
+  confirmed: number;
+}
+
+export interface SourceSummary {
+  total: number;
+  up: number;
+  down: Array<{ id: string; name: string; error: string | null }>;
+}
+
+/** Sent once when a socket opens. */
+export interface HelloMessage {
+  type: 'hello';
+  revision: number;
+  serverTime: string;
+  checkedAt: string | null;
+  sources: SourceSummary;
+}
+
+/** Sent after every sweep of the sources, whether or not anything changed. */
+export interface BeatMessage {
+  type: 'beat';
+  revision: number;
+  checkedAt: string;
+  /** How many sources this sweep asked. */
+  checked: number;
+  sources: SourceSummary;
+}
+
+/** Everything that changed, ready to apply without a refetch. */
+export interface DeltaMessage {
+  type: 'delta';
+  revision: number;
+  at: string;
+  /** New and changed stories, in full. */
+  stories: StoryView[];
+  /** Ids within `stories` that did not exist before. */
+  added: string[];
+  removed: string[];
+  /** Only the countries whose status or counts moved. */
+  countries: CountryLive[];
+  counts: Counts;
+  pulse: PulseSlice[];
+  /** The full current list, present only when it changed. */
+  quakes?: Quake[];
+  /** Set when prices were republished, so the client refetches that one block. */
+  prices?: boolean;
+}
+
+/** Too much changed to describe as a delta; the client should reload its data. */
+export interface ResyncMessage {
+  type: 'resync';
+  revision: number;
+}
+
+export type LiveMessage = HelloMessage | BeatMessage | DeltaMessage | ResyncMessage;
+
+// ---------------------------------------------------------------------------
+// Filtering and sorting
+// ---------------------------------------------------------------------------
+
+export type SortKey = 'newest' | 'reported' | 'relevant';
+
+export interface StoryFilter {
+  categories: string[];
+  countries: string[];
+  regions: string[];
+  sourceTypes: string[];
+  outlets: string[];
+  /** Hours, or null for no limit. */
+  since: number | null;
+  minScore: number | null;
+  confirmedOnly: boolean;
+  search: string | null;
+}
+
+/** `continentOf` is passed in because each side holds its own country table. */
+export function matchesFilter(
+  s: StoryView,
+  f: StoryFilter,
+  continentOf: (iso2: string) => string | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (f.since != null && Date.parse(s.latestAt) < now - f.since * 3_600_000) return false;
+  if (f.confirmedOnly && s.confidence !== 'confirmed') return false;
+  if (f.minScore != null && s.accuracy.total < f.minScore) return false;
+  if (f.categories.length && !f.categories.some((c) => s.categories.includes(c))) return false;
+  if (f.countries.length && !f.countries.some((c) => s.countries.includes(c))) return false;
+  if (f.regions.length) {
+    const wanted = f.regions.map((r) => r.toLowerCase());
+    const inRegion = s.countries.some((c) => {
+      const continent = continentOf(c);
+      return continent != null && wanted.includes(continent.toLowerCase());
+    });
+    if (!inRegion) return false;
+  }
+  if (f.sourceTypes.length && !f.sourceTypes.some((t) => s.sourceTypes.includes(t))) return false;
+  if (f.outlets.length) {
+    const wanted = f.outlets.map((o) => o.toLowerCase());
+    if (!s.citations.some((c) => wanted.includes(c.domain.toLowerCase()))) return false;
+  }
+  if (f.search) {
+    const needle = f.search.toLowerCase();
+    if (!`${s.title} ${s.summary ?? ''}`.toLowerCase().includes(needle)) return false;
+  }
+  return true;
+}
+
+export function compareStories(sort: SortKey): (a: StoryView, b: StoryView) => number {
+  const newest = (a: StoryView, b: StoryView) =>
+    Date.parse(b.latestAt) - Date.parse(a.latestAt) || (a.id < b.id ? -1 : 1);
+  if (sort === 'reported') return (a, b) => b.outletCount - a.outletCount || newest(a, b);
+  if (sort === 'relevant') return (a, b) => b.relevance - a.relevance || newest(a, b);
+  return newest;
+}

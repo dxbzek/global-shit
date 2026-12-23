@@ -57,6 +57,14 @@ export interface NewsItem {
   summary: string | null;
   /** Which matcher rule attached this item to its countries. */
   matchedBy: string;
+  /** When World Pulse first saw this item. Stamped by the hub, never a source. */
+  seenAt?: string;
+  /**
+   * The live source that first supplied it. Several section feeds carry the
+   * same article, sometimes with a different standfirst; only this one may
+   * revise it, or the item would flip back and forth on every sweep.
+   */
+  via?: string;
 }
 
 /**
@@ -64,9 +72,14 @@ export interface NewsItem {
  * title similarity, so "most reported" counts distinct owners, not articles.
  */
 export interface Story {
+  /**
+   * The id of the member World Pulse saw first. Unlike a hash of the headline,
+   * it does not change when a later report supplies a newer headline, which is
+   * what lets the live feed update a story in place.
+   */
   id: string;
   title: string;
-  /** The earliest-published member, used as the canonical link. */
+  /** The newest text-news member: its headline and link represent the story. */
   primary: NewsItem;
   items: NewsItem[];
   countries: string[];
@@ -79,6 +92,8 @@ export interface Story {
   latestAt: string;
   /** Oldest publication time across members. */
   firstSeenAt: string;
+  /** When World Pulse first picked up any member. */
+  addedAt: string;
   /**
    * 'confirmed' needs two or more independently owned news outlets.
    * Reddit and TV never raise confidence; they are discussion and broadcast
@@ -152,14 +167,6 @@ export interface PriceQuote {
   provenance: Provenance;
 }
 
-export interface CountryStatusEntry {
-  iso2: string;
-  status: ConflictStatus;
-  basis: ConflictRecord['basis'];
-  /** Story count in the last 24h, used for the "amount of news" sort. */
-  newsCount24h: number;
-}
-
 /** Wrapper stamped on every cached blob so the UI can show and judge staleness. */
 export interface Cached<T> {
   data: T;
@@ -182,4 +189,6 @@ export interface SourceHealth {
   error: string | null;
   ms: number;
   checkedAt: string;
+  /** Consecutive failures. One is a hiccup; two or more is reported as down. */
+  failures?: number;
 }

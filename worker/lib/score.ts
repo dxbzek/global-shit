@@ -1,4 +1,5 @@
 import type { ConflictRecord, Story } from '../types';
+import type { Citation } from '../../shared/live';
 import { independentOwners } from './dedupe';
 import { isOwnerInferred } from './outlets';
 
@@ -47,7 +48,7 @@ export interface AccuracyScore {
   band: AccuracyBand;
   components: ScoreComponent[];
   /** Named sources behind the score, every one with a link and a timestamp. */
-  citations: Array<{ outlet: string; owner: string; url: string; publishedAt: string; type: string }>;
+  citations: Citation[];
   /** Stated plainly, e.g. "3 independently owned outlets, oldest 2h ago". */
   summary: string;
 }
@@ -187,6 +188,7 @@ export function scoreStory(
 
   const citations = story.items.map((i) => ({
     outlet: i.outlet.name,
+    domain: i.outlet.domain,
     owner: isOwnerInferred(i.outlet) ? `${i.outlet.domain} (owner not in registry)` : i.outlet.owner,
     url: i.url,
     publishedAt: i.publishedAt,

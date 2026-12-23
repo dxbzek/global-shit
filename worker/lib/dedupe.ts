@@ -31,14 +31,6 @@ function tokens(title: string): string[] {
     .filter((w) => w.length > 2 && !STOPWORDS.has(w));
 }
 
-/** Jaccard overlap of two token sets. */
-function similarity(a: Set<string>, b: Set<string>): number {
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const t of a) if (b.has(t)) shared += 1;
-  return shared / (a.size + b.size - shared);
-}
-
 /** Small stable hash, used for ids that survive cache rebuilds. */
 export function hash(input: string): string {
   let h1 = 0xdeadbeef;
@@ -54,7 +46,7 @@ export function hash(input: string): string {
 }
 
 /** Normalized title used to spot exact duplicates cheaply. */
-export function titleKey(title: string): string {
+function titleKey(title: string): string {
   return tokens(title).sort().join(' ');
 }
 
@@ -70,8 +62,8 @@ const MERGE_THRESHOLD = 0.42;
 const MERGE_WINDOW_MS = 36 * 60 * 60 * 1000;
 
 export function clusterStories(items: NewsItem[]): Story[] {
-  // Newest first, so the earliest-published member is appended last and the
-  // cluster's canonical link can be chosen deterministically.
+  // Newest first, so each cluster is seeded by its latest headline and that
+  // headline is the one the story carries.
   const sorted = [...items].sort(
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt),
   );
@@ -91,16 +83,20 @@ export function clusterStories(items: NewsItem[]): Story[] {
    * which was fine at a few hundred items and is not at several thousand. Two
    * headlines cannot reach the merge threshold without sharing at least one
    * significant token, so only clusters that share a token are candidates.
-   * That turns the scan into roughly linear work.
+   *
+   * Walking the index also counts, for each candidate, how many tokens it
+   * shares, which is all the Jaccard overlap needs. No sets are intersected.
    */
-  const index = new Map<string, Set<Cluster>>();
-  const addToIndex = (cluster: Cluster, tokenSet: Iterable<string>) => {
+  const index = new Map<string, number[]>();
+  const addToIndex = (cluster: number, tokenSet: Iterable<string>) => {
     for (const token of tokenSet) {
-      let bucket = index.get(token);
-      if (!bucket) index.set(token, (bucket = new Set()));
-      bucket.add(cluster);
+      const bucket = index.get(token);
+      if (bucket) bucket.push(cluster);
+      else index.set(token, [cluster]);
     }
   };
+  /** Tokens shared with the current headline, by cluster. Zeroed after use. */
+  const shared = new Uint16Array(sorted.length);
 
   for (const item of sorted) {
     const key = titleKey(item.title);
@@ -114,32 +110,34 @@ export function clusterStories(items: NewsItem[]): Story[] {
     const ms = Date.parse(item.publishedAt);
 
     // Candidates: clusters sharing at least one token with this headline.
-    const candidates = new Set<Cluster>();
+    const candidates: number[] = [];
     for (const token of tk) {
-      const bucket = index.get(token);
-      if (!bucket) continue;
-      for (const cluster of bucket) candidates.add(cluster);
-    }
-
-    let best: Cluster | null = null;
-    let bestScore = 0;
-    for (const c of candidates) {
-      if (Math.abs(c.newestMs - ms) > MERGE_WINDOW_MS) continue;
-      const score = similarity(tk, c.tokens);
-      if (score > bestScore) {
-        bestScore = score;
-        best = c;
+      for (const c of index.get(token) ?? []) {
+        if (shared[c] === 0) candidates.push(c);
+        shared[c]! += 1;
       }
     }
 
-    if (best && bestScore >= MERGE_THRESHOLD) {
-      best.members.push(item);
+    let best = -1;
+    let bestScore = 0;
+    for (const c of candidates) {
+      const cluster = clusters[c]!;
+      const score = shared[c]! / (tk.size + cluster.tokens.size - shared[c]!);
+      shared[c] = 0;
+      if (score <= bestScore || Math.abs(cluster.newestMs - ms) > MERGE_WINDOW_MS) continue;
+      bestScore = score;
+      best = c;
+    }
+
+    if (bestScore >= MERGE_THRESHOLD) {
+      const into = clusters[best]!;
+      into.members.push(item);
       // Widen the cluster's vocabulary so later variants still match, and
       // index the new tokens so they can be found by it.
       const added: string[] = [];
       for (const t of tk) {
-        if (!best.tokens.has(t)) {
-          best.tokens.add(t);
+        if (!into.tokens.has(t)) {
+          into.tokens.add(t);
           added.push(t);
         }
       }
@@ -148,9 +146,8 @@ export function clusterStories(items: NewsItem[]): Story[] {
     }
 
     const fresh: Cluster = { members: [item], tokens: tk, newestMs: ms };
-    clusters.push(fresh);
+    addToIndex(clusters.push(fresh) - 1, tk);
     byExactTitle.set(key, fresh);
-    addToIndex(fresh, tk);
   }
 
   return clusters.map(toStory);
@@ -194,8 +191,18 @@ function toStory(cluster: { members: NewsItem[] }): Story {
   const recency = Math.pow(0.5, Math.max(0, ageHours) / 12);
   const relevance = Number(((newsOwners.size + 1) * recency).toFixed(4));
 
+  // The first member this app saw. Ties (a first fill sees everything at once)
+  // break on publication time and then id, so the choice is deterministic.
+  const seen = (i: NewsItem) => i.seenAt ?? i.publishedAt;
+  const first = members.reduce((a, b) => {
+    const [sa, sb] = [seen(a), seen(b)];
+    if (sa !== sb) return sa < sb ? a : b;
+    if (a.publishedAt !== b.publishedAt) return a.publishedAt < b.publishedAt ? a : b;
+    return a.id < b.id ? a : b;
+  });
+
   return {
-    id: hash(titleKey(primary.title) || primary.url),
+    id: first.id,
     title: primary.title,
     primary,
     items: [...members].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)),
@@ -205,6 +212,7 @@ function toStory(cluster: { members: NewsItem[] }): Story {
     outletCount: newsOwners.size,
     latestAt: latest.publishedAt,
     firstSeenAt: earliest.publishedAt,
+    addedAt: seen(first),
     confidence,
     relevance,
   };
