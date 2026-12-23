@@ -397,6 +397,11 @@ async function leftOpen(browser) {
     const story = page.locator('#latest .story', { hasText: 'Lost and found office' });
     await story.waitFor({ timeout: 30_000 });
     await page.waitForFunction((n) => !n.querySelector('.photo'), await story.elementHandle());
+    const short = await story.evaluate((n) => {
+      const right = parseFloat(getComputedStyle(n).paddingRight);
+      return n.getBoundingClientRect().right - right - n.querySelector('.story-foot').getBoundingClientRect().right;
+    });
+    must(Math.abs(short) < 1, `the text stops ${Math.round(short)}px early`);
   });
 
   await check('a reader further down keeps their place and is told', async () => {

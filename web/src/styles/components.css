@@ -373,6 +373,7 @@
 }
 .story > * { grid-column: 1; }
 .story > .photo { grid-area: 1 / 2 / span 4; }
+.story:not(:has(> .photo)) { column-gap: 0; }
 .story > .story-detail { grid-column: 1 / -1; }
 .story:last-child { border-bottom: 0; }
 
@@ -389,6 +390,8 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* Heads are near the top of a news picture. */
+  object-position: 50% 25%;
   opacity: 0;
   transition: opacity var(--t-slow) var(--ease), transform 900ms var(--ease-out);
 }
