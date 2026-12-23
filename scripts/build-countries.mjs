@@ -59,75 +59,106 @@ const outerRings = (geom) =>
   : geom.type === 'MultiPolygon' ? geom.coordinates.map((p) => p[0])
   : [];
 
-// Coordinate precision caps file size. 3 decimals is ~110 m at the equator,
-// finer than a globe at any sane zoom, and cuts the 50m set by roughly 60%.
-const quantize = (coords, dp) => {
-  if (typeof coords[0] === 'number') return [Number(coords[0].toFixed(dp)), Number(coords[1].toFixed(dp))];
-  return coords.map((c) => quantize(c, dp));
+/**
+ * Shapes are written as the lines countries share, once each, and as which
+ * lines go round which country. A border is then drawn once instead of by both
+ * sides, and every detail level of it still meets its neighbours exactly.
+ */
+const degreesApart = (lat) => Math.max(0.02, Math.cos((lat * Math.PI) / 180));
+
+// Douglas-Peucker: keeps the points a line would visibly miss without.
+const simplify = (pts, tolerance) => {
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const spans = [[0, pts.length - 1]];
+  while (spans.length) {
+    const [a, b] = spans.pop();
+    const [ax, ay] = pts[a];
+    const k = degreesApart(ay);
+    const dx = (pts[b][0] - ax) * k, dy = pts[b][1] - ay, length = dx * dx + dy * dy;
+    let far = tolerance, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const px = (pts[i][0] - ax) * k, py = pts[i][1] - ay;
+      const t = length ? Math.max(0, Math.min(1, (px * dx + py * dy) / length)) : 0;
+      const off = Math.hypot(px - t * dx, py - t * dy);
+      if (off > far) { far = off; at = i; }
+    }
+    if (at > 0) { keep[at] = 1; spans.push([a, at], [at, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
 };
 
-// Drops consecutive duplicate points left behind by quantization, and any ring
-// that collapses to fewer than 4 points (too small to draw at this precision).
-const dedupeRings = (geom) => {
-  const clean = (ring) => {
-    const out = [];
-    for (const pt of ring) {
-      const prev = out[out.length - 1];
-      if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) out.push(pt);
+const across = (ring) => {
+  const lons = ring.map((p) => p[0]), lats = ring.map((p) => p[1]);
+  const wide = (Math.max(...lons) - Math.min(...lons)) * degreesApart(lats[0]);
+  return Math.hypot(wide, Math.max(...lats) - Math.min(...lats));
+};
+
+/**
+ * `tolerance`: how far a line may stray, in degrees. `smallest`: islands less
+ * than this across are left out, unless they are all of a country.
+ */
+const emitShapes = (resolution, outFile, { tolerance, smallest, precision }) => {
+  const topo = read(resolution);
+  const { scale, translate } = topo.transform;
+  const arcs = topo.arcs.map((arc) => {
+    let x = 0, y = 0;
+    return arc.map(([dx, dy]) => [(x += dx) * scale[0] + translate[0], (y += dy) * scale[1] + translate[1]]);
+  });
+  const ringOf = (refs) => refs.flatMap((r) => (r < 0 ? [...arcs[~r]].reverse() : arcs[r]));
+
+  const allowed = arcs.map(() => tolerance);
+  const countries = [];
+  for (const g of topo.objects.countries.geometries) {
+    // Places with no code of their own (Kosovo, Northern Cyprus) are kept under
+    // an empty one, so a line shared with them is not taken for a coast.
+    const iso2 = iso.numericToAlpha2(String(g.id).padStart(3, '0')) ?? '';
+    let polygons = g.type === 'Polygon' ? [g.arcs] : g.type === 'MultiPolygon' ? g.arcs : [];
+    const sizes = polygons.map(([outer]) => across(ringOf(outer)));
+    const largest = Math.max(...sizes);
+    polygons = polygons.filter((_, i) => sizes[i] >= smallest || sizes[i] === largest);
+    for (const polygon of polygons) {
+      for (const refs of polygon) {
+        // An island drawn from three points is not the shape of anything.
+        const own = across(ringOf(refs)) / 40;
+        for (const r of refs) { const i = r < 0 ? ~r : r; allowed[i] = Math.min(allowed[i], own); }
+      }
     }
-    if (out.length && (out[0][0] !== out[out.length - 1][0] || out[0][1] !== out[out.length - 1][1])) out.push(out[0]);
-    return out.length >= 4 ? out : null;
+    const known = countries.find((c) => c[0] === iso2);
+    if (known) known[1].push(...polygons);
+    else countries.push([iso2, polygons]);
+  }
+
+  // Only lines something still uses, renumbered from nought.
+  const number = new Map();
+  const renumber = (r) => {
+    const i = r < 0 ? ~r : r;
+    if (!number.has(i)) number.set(i, number.size);
+    return r < 0 ? ~number.get(i) : number.get(i);
   };
-  if (geom.type === 'Polygon') {
-    const rings = geom.coordinates.map(clean).filter(Boolean);
-    return rings.length ? { type: 'Polygon', coordinates: rings } : null;
-  }
-  const polys = geom.coordinates
-    .map((poly) => poly.map(clean).filter(Boolean))
-    .filter((poly) => poly.length);
-  return polys.length ? { type: 'MultiPolygon', coordinates: polys } : null;
+  const shapes = countries.map(([iso2, polygons]) => [iso2, polygons.map((p) => p.map((refs) => refs.map(renumber)))]);
+  const lines = [...number.keys()].map((i) => {
+    let x = 0, y = 0;
+    return simplify(arcs[i], allowed[i]).flatMap(([lon, lat]) => {
+      const X = Math.round(lon * precision), Y = Math.round(lat * precision);
+      const step = [X - x, Y - y];
+      x = X; y = Y;
+      return step;
+    });
+  });
+  mkdirSync(dirname(outFile), { recursive: true });
+  writeFileSync(outFile, JSON.stringify({ precision, lines, shapes }));
+  const points = lines.reduce((n, l) => n + l.length / 2, 0);
+  console.log(`  ${outFile.replace(root + '/', '')}: ${shapes.length} countries, ${lines.length} lines, ${points} points, ${(readFileSync(outFile).length / 1024).toFixed(0)} KB`);
 };
 
-// Where a line doubles back over itself, a map this coarse leaves a little loop
-// or a needle. Filled, a loop is painted twice and shows as a dark sliver.
-const cross = ([ax, ay], [bx, by], [cx, cy], [dx, dy]) => {
-  const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
-  if (!d) return null;
-  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
-  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
-  return t > 0 && t < 1 && u > 0 && u < 1 ? [ax + t * (bx - ax), ay + t * (by - ay)] : null;
-};
-const LONGEST_LOOP = 5;
-const untangle = (ring) => {
-  let pts = ring.slice(0, -1);
-  for (let i = 0; i < pts.length && pts.length > 6; i++) {
-    const at = (k) => pts[(i + k) % pts.length];
-    for (let k = 2; k <= LONGEST_LOOP; k++) {
-      const x = cross(at(0), at(1), at(k), at(k + 1));
-      if (!x) continue;
-      const drop = new Set(Array.from({ length: k }, (_, n) => (i + 1 + n) % pts.length));
-      const first = (i + 1) % pts.length;
-      pts = pts.flatMap((p, n) => (n === first ? [x] : drop.has(n) ? [] : [p]));
-      break;
-    }
-  }
-  return [...pts, pts[0]];
-};
-const untangleAll = (geom) => ({
-  ...geom,
-  coordinates: geom.type === 'Polygon' ? geom.coordinates.map(untangle) : geom.coordinates.map((p) => p.map(untangle)),
-});
+const read = (resolution) => JSON.parse(readFileSync(resolve(root, `node_modules/world-atlas/countries-${resolution}.json`), 'utf8'));
 
-const build = (resolution) => {
-  const topo = JSON.parse(readFileSync(resolve(root, `node_modules/world-atlas/countries-${resolution}.json`), 'utf8'));
-  return topojson.feature(topo, topo.objects.countries);
-};
 
 const registry = {};
-const emit = (resolution, outFile, dp) => {
-  const fc = build(resolution);
-  const features = [];
-  for (const f of fc.features) {
+const describe = (resolution) => {
+  const topo = read(resolution);
+  for (const f of topojson.feature(topo, topo.objects.countries).features) {
     const isoNum = String(f.id).padStart(3, '0');
     const a2 = iso.numericToAlpha2(isoNum);
     if (!a2) { console.warn(`  skip (no ISO alpha-2 for numeric ${isoNum}): ${f.properties?.name}`); continue; }
@@ -148,9 +179,6 @@ const emit = (resolution, outFile, dp) => {
       if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
       if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
     }
-
-    const geometry = dedupeRings({ ...f.geometry, coordinates: quantize(untangleAll(f.geometry).coordinates, dp) });
-    if (geometry) features.push({ type: 'Feature', id: a2, properties: { iso2: a2, iso3: a3, name }, geometry });
 
     if (!registry[a2]) {
       const al = aliases[a2] || {};
@@ -173,15 +201,13 @@ const emit = (resolution, outFile, dp) => {
       };
     }
   }
-  mkdirSync(dirname(outFile), { recursive: true });
-  writeFileSync(outFile, JSON.stringify({ type: 'FeatureCollection', features }));
-  const kb = (readFileSync(outFile).length / 1024).toFixed(0);
-  console.log(`  ${outFile.replace(root + '/', '')}: ${features.length} countries, ${kb} KB`);
 };
 
 console.log('Building country geometry...');
-emit('50m', resolve(root, 'web/public/data/countries-50m.geojson'), 3);
-emit('110m', resolve(root, 'web/public/data/countries-110m.geojson'), 2);
+describe('50m');
+// The whole world, and the same again for looking at one country up close.
+emitShapes('50m', resolve(root, 'web/public/data/world.json'), { tolerance: 0.02, smallest: 0.06, precision: 1e3 });
+emitShapes('10m', resolve(root, 'web/public/data/world-close.json'), { tolerance: 0.007, smallest: 0.012, precision: 1e4 });
 
 const out = resolve(root, 'worker/lib/countries.generated.ts');
 writeFileSync(out, `// GENERATED by scripts/build-countries.mjs - do not edit.

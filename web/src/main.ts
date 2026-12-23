@@ -19,6 +19,7 @@ import { CountriesView } from './ui/countries';
 import { FeedView } from './ui/feed';
 import { CountryPanel } from './ui/panel';
 import { PulseStrip } from './ui/pulse';
+import { Rounds } from './ui/rounds';
 import { installSearch } from './ui/search';
 import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
@@ -131,6 +132,26 @@ async function boot(): Promise<void> {
     onHover: showHover,
     onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
   });
+  // Stepping from one to the next is one visit: Back leaves it, not each stop.
+  const rounds = new Rounds((iso2) => {
+    if (iso2 !== store.get().country) store.set({ country: iso2 }, store.get().country === null);
+    else frame(iso2);
+  });
+  $('#map').append(rounds.root);
+  /** Those inside the filters, as on the globe. */
+  const renderRounds = () => {
+    const { country, statuses, regions } = store.get();
+    rounds.render(
+      [...model.countries.values()].filter(
+        (c) => (!statuses.length || statuses.includes(c.status)) && (!regions.length || (c.continent !== null && regions.includes(c.continent))),
+      ),
+      country,
+    );
+  };
+  const frame = (iso2: string) => {
+    const row = model.countries.get(iso2);
+    if (row) globe.flyTo(row.bbox, row.centroid);
+  };
   const arrivals = new Arrivals($('#arrivals'), globe, open);
   installMapTools(globe);
 
@@ -157,6 +178,7 @@ async function boot(): Promise<void> {
     }
     if (change.countries) {
       countriesView.render(model.countries);
+      renderRounds();
       globe.setStatuses(statusMap(store.get()));
     }
     if (change.feed || change.countries) setPins();
@@ -302,7 +324,7 @@ async function boot(): Promise<void> {
     if (sheet.position === 'low') sheet.set('half');
     const row = model.countries.get(iso2);
     panel.open(iso2, row?.name ?? iso2, [row?.capital, row?.continent].filter(Boolean).join(', '));
-    if (row) globe.flyTo(row.bbox, row.centroid);
+    frame(iso2);
     void loadCountry(iso2);
   }
 
@@ -376,6 +398,7 @@ async function boot(): Promise<void> {
     if (next.statuses !== was.statuses || next.regions !== was.regions) globe.setStatuses(statusMap(next));
     if (next.statuses !== was.statuses || next.regions !== was.regions || next.countrySort !== was.countrySort || next.country !== was.country) {
       countriesView.render(model.countries);
+      renderRounds();
     }
   });
 
@@ -394,9 +417,11 @@ async function boot(): Promise<void> {
       else return;
     } else if (e.key === '/') search.focus();
     else if (e.key === '?') {
-      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, 1 to 7 categories.', { key: 'help' });
+      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, n and p next and previous conflict, 1 to 7 categories.', { key: 'help' });
     } else if (e.key === 'c') store.clearFilters();
     else if (e.key === 'r') globe.goHome();
+    else if (e.key === 'n') rounds.step(1);
+    else if (e.key === 'p') rounds.step(-1);
     else if (e.key === '+' || e.key === '=') globe.zoom(1, e.repeat);
     else if (e.key === '-') globe.zoom(-1, e.repeat);
     else if (PAN[e.key] && (document.activeElement === document.body || $('#map').contains(document.activeElement))) {

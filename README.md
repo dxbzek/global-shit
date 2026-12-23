@@ -43,6 +43,9 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Controls.** Drag and the ground stays under your finger; let go while moving
   and it glides. The wheel and a pinch zoom towards what you point at, and
   opening a country flies there. Any of it can be caught mid-way.
+- **Wars and conflicts, one by one.** The control under the globe goes round every
+  country marked at war, in active conflict or in tension, gravest first, and the
+  globe turns to each. `n` and `p` do the same from the keyboard.
 - **Countries.** Every country in one list, by status, by news or by name. Star
   the ones you care about to pin them, filter the feed to them, and optionally
   be notified while the page is in the background.
@@ -57,7 +60,8 @@ written from memory, and anything a source does not provide reads **No data**.
 - **On a phone** the panels become one sheet you drag over the globe.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
-zoom, `r` whole globe, `1` to `7` categories, `?` for this list.
+zoom, `r` whole globe, `n` `p` next and previous conflict, `1` to `7` categories,
+`?` for this list.
 
 ## Quick start
 
@@ -385,9 +389,13 @@ half returns in 3–9s.
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
 **Map** — Natural Earth, shipped with the app, under Esri World Imagery. If the
-satellite tiles cannot load, the map underneath still shows. The city lights are
-from NASA's night-time imagery, by way of
-[three-globe](https://github.com/vasturiano/three-globe)'s copy.
+satellite tiles cannot load, the map underneath still shows. Borders come in
+three levels of detail, and the finest loads only when you are close enough to
+see it.
+
+**City lights** — NASA's Black Marble. The whole Earth ships with the app
+(`scripts/build-lights.py`); close up, the part in view is fetched from NASA's
+Global Imagery Browse Services at the size of your screen.
 
 **Photos** — each outlet's own, from its feed, loaded straight from that outlet
 and never stored here.
@@ -522,9 +530,12 @@ web/src/
   prefs.ts          Watchlist, layers and last visit, kept in the browser
   api.ts            Typed client and the live connection
   globe.ts          Cesium: imagery, statuses, names, pins, quakes, flight
+  land.ts           Countries: fills, borders and coasts, each in several details
+  earth.ts          Day, night, city lights and the glow round the edge
   ui/               One module per part of the page
 scripts/
   build-countries.mjs   Generates geometry and the country registry
+  build-lights.py       Draws the city lights from NASA's survey
   with-fixture.mjs      Runs the app, or a test, against sample news
   fixture-bridge.mjs    The sample sources
   dev-fetch-bridge.mjs  Local relay for workerd's DNS limitation

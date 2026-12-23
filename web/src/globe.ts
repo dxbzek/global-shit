@@ -1,16 +1,13 @@
 import {
-  Appearance,
   ArcType,
   ArcGisMapServerImageryProvider,
   BillboardCollection,
-  BlendingState,
   buildModuleUrl,
   Cartesian2,
   Cartesian3,
   Cesium3DTileset,
   CesiumWidget,
   Color,
-  ColorGeometryInstanceAttribute,
   createWorldImageryAsync,
   createWorldTerrainAsync,
   DirectionalLight,
@@ -19,40 +16,39 @@ import {
   GeometryInstance,
   HorizontalOrigin,
   Ion,
-  LabelCollection,
-  LabelStyle,
   Material,
   Math as CMath,
   NearFarScalar,
-  PerInstanceColorAppearance,
-  PolygonGeometry,
-  PolygonHierarchy,
   PolylineCollection,
-  PolylineColorAppearance,
   PolylineGeometry,
   PolylineMaterialAppearance,
   Primitive,
+  PrimitiveCollection,
   SceneMode,
   SceneTransforms,
   TileMapServiceImageryProvider,
   VerticalOrigin,
+  type Billboard,
   type ImageryProvider,
-  type Label,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Quake, StatusId } from '../../shared/live';
 import { shortName } from './names';
-import { earthMaterial, Halo, lightCities, sunDirection } from './earth';
+import { Earth, Halo, sunDirection } from './earth';
+import { Land, type Look } from './land';
 import { Rig, type View } from './rig';
 
 /**
  * The globe.
  *
- * Everything on it is a batched primitive rather than a Cesium entity: one for
- * country fills, one for borders, one each for pins, quakes and names. A status
+ * Everything on it is a batched primitive rather than a Cesium entity: country
+ * fills and borders (land.ts), and one each for pins, quakes and names. A status
  * change is then a colour attribute write, not a rebuild of 235 polygons, and
  * scenes are only rendered when something moved, so a page left open on a
  * second screen does not keep the GPU busy.
+ *
+ * Whatever is drawn from a picture is drawn at the size it will have on this
+ * screen. Shrunk or stretched by the graphics card, it goes jagged or soft.
  */
 
 export type ImagerySource = 'esri' | 'ion' | 'google3d';
@@ -78,8 +74,10 @@ const BORDER: Record<StatusId, Color> = {
   conflict: Color.fromCssColorString('#cf9160'),
   tension: Color.fromCssColorString('#cbad53').withAlpha(0.85),
   peace: Color.fromCssColorString('#7ba381').withAlpha(0.7),
-  unknown: Color.fromCssColorString('#ede8e0').withAlpha(0.3),
+  unknown: Color.fromCssColorString('#ede8e0'),
 };
+/** Two countries share a line, which takes the colour of the graver of them. */
+const RANK: Record<StatusId, number> = { unknown: 0, peace: 1, tension: 2, conflict: 3, war: 4 };
 /** Laid over every other country while one is open, so the eye goes to it. */
 const VEIL = Color.BLACK.withAlpha(0.46);
 
@@ -96,39 +94,6 @@ const PIN: Record<StatusId, Color> = {
 const EARTH_RADIUS = 6_378_137;
 /** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
-/**
- * Fills and borders are see-through but drawn in the opaque pass, which keeps
- * them in the order they were added and under every name, pin and arc. Among
- * translucent things Cesium sorts by distance, and coastlines won. It writes
- * depth for anything opaque, which would cut the pins in half, hence the
- * override.
- */
-function underlay<T extends Appearance>(appearance: T): T {
-  appearance.getRenderState = () => ({
-    depthTest: { enabled: true },
-    depthMask: false,
-    blending: BlendingState.ALPHA_BLEND,
-  });
-  return appearance;
-}
-
-/**
- * Borders thin out towards the edge of the globe, where they are seen side-on
- * and crowd into a bright rim. Everything else is Cesium's own shader.
- */
-function borderAppearance(): PolylineColorAppearance {
-  const { vertexShaderSource } = new PolylineColorAppearance({ translucent: false });
-  return new PolylineColorAppearance({
-    translucent: false,
-    vertexShaderSource: vertexShaderSource.replace(
-      'v_color = color;',
-      `v_color = color;
-    vec3 at = position3DHigh + position3DLow;
-    v_color.a *= smoothstep(0.0, 0.42, dot(normalize(czm_viewerPositionWC - at), normalize(at)));`,
-    ),
-  });
-}
-
 const NAME_FONT = '500 12px Archivo, sans-serif';
 /** Pixels between a country's centre and its name. */
 const NAME_DROP = 10;
@@ -183,11 +148,18 @@ export interface GlobeCountry {
   bbox: [number, number, number, number];
 }
 
+interface Pin {
+  iso2: string;
+  centroid: [number, number];
+  status: StatusId;
+  count: number;
+}
+
 export interface GlobeOptions {
   container: HTMLElement;
   /** Where data providers are credited. Their terms require it to be visible. */
   credits: HTMLElement;
-  /** Lighter 110m geometry on small screens, 50m on desktop. */
+  /** A phone: smaller pictures, and less imagery loaded ahead. */
   lowDetail: boolean;
   reducedMotion: boolean;
   imagery: ImagerySource;
@@ -200,40 +172,35 @@ export interface GlobeOptions {
   onImageryError: (message: string) => void;
 }
 
-interface CountryShape {
-  iso2: string;
-  polygons: Cartesian3[][][];
-}
-
 export class Globe {
   readonly widget: CesiumWidget;
   private readonly reducedMotion: boolean;
-  private fills: Primitive | null = null;
-  private borders: Primitive | null = null;
-  private outline: Primitive | null = null;
-  private shapes = new Map<string, CountryShape>();
-  /** Instance ids per country, so its colour can be found again. */
-  private fillIds = new Map<string, string[]>();
-  private borderIds = new Map<string, string[]>();
+  private readonly land: Land;
+  private readonly outlines: PrimitiveCollection;
   private statuses = new Map<string, StatusId>();
-  private painted = new Map<string, string>();
   private selected: string | null = null;
   private hovered: string | null = null;
   private readonly pins: BillboardCollection;
   private readonly rings: BillboardCollection;
-  private readonly names: LabelCollection;
+  private readonly names: BillboardCollection;
   /** Largest country first, which is the order names are given room in. */
-  private nameInfo: Array<{ label: Label; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
+  private nameInfo: Array<{ text: string; mark: Billboard; drawn: number; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
   private readonly namesFrom = new Cartesian3();
   private namesWidth = 0;
   private readonly lines: PolylineCollection;
-  private readonly earth: Material;
+  private readonly earth: Earth;
   private readonly halo: Halo;
   private sun = sunDirection(new Date());
   private readonly rig: Rig;
   private tileset: Cesium3DTileset | null = null;
   /** What the camera is framing, so it can be framed again when the room for it changes. */
   private framed: 'home' | { bbox: [number, number, number, number]; centroid: [number, number] } | null = 'home';
+  /** Device pixels drawn for each CSS pixel. */
+  private density = 1;
+  private countries: GlobeCountry[] = [];
+  private pinned: Pin[] = [];
+  private shaking: Quake[] = [];
+  private shakenAt = 0;
   /** How strongly unmarked borders are drawn, in steps, by how close the camera is. */
   private borderStep = -1;
   private pointer: Cartesian2 | null = null;
@@ -263,9 +230,7 @@ export class Globe {
     });
 
     const { scene } = this.widget;
-    // Full sharpness up to 2x. A phone at 3x would draw 2.25 times the pixels
-    // for a difference nobody can see.
-    this.widget.resolutionScale = Math.min(1, 2 / (window.devicePixelRatio || 1));
+    this.fitScreen();
 
     scene.backgroundColor = Color.TRANSPARENT;
     scene.globe.baseColor = Color.fromCssColorString('#12110f');
@@ -282,10 +247,8 @@ export class Globe {
     scene.fog.enabled = false;
     scene.globe.enableLighting = false;
     scene.highDynamicRange = false;
-    // Finer imagery than the default, and enough of it kept that turning back
-    // the way you came does not load it again.
-    scene.globe.maximumScreenSpaceError = opts.lowDetail ? 2 : 1.5;
-    scene.globe.tileCacheSize = 320;
+    // Enough of it kept that turning back the way you came does not load it again.
+    scene.globe.tileCacheSize = 480;
     scene.globe.preloadSiblings = !opts.lowDetail;
 
     // The engine's own controls glide only after a very quick drag and zoom in
@@ -293,20 +256,23 @@ export class Globe {
     scene.screenSpaceCameraController.enableInputs = false;
 
     this.halo = new Halo(scene.primitives.add(new BillboardCollection({ scene })));
-    this.earth = earthMaterial(new Date());
-    scene.globe.material = this.earth;
-    const lights = opts.lowDetail ? 'city-lights-small.webp' : 'city-lights.webp';
-    lightCities(this.earth, new URL(`data/${lights}`, document.baseURI).href).then(
-      () => this.render(),
-      () => {
-        // Night is then simply dark.
-      },
-    );
+    const file = (name: string) => new URL(`data/${name}`, document.baseURI).href;
+    this.earth = new Earth(scene, { density: this.density, small: opts.lowDetail, at: file, render: () => this.render() });
+    scene.globe.material = this.earth.material;
 
+    // In the order they lie on each other: countries, the open one's outline,
+    // arcs, pins, quakes, names.
+    this.land = new Land(
+      scene.primitives,
+      file,
+      () => this.render(),
+      () => this.drawOutline(),
+    );
+    this.outlines = scene.primitives.add(new PrimitiveCollection());
     this.lines = scene.primitives.add(new PolylineCollection());
     this.pins = scene.primitives.add(new BillboardCollection({ scene }));
     this.rings = scene.primitives.add(new BillboardCollection({ scene }));
-    this.names = scene.primitives.add(new LabelCollection({ scene }));
+    this.names = scene.primitives.add(new BillboardCollection({ scene }));
 
     const canvas = this.widget.canvas;
     this.rig = new Rig(
@@ -333,12 +299,35 @@ export class Globe {
     // Keep whatever is framed in frame as the space for it changes.
     let sized = false;
     new ResizeObserver(() => {
+      this.fitScreen();
       this.widget.resize();
       this.reframe(sized);
       sized = true;
       this.render();
     }).observe(opts.container);
   }
+
+  /**
+   * Draws at the screen's own sharpness, up to two device pixels to a CSS one.
+   * A phone at 3x would draw 2.25 times the pixels for a difference nobody can
+   * see. Asked again whenever the view changes size, because zooming the page
+   * or moving the window to another screen changes the answer.
+   */
+  private fitScreen(): void {
+    const ratio = window.devicePixelRatio || 1;
+    const density = Math.min(2, ratio);
+    this.widget.resolutionScale = density / ratio;
+    if (density === this.density && this.sharp) return;
+    this.sharp = true;
+    this.density = density;
+    // The engine counts imagery in CSS pixels, so on a sharp screen it stops at
+    // half the detail there is room for.
+    this.widget.scene.globe.maximumScreenSpaceError = (this.opts.lowDetail ? 1.6 : 1.3) / density;
+    if (this.pinned.length) this.setPins(this.pinned);
+    if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
+    for (const name of this.nameInfo) name.drawn = 0;
+  }
+  private sharp = false;
 
   private fovy(): number {
     return (this.widget.camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
@@ -347,6 +336,9 @@ export class Globe {
   private aim(view: View): void {
     this.widget.camera.setView({ destination: Cartesian3.fromRadians(view.lon, view.lat, view.height) });
     this.halo.update(this.widget.camera, this.sun);
+    this.moved = true;
+    const across = 2 * Math.tan(this.fovy() / 2) * view.height;
+    this.land?.setGrain(across / (this.widget.canvas.clientHeight * this.density) / 111_000);
     const step = Math.round(CMath.clamp(Math.log(2.4e7 / view.height) / Math.log(2.4e7 / 2e6), 0, 1) * 5);
     if (step !== this.borderStep) {
       this.borderStep = step;
@@ -356,6 +348,8 @@ export class Globe {
 
   private ticked = 0;
   private wasBusy = false;
+  /** The view has changed since it was last looked at closely. */
+  private moved = false;
   private tick(): void {
     const now = performance.now();
     const { busy } = this.rig;
@@ -369,6 +363,10 @@ export class Globe {
     // doing it is a render of its own, and mid-drag it cost every other frame.
     if (busy && this.hovered !== null) this.point(null);
     if (this.wasBusy && !busy) this.pointerStale = true;
+    if (!busy && this.moved) {
+      this.moved = false;
+      this.earth.lookCloser(this.widget.camera);
+    }
     this.wasBusy = busy;
     if (!busy && this.pointerStale) this.hover();
   }
@@ -452,7 +450,7 @@ export class Globe {
     const sun = sunDirection(new Date());
     this.sun = sun;
     this.halo.update(this.widget.camera, sun);
-    (this.earth.uniforms as { sunWC: Cartesian3 }).sunWC = sun;
+    this.earth.setSun(sun);
     this.widget.scene.light = new DirectionalLight({ direction: Cartesian3.negate(sun, new Cartesian3()) });
     this.render();
   }
@@ -463,103 +461,11 @@ export class Globe {
 
   async loadCountries(countries: GlobeCountry[], statuses: Map<string, StatusId>): Promise<void> {
     this.statuses = statuses;
-    // Resolved against the document rather than the origin root, so the app
-    // also works when it is served from a sub-path.
-    const file = this.opts.lowDetail ? 'countries-110m.geojson' : 'countries-50m.geojson';
-    const res = await fetch(new URL(`data/${file}`, document.baseURI));
-    if (!res.ok) throw new Error(`country borders: HTTP ${res.status}`);
-    const { features } = (await res.json()) as {
-      features: Array<{
-        properties: { iso2: string };
-        geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] };
-      }>;
-    };
-
-    const fills: GeometryInstance[] = [];
-    const borders: GeometryInstance[] = [];
-    for (const { properties, geometry } of features) {
-      const iso2 = properties.iso2;
-      const status = statuses.get(iso2) ?? 'unknown';
-      const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-      const shape = this.shapes.get(iso2) ?? { iso2, polygons: [] };
-      this.shapes.set(iso2, shape);
-
-      for (const polygon of polygons) {
-        const rings = polygon.map((ring) => ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon!, lat!)));
-        const [outer, ...holes] = rings;
-        if (!outer) continue;
-        shape.polygons.push(rings);
-
-        fills.push(
-          new GeometryInstance({
-            id: this.instanceId(this.fillIds, iso2),
-            geometry: new PolygonGeometry({
-              polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
-              vertexFormat: PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
-            }),
-            attributes: { color: ColorGeometryInstanceAttribute.fromColor(FILL[status]) },
-          }),
-        );
-        for (const ring of rings) {
-          borders.push(
-            new GeometryInstance({
-              id: this.instanceId(this.borderIds, iso2),
-              geometry: new PolylineGeometry({
-                positions: ring,
-                width: 1.1,
-                arcType: ArcType.NONE,
-                vertexFormat: PolylineColorAppearance.VERTEX_FORMAT,
-              }),
-              attributes: { color: ColorGeometryInstanceAttribute.fromColor(BORDER[status]) },
-            }),
-          );
-        }
-      }
-      this.painted.set(iso2, status);
-    }
-
-    const { primitives } = this.widget.scene;
-    // Added at the bottom, so pins, names and lines draw over them.
-    this.fills = primitives.add(
-      new Primitive({
-        geometryInstances: fills,
-        appearance: underlay(new PerInstanceColorAppearance({ flat: true, translucent: false })),
-      }),
-      0,
-    );
-    this.borders = primitives.add(
-      new Primitive({
-        geometryInstances: borders,
-        appearance: underlay(borderAppearance()),
-        allowPicking: false,
-      }),
-      1,
-    );
-    this.addNames(countries);
+    this.countries = countries;
+    await Promise.all([this.land.load(this.looks()), this.addNames(countries)]);
     // A country can be opened from its link before its shape has arrived.
-    const waiting = this.selected;
-    if (waiting) {
-      this.selected = null;
-      this.select(waiting);
-    }
-
-    // Geometry is built in workers; keep rendering until both are on screen.
-    const settle = window.setInterval(() => {
-      this.render();
-      if (this.fills?.ready && this.borders?.ready) {
-        window.clearInterval(settle);
-        this.repaint();
-        this.render();
-      }
-    }, 100);
-  }
-
-  private instanceId(ids: Map<string, string[]>, iso2: string): string {
-    const list = ids.get(iso2) ?? [];
-    ids.set(iso2, list);
-    const id = `${iso2}:${list.length}`;
-    list.push(id);
-    return id;
+    this.repaint();
+    this.drawOutline();
   }
 
   setStatuses(statuses: Map<string, StatusId>): void {
@@ -567,37 +473,41 @@ export class Globe {
     this.repaint();
   }
 
-  /** Writes the colour of every country whose look changed. */
-  private repaint(): void {
-    if (!this.fills?.ready || !this.borders?.ready) return;
-    for (const iso2 of this.shapes.keys()) {
+  /** How every country looks now. Only what changed is written to the card. */
+  private looks(): Map<string, Look> {
+    const looks = new Map<string, Look>();
+    const open = this.selected !== null && this.land.has(this.selected) ? this.selected : null;
+    // Lines nobody has marked are faint from far off, where they crowd.
+    const faint = 0.2 + 0.045 * this.borderStep;
+    for (const { iso2 } of this.countries) {
       const status = this.statuses.get(iso2) ?? 'unknown';
-      const veiled = this.selected !== null && this.shapes.has(this.selected) && iso2 !== this.selected;
+      const veiled = open !== null && iso2 !== open;
       const hovered = iso2 === this.hovered;
-      const look = `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}`;
-      if (this.painted.get(iso2) === look) continue;
-      this.painted.set(iso2, look);
-
       let fill = FILL[status];
       if (veiled) fill = over(VEIL, fill);
       if (hovered) fill = over(PAPER.withAlpha(0.17), fill);
-      let border = BORDER[status];
-      // From far off, small islands are nearly all border, and used to glare.
-      if (status === 'unknown') border = border.withAlpha(0.15 + 0.045 * this.borderStep);
-      if (veiled) border = border.withAlpha(border.alpha * 0.6);
-      const write = (primitive: Primitive, ids: string[] | undefined, colour: Color) => {
-        for (const id of ids ?? []) {
-          const attributes = primitive.getGeometryInstanceAttributes(id) as { color: Uint8Array } | undefined;
-          if (attributes) attributes.color = ColorGeometryInstanceAttribute.toValue(colour);
-        }
-      };
-      write(this.fills, this.fillIds.get(iso2), fill);
-      write(this.borders, this.borderIds.get(iso2), border);
+      const strength = (status === 'unknown' ? faint : BORDER[status].alpha) * (veiled ? 0.6 : 1);
+      const border = BORDER[status].withAlpha(strength);
+      looks.set(iso2, {
+        key: `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}`,
+        // The open country's own lines are never veiled by a neighbour's.
+        rank: RANK[status] + (iso2 === open ? 10 : 0),
+        fill,
+        border,
+        // The sea already marks a coast.
+        coast: status === 'unknown' ? BORDER.unknown.withAlpha(strength * 0.72) : border,
+      });
     }
-    this.render();
+    return looks;
   }
 
-  private addNames(countries: GlobeCountry[]): void {
+  private repaint(): void {
+    this.land.paint(this.looks());
+  }
+
+  private async addNames(countries: GlobeCountry[]): Promise<void> {
+    // Drawn before its font arrives, a name would keep the wrong one.
+    await document.fonts.load(NAME_FONT).catch(() => undefined);
     const ctx = document.createElement('canvas').getContext('2d')!;
     ctx.font = NAME_FONT;
     this.nameInfo = countries
@@ -605,26 +515,23 @@ export class Globe {
         const [west, south, east, north] = c.bbox;
         const wide = ((east - west + 360) % 360) * Math.cos(CMath.toRadians((north + south) / 2));
         const position = Cartesian3.fromDegrees(c.centroid[0], c.centroid[1]);
+        const text = shortName(c.iso2, c.name);
         return {
+          text,
           position,
           normal: Cartesian3.normalize(position, new Cartesian3()),
           metres: Math.max(wide, (north - south) * 0.8) * 111_000,
-          width: ctx.measureText(shortName(c.iso2, c.name)).width,
+          width: ctx.measureText(text).width,
           wanted: false,
           alpha: 0,
-          label: this.names.add({
+          drawn: 0,
+          mark: this.names.add({
             position,
             show: false,
-            text: shortName(c.iso2, c.name),
-            font: NAME_FONT,
-            fillColor: PAPER.withAlpha(0),
-            outlineColor: Color.BLACK.withAlpha(0),
-            outlineWidth: 3,
-            style: LabelStyle.FILL_AND_OUTLINE,
             horizontalOrigin: HorizontalOrigin.CENTER,
             verticalOrigin: VerticalOrigin.TOP,
             // Below the centre point, which is where the country's pin sits.
-            pixelOffset: new Cartesian2(0, NAME_DROP),
+            pixelOffset: new Cartesian2(0, NAME_DROP - NAME_MARGIN),
             id: { iso2: c.iso2 } satisfies PickId,
           }),
         };
@@ -674,9 +581,15 @@ export class Globe {
       if (name.alpha === to) continue;
       const step = this.reducedMotion ? 1 : dt / NAME_FADE;
       name.alpha = to ? Math.min(1, name.alpha + step) : Math.max(0, name.alpha - step);
-      name.label.show = name.alpha > 0;
-      name.label.fillColor = PAPER.withAlpha(0.92 * name.alpha);
-      name.label.outlineColor = Color.BLACK.withAlpha(0.72 * name.alpha);
+      if (name.drawn !== this.density) {
+        const image = nameImage(name.text, name.width, this.density);
+        name.mark.setImage(`name-${name.text}-${this.density}`, image);
+        name.mark.width = image.width / (this.density * NAME_FINER);
+        name.mark.height = image.height / (this.density * NAME_FINER);
+        name.drawn = this.density;
+      }
+      name.mark.show = name.alpha > 0;
+      name.mark.color = Color.WHITE.withAlpha(name.alpha);
       moved = true;
     }
     return moved;
@@ -685,23 +598,27 @@ export class Globe {
   select(iso2: string | null): void {
     if (this.selected === iso2) return;
     this.selected = iso2;
-    const { primitives } = this.widget.scene;
-    if (this.outline) primitives.remove(this.outline);
-    this.outline = null;
+    this.drawOutline();
+    this.repaint();
+  }
 
-    // A fine paper line round it, and a veil over everywhere else. Filling the
-    // country would hide the imagery and the status colour, which are what the
-    // reader came to see.
-    const shape = iso2 ? this.shapes.get(iso2) : undefined;
-    if (shape) {
-      this.outline = primitives.add(
+  /**
+   * A fine paper line round the open country, and a veil over everywhere else.
+   * Filling it would hide the imagery and the status colour, which are what the
+   * reader came to see.
+   */
+  private drawOutline(): void {
+    this.outlines.removeAll();
+    const rings = this.selected ? this.land.rings(this.selected) : [];
+    if (rings.length) {
+      this.outlines.add(
         new Primitive({
-          geometryInstances: shape.polygons.flat().map(
+          geometryInstances: rings.map(
             (ring) =>
               new GeometryInstance({
                 geometry: new PolylineGeometry({
                   positions: ring,
-                  width: 9,
+                  width: 5.5,
                   arcType: ArcType.NONE,
                   vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
                 }),
@@ -711,10 +628,8 @@ export class Globe {
           allowPicking: false,
           asynchronous: false,
         }),
-        2,
       );
     }
-    this.repaint();
     this.render();
   }
 
@@ -723,43 +638,49 @@ export class Globe {
   // -------------------------------------------------------------------------
 
   /** One dot per country in the news, its area in proportion to the stories. */
-  setPins(pins: Array<{ iso2: string; centroid: [number, number]; status: StatusId; count: number }>): void {
+  setPins(pins: Pin[]): void {
+    this.pinned = pins;
     this.pins.removeAll();
     const most = Math.max(1, ...pins.map((p) => p.count));
     for (const pin of pins) {
+      // The dot is a third of its image; the rest is the light around it.
+      const size = 3 * (4.5 + 8.5 * Math.sqrt(pin.count / most));
+      const pixels = Math.ceil((size * this.density) / 6) * 6;
       this.pins.add({
         position: Cartesian3.fromDegrees(pin.centroid[0], pin.centroid[1]),
-        // The dot is a third of its image; the rest is the light around it.
-        width: 3 * (4.5 + 8.5 * Math.sqrt(pin.count / most)),
-        height: 3 * (4.5 + 8.5 * Math.sqrt(pin.count / most)),
+        width: size,
+        height: size,
         scaleByDistance: new NearFarScalar(2e6, 1.25, 2.6e7, 0.85),
         id: { iso2: pin.iso2 } satisfies PickId,
-      }).setImage(`pin-${PIN[pin.status].toCssHexString()}`, pinImage(PIN[pin.status]));
+      }).setImage(`pin-${PIN[pin.status].toCssHexString()}-${pixels}`, pinImage(PIN[pin.status], pixels));
     }
     this.render();
   }
 
   /** Hollow rings, so a quake is never mistaken for a news pin. */
   setQuakes(quakes: Quake[], now: number): void {
+    this.shaking = quakes;
+    this.shakenAt = now;
     this.rings.removeAll();
     for (const q of quakes) {
       const age = Math.max(0, (now - Date.parse(q.at)) / 86_400_000);
       const strong = q.magnitude >= 6;
+      const size = ringSize(q.magnitude);
       const ring = this.rings.add({
         position: Cartesian3.fromDegrees(q.lon, q.lat),
-        width: ringSize(q.magnitude),
-        height: ringSize(q.magnitude),
+        width: size,
+        height: size,
         color: PAPER.withAlpha(CMath.lerp(0.95, 0.4, Math.min(1, age))),
         id: { quake: q.id } satisfies PickId,
       });
-      ring.setImage(strong ? 'ring-double' : 'ring', ringImage(strong));
+      ring.setImage(`ring-${strong}-${size}-${this.density}`, ringImage(strong, size, this.density));
     }
     this.render();
   }
 
   setLayer(layer: Layer, on: boolean): void {
     if (layer === 'night') {
-      (this.earth.uniforms as { night: number }).night = on ? 1 : 0;
+      this.earth.setNight(on);
     } else if (layer === 'quakes') this.rings.show = on;
     else if (layer === 'names') {
       this.names.show = on;
@@ -777,7 +698,7 @@ export class Globe {
       const material = t.kind === 'adversary' ? arcMaterial(INK_RED, 0.7) : arcMaterial(PAPER.withAlpha(0.34), 0.12);
       this.lines.add({
         positions: greatCircleArc(from, t.centroid),
-        width: t.kind === 'adversary' ? 2 : 1.2,
+        width: t.kind === 'adversary' ? 1.8 : 1,
         material,
       });
       return material.uniforms as { head: number };
@@ -978,16 +899,43 @@ function over(a: Color, b: Color): Color {
   return new Color(mix(a.red, b.red), mix(a.green, b.green), mix(a.blue, b.blue), alpha);
 }
 
-/** What a map has room for. The lists and the country's own page use the full name. */
-const pinCache = new Map<string, HTMLCanvasElement>();
-/** A dot with light around it, and a little shadow so it reads over desert and ice. */
-function pinImage(colour: Color): HTMLCanvasElement {
-  const css = colour.toCssHexString();
-  const cached = pinCache.get(css);
-  if (cached) return cached;
+/** Times finer than the screen names are drawn, so they stay crisp between pixels. */
+const NAME_FINER = 2;
+/** Room round a name for its shadow, in CSS pixels. */
+const NAME_MARGIN = 5;
+const NAME_HEIGHT = 15;
+
+/** A country's name in paper white, with a soft shadow so it reads over desert and ice. */
+function nameImage(text: string, width: number, density: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 144;
+  const scale = density * NAME_FINER;
+  canvas.width = Math.ceil((width + NAME_MARGIN * 2) * scale);
+  canvas.height = Math.ceil((NAME_HEIGHT + NAME_MARGIN * 2) * scale);
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.font = NAME_FONT;
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  const at = [NAME_MARGIN, NAME_MARGIN + 12] as const;
+  // Shadows are measured in the canvas's own pixels, whatever its scale.
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 3 * scale;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.lineWidth = 1.6;
+  ctx.strokeText(text, ...at);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = 'rgba(243, 239, 231, 0.96)';
+  ctx.fillText(text, ...at);
+  return canvas;
+}
+
+/** A dot with light around it, and a little shadow so it reads over desert and ice. */
+function pinImage(colour: Color, pixels: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = pixels;
+  const ctx = canvas.getContext('2d')!;
+  // Laid out on a square of 144.
+  ctx.scale(pixels / 144, pixels / 144);
   const disc = (radius: number, stops: Array<[number, string]>) => {
     const fill = ctx.createRadialGradient(72, 72, 0, 72, 72, radius);
     for (const [at, c] of stops) fill.addColorStop(at, c);
@@ -998,35 +946,33 @@ function pinImage(colour: Color): HTMLCanvasElement {
   };
   disc(50, [[0.4, 'rgba(0, 0, 0, 0.62)'], [1, 'rgba(0, 0, 0, 0)']]);
   disc(70, [[0.3, colour.withAlpha(0.42).toCssColorString()], [0.62, colour.withAlpha(0.14).toCssColorString()], [1, colour.withAlpha(0).toCssColorString()]]);
-  ctx.fillStyle = css;
+  ctx.fillStyle = colour.toCssHexString();
   ctx.beginPath();
   ctx.arc(72, 72, 23, 0, Math.PI * 2);
   ctx.fill();
-  pinCache.set(css, canvas);
   return canvas;
 }
 
 /** Side of a quake's ring in CSS pixels. Each whole magnitude is a clear step up. */
-const ringSize = (magnitude: number): number => CMath.clamp(12 + (magnitude - 4.5) * 11, 12, 60);
+const ringSize = (magnitude: number): number => Math.round(CMath.clamp(12 + (magnitude - 4.5) * 11, 12, 60));
 
-const ringCache = new Map<boolean, HTMLCanvasElement>();
-function ringImage(double: boolean): HTMLCanvasElement {
-  const cached = ringCache.get(double);
-  if (cached) return cached;
+/** A ring, or two for a strong quake. The line is the same weight at every size. */
+function ringImage(double: boolean, size: number, density: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
+  canvas.width = canvas.height = Math.round(size * density);
   const ctx = canvas.getContext('2d')!;
-  for (const [radius, width] of double ? [[56, 8], [32, 7]] : [[54, 11]]) {
+  ctx.scale(density, density);
+  const outer = size / 2 - 1.7;
+  for (const radius of double ? [outer, outer * 0.56] : [outer]) {
     ctx.beginPath();
-    ctx.arc(64, 64, radius!, 0, Math.PI * 2);
-    ctx.lineWidth = width! + 6;
+    ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.stroke();
-    ctx.lineWidth = width!;
+    ctx.lineWidth = 1.5;
     ctx.strokeStyle = '#fff';
     ctx.stroke();
   }
-  ringCache.set(double, canvas);
   return canvas;
 }
 

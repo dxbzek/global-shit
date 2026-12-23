@@ -25,6 +25,9 @@ mkdirSync(OUT, { recursive: true });
 /** Optional extras from other hosts. Losing one must not break the app. */
 const EXTERNAL = /photos\.example\.com|flagcdn\.com|arcgisonline\.com|cesium\.com|googleapis\.com|gstatic\.com/;
 
+/** What a request says while this test has the reader's network switched off. */
+const UNPLUGGED = /ERR_INTERNET_DISCONNECTED/;
+
 const results = [];
 const problems = [];
 
@@ -38,12 +41,12 @@ function reader(who, page) {
   page.setDefaultTimeout(20_000);
   page.on('pageerror', (err) => problems.push(`${who}: ${err.message}`));
   page.on('console', (msg) => {
-    if (msg.type() !== 'error' || EXTERNAL.test(msg.location().url) || EXTERNAL.test(msg.text())) return;
+    if (msg.type() !== 'error' || UNPLUGGED.test(msg.text()) || EXTERNAL.test(msg.location().url) || EXTERNAL.test(msg.text())) return;
     problems.push(`${who}: ${msg.text().slice(0, 200)}`);
   });
   page.on('requestfailed', (req) => {
     // Aborted means this test navigated away mid-request.
-    if (EXTERNAL.test(req.url()) || req.failure()?.errorText === 'net::ERR_ABORTED') return;
+    if (EXTERNAL.test(req.url()) || req.failure()?.errorText === 'net::ERR_ABORTED' || UNPLUGGED.test(req.failure()?.errorText)) return;
     problems.push(`${who}: ${req.url()} ${req.failure()?.errorText}`);
   });
   return {
@@ -248,6 +251,30 @@ async function atDesk(browser) {
     await lacks(page, 'q=election');
   });
 
+  await check('the globe goes round every country in conflict, gravest first', async () => {
+    const said = () => page.locator('.rounds-here').innerText();
+    const total = Number(/\d+/.exec(await said())[0]);
+    must(total > 1, `only ${total} to go round`);
+    const next = page.getByRole('button', { name: 'Next country in conflict' });
+    const been = [];
+    for (let i = 0; i < total; i++) {
+      await next.click();
+      must((await said()).includes(`${i + 1} of ${total}`), `it says "${await said()}"`);
+      been.push([new URL(page.url()).searchParams.get('c'), await page.locator('.rounds-here').getAttribute('data-status')]);
+    }
+    must(new Set(been.map(([c]) => c)).size === total, 'it went to one twice');
+    const order = been.map(([, status]) => ['war', 'conflict', 'tension'].indexOf(status));
+    must(order.every((r, i) => r >= Math.max(0, order[i - 1] ?? 0)), `out of order: ${order}`);
+    await page.keyboard.press('n');
+    await has(page, `c=${been[0][0]}`);
+    await page.keyboard.press('p');
+    await has(page, `c=${been.at(-1)[0]}`);
+    // One visit, however many stops, so one step back leaves it.
+    await page.goBack();
+    await lacks(page, 'c=');
+    return `${total} countries`;
+  });
+
   await check('map layers switch and stay switched', async () => {
     await page.locator('#layers-toggle').click();
     await page.locator('#layers-menu input[value="night"]').uncheck();
@@ -324,6 +351,15 @@ async function onPhone(browser) {
     must(Math.round(box.width) === 390, `panel is ${box.width}px wide`);
     await page.locator('#country .close').tap();
     must(await page.locator('#country').isHidden(), 'it did not close');
+  });
+
+  await check('a thumb can go from one conflict to the next', async () => {
+    await page.getByRole('button', { name: 'Next country in conflict' }).tap();
+    await page.locator('#country .status .reason').waitFor();
+    const [bar, sheet] = [await page.locator('.rounds').boundingBox(), await page.locator('#sheet-head').boundingBox()];
+    must(bar.height >= 44, `${bar.height}px tall`);
+    must(!sheet || bar.y + bar.height <= sheet.y, 'the sheet covers it');
+    await page.locator('#country .close').tap();
   });
 
   await check('everything is large enough to tap', async () => {

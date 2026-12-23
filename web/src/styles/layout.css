@@ -258,6 +258,43 @@
 .map-tools > button[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
 .map-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
+/* Goes round the countries in trouble. Under the globe, where the thumb is. */
+.rounds {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 4;
+  display: flex;
+  max-width: calc(100% - 28px);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+}
+.rounds[hidden] { display: none; }
+.rounds > button {
+  height: 36px;
+  color: var(--ink-dim);
+  touch-action: manipulation;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.rounds > button:hover { color: var(--ink); background: var(--sheet); }
+.rounds > button:active { color: var(--bg); background: var(--ink); }
+.rounds-step { display: grid; place-items: center; flex: none; width: 36px; }
+.rounds-step svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.rounds-here {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  border: solid var(--rule);
+  border-width: 0 1px;
+}
+.rounds-here strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; color: var(--ink); }
+.rounds-here:active * { color: inherit; }
+.rounds-here .count { padding-left: 4px; color: var(--ink-faint); }
+
 /* A caption in the empty corner of the frame, clear of the globe itself. */
 .hint {
   position: absolute;
@@ -273,7 +310,8 @@
 
 .toasts {
   position: absolute;
-  inset: auto 14px 14px;
+  /* Clear of the control under the globe. */
+  inset: auto 14px 62px;
   z-index: 8;
   display: flex;
   flex-direction: column;
@@ -290,8 +328,8 @@
 
 @media (max-width: 1380px) {
   .today { display: none; }
-  /* The globe fills the frame, so the caption goes under it. */
-  .hint { inset: auto var(--gutter) 10px; max-width: none; font-size: 13px; text-align: center; text-wrap: balance; }
+  /* The globe fills the frame, and leaves its corners. */
+  .hint { top: 14px; left: 14px; max-width: 132px; font-size: 13px; }
 }
 
 @media (max-width: 1240px) {
@@ -396,6 +434,10 @@
   #zoom-in,
   #zoom-out { display: none; }
   .map-tools > #zoom-home { margin-top: 0; }
+  .rounds { bottom: 6px; left: 10px; max-width: calc(100% - 72px); }
+  .rounds > button { height: 44px; }
+  .rounds-step { width: 44px; }
+  .rounds-here { padding: 0 10px; }
   /* No room for it, and tapping a globe needs no introduction. */
   .hint { display: none; }
   .toasts { inset: 10px 10px auto; }
