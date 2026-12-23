@@ -308,21 +308,24 @@ export class Globe {
   }
 
   /**
-   * Draws at the screen's own sharpness, up to two device pixels to a CSS one.
-   * A phone at 3x would draw 2.25 times the pixels for a difference nobody can
-   * see. Asked again whenever the view changes size, because zooming the page
-   * or moving the window to another screen changes the answer.
+   * Draws at the screen's own sharpness. Two device pixels to a CSS one are
+   * always drawn, and more where they stay few enough: a phone at 3x, whose
+   * globe is still half the size of a laptop's. Asked again whenever the view
+   * changes size, because zooming the page or moving the window to another
+   * screen changes the answer.
    */
   private fitScreen(): void {
     const ratio = window.devicePixelRatio || 1;
-    const density = Math.min(2, ratio);
+    const { clientWidth, clientHeight } = this.widget.canvas;
+    const affordable = Math.sqrt(MOST_PIXELS / Math.max(1, clientWidth * clientHeight));
+    const density = Math.min(ratio, Math.max(2, affordable));
     this.widget.resolutionScale = density / ratio;
     if (density === this.density && this.sharp) return;
     this.sharp = true;
     this.density = density;
     // The engine counts imagery in CSS pixels, so on a sharp screen it stops at
-    // half the detail there is room for.
-    this.widget.scene.globe.maximumScreenSpaceError = (this.opts.lowDetail ? 1.6 : 1.3) / density;
+    // half the detail there is room for. Past two a photograph gains nothing.
+    this.widget.scene.globe.maximumScreenSpaceError = (this.opts.lowDetail ? 1.6 : 1.3) / Math.min(2, density);
     if (this.pinned.length) this.setPins(this.pinned);
     if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
     for (const name of this.nameInfo) name.drawn = 0;
@@ -898,6 +901,9 @@ function over(a: Color, b: Color): Color {
   const mix = (x: number, y: number) => (x * a.alpha + y * b.alpha * (1 - a.alpha)) / alpha;
   return new Color(mix(a.red, b.red), mix(a.green, b.green), mix(a.blue, b.blue), alpha);
 }
+
+/** As many as are drawn beyond two to a CSS pixel. */
+const MOST_PIXELS = 3e6;
 
 /** Times finer than the screen names are drawn, so they stay crisp between pixels. */
 const NAME_FINER = 2;
