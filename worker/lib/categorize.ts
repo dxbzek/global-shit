@@ -118,8 +118,27 @@ export const ACTIVE_HOSTILITY_TERMS = [
   'gunmen', 'massacre', 'atrocities', 'war crimes', 'genocide', 'coup',
   'drone strike', 'drone attack', 'air raid', 'rocket attack', 'missile strike',
   'missile attack', 'ground operation', 'paramilitary', 'ethnic cleansing',
-  'killed in', 'death toll',
 ];
+
+/*
+ * Deaths are evidence of fighting only when something military caused them.
+ * "Killed in" and "death toll" used to count on their own, and marked Peru as
+ * a conflict zone for a mudslide and South Africa for two bus crashes.
+ */
+const ARMS =
+  '(?:air ?|drone |missile |rocket )?strikes?|airstrikes?|air ?raids?|shelling|bombardments?|missiles?|drones?|barrage|troops|soldiers|army|military|forces';
+const HARM = 'kill(?:s|ed|ing)?|dead|wound(?:s|ed|ing)?|injur(?:e|es|ed|ing)|pound(?:s|ed|ing)?|slam(?:s|med)?|destroy(?:s|ed|ing)?';
+const ARMED_HARM: [string, RegExp][] = [
+  ['deadly strikes', new RegExp(`\\b(?:${ARMS}|attacks)\\b(?:\\W+[\\w'\u2019-]+){0,8}?\\W+(?:${HARM})\\b`, 'i')],
+  ['deadly strikes', new RegExp(`\\b(?:${HARM})\\b(?:\\W+[\\w'\u2019-]+){0,5}?\\W+(?:in|by|after|as)\\b(?:\\W+[\\w'\u2019-]+){0,3}?\\W+(?:${ARMS})\\b`, 'i')],
+  ['deadly strikes', /\bdeadly (?:[\w-]+ )?(?:(?:air|drone|missile) )?(?:strikes?|airstrikes?|raids?)\b/i],
+  ['strikes', /\blaunch(?:es|ed|ing)?\b(?: [\w-]+){0,3} (?:strikes|(?:air|drone|missile) (?:strikes?|raids?)|airstrikes?) (?:on|against)\b/i],
+  ['fighting', /\b(?:amid|heavy|intensif\w+|intense|renewed|fierce) fighting\b|\bfighting (?:between|grips|threatens|rages|intensifies|continues|erupts|spreads|with (?:gangs|rebels|militants|insurgents))\b/i],
+];
+
+/** What else kills, strikes or involves soldiers. */
+const NOT_ARMED =
+  /\b(crash\w*|accident\w*|collision|collid\w+|derail\w*|lightning|(?:earth)?quakes?|storms?|cyclones?|hurricanes?|typhoons?|tornado\w*|floods?|flooding|landslides?|mudslides?|avalanches?|wildfires?|hunger strikes?|walkouts?|unions?|exercises?|drills?|training|sharks?|bears?|dogs?|cyber\w*|heart attacks?|drug|smuggl\w+|virus|outbreak)\b/i;
 
 /**
  * Headlines that list many countries at once. A digest naming a dozen
@@ -148,7 +167,7 @@ const WEAK_ALONE = new Set(['truce']);
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bbets? on (the )?war\b/i;
+  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ]torn\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -156,7 +175,7 @@ const METAPHOR =
  * Namibia is at war.
  */
 const HISTORICAL =
-  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war)\b|\b(years|decades|centur(y|ies)) ago\b|\banniversar/i;
+  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war)\b|\b(years|decades|centur(y|ies)) ago\b|\b(?:1[89]\d\d|20[01]\d)\b|\banniversar/i;
 
 /**
  * Warning, risk and hypothetical framing. "Iran's supreme leader warns US,
@@ -164,7 +183,7 @@ const HISTORICAL =
  * a conflict zone on the strength of a speech.
  */
 const HYPOTHETICAL =
-  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bagainst war\b|\bwar[- ]?game/i;
+  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
 
 /**
  * Who the hostilities belong to, as named in the headline.
@@ -230,6 +249,12 @@ export function activeHostilityTerms(title: string): string[] {
 
   // Civil unrest reported only as "clashes" is not armed conflict.
   if (hits.length && hits.every((h) => UNREST_ONLY.has(h)) && PROTEST.test(title)) return [];
+
+  for (const [name, pattern] of ARMED_HARM) {
+    // Security forces who kill protesters are not fighting a war.
+    if (name === 'deadly strikes' && (NOT_ARMED.test(title) || PROTEST.test(title))) continue;
+    if (!hits.includes(name) && pattern.test(title)) hits.push(name);
+  }
 
   if (hits.every((h) => WEAK_ALONE.has(h))) return [];
 
@@ -306,6 +331,29 @@ function contains(haystack: string, term: string): boolean {
   }
 }
 
+/** War words too loose to file a story under war by themselves. */
+const LOOSE = new Set(['war', 'strikes', 'conflict', 'combat', 'casualties', 'truce', 'front line', 'frontline', 'offensive', 'coup', 'rebel']);
+/** Not terms of the rule, but in a headline they say what it is about. */
+const MILITARY = /\b(?:military (?:action|exercises?|drills?|target|offensive)|warzone|war zone|army|armed forces|air ?force|hostilities|ship attacks?|bombs|hamas|besieged|conscription|POWs|(?:\w+ian|\w+i|planned|for) strikes|strikes on|attacks? (?:on|ukraine)|attacked off|truce in (?!20)|sh(?:oots?|ot) down|fighter jets?|drones?|us conflict)\b/i;
+
+/**
+ * Whether a story is about war, rather than one that mentions it.
+ *
+ * Summaries drag in background: a tribute to an actor, a power cut and a fire
+ * in a library were all filed under war for one word in theirs. So the
+ * headline has to say it, or the summary has to say it twice over.
+ */
+function aboutWar(title: string, summary?: string | null): boolean {
+  if (METAPHOR.test(title)) return false;
+  if (activeHostilityTerms(title).length || MILITARY.test(title)) return true;
+  if (HISTORICAL.test(title)) return false;
+  const firm = (text: string) => RULES.find((r) => r.category === 'war')!.terms.filter((t) => !LOOSE.has(t) && contains(text, t)).length;
+  const headline = ` ${title.toLowerCase()} `;
+  return firm(headline) > 0 || firm(` ${(summary ?? '').toLowerCase().slice(0, 800)} `) > 1
+    || (contains(headline, 'war') && !HYPOTHETICAL.test(title))
+    || (['strikes', 'truce', 'conflict'].some((t) => contains(headline, t)) && firm(` ${(summary ?? '').toLowerCase()} `) > 0);
+}
+
 export interface Classification {
   categories: Category[];
   /** Per-category explanation of the terms that triggered it. */
@@ -329,11 +377,17 @@ export function categorize(
     why[rule.category] = hit.slice(0, 5);
   }
 
+  const warlike = scores.has('war');
+  if (warlike && !aboutWar(title, summary)) {
+    scores.delete('war');
+    delete why.war;
+  }
+
   // The good-news rule, applied last so it can see nothing else first.
   const headline = ` ${title.toLowerCase()} `;
   const goodHits = GOOD_SIGNALS.filter((t) => contains(headline, t));
   const blocked = GOOD_BLOCKERS.some((t) => contains(text, t));
-  const grim = (scores.has('war') || scores.has('disasters')) && !goodHits.some((t) => GOOD_DESPITE.includes(t));
+  const grim = (warlike || scores.has('disasters')) && !goodHits.some((t) => GOOD_DESPITE.includes(t));
   if (goodHits.length > 0 && !blocked && !grim) {
     scores.set('good', 4 * goodHits.length);
     why.good = goodHits.slice(0, 5);

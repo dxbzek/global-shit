@@ -399,4 +399,7 @@
   /* No room for it, and tapping a globe needs no introduction. */
   .hint { display: none; }
   .toasts { inset: 10px 10px auto; }
+  .toasts .toast { padding: 0 0 0 14px; }
+  .toasts .toast-action, .toasts .toast-x { min-height: 44px; }
+  .toasts .toast-x { width: 44px; }
 }

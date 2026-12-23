@@ -229,6 +229,13 @@ A country is marked at war or in conflict only when:
 - **two or more independently owned news outlets** reported conflict there in
   the last 7 days.
 
+Each report is judged by its own headline. It counts only when that headline
+describes fighting, and for the country it places the fighting in. Deaths alone
+are not fighting: "killed in" and "death toll" once marked Peru as a conflict
+zone for a landslide and South Africa for bus crashes, so now something
+military has to have caused them. Threats, history and figures of speech do not
+count either. Four owners and eight reports make it "At war".
+
 The panel always states which of the two produced the status, and lists the
 dataset rows or the outlets behind it. A country with neither reads **No data**.
 
@@ -239,7 +246,13 @@ itself a statement. Without a dataset, a quiet country reads **No data**, never
 
 ### 2. Confirmation means independent ownership
 
-Stories from many outlets are grouped into one item by headline similarity.
+Stories from many outlets are grouped into one item by headline similarity:
+the share of telling words two headlines have in common, with rare words
+("Ebola") counting for more than common ones ("minister"), and different words
+for one thing ("truce", "ceasefire") counting as the same. Headlines set in
+different countries, or from one owner, have to be closer still, because a
+wrong grouping would claim a confirmation that does not exist.
+
 A story is **confirmed** when two or more *independently owned* text-news
 outlets carried it. Outlets under the same owner cannot confirm each other, so
 wire copy reprinted across one group does not masquerade as corroboration.
@@ -343,7 +356,7 @@ tests and prints a sample from each.
 
 **News (RSS)** — BBC News, Al Jazeera, The Guardian, NPR, Deutsche Welle,
 France 24, UN News and South China Morning Post through several section feeds
-each, and about two dozen more through one, from Dawn and The Hindu to Premium
+each, and about twenty more through one, from The Hindu and Yonhap to Premium
 Times and MercoPress. The list is `worker/lib/outlets.ts`. What matters for
 the two-owner rule is distinct owners, not feeds.
 
@@ -389,6 +402,7 @@ Left out deliberately, rather than left in to fail quietly:
 | Associated Press | No public RSS feed; third-party relays were unreliable |
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
 | CBC | World feed timed out on every attempt |
+| Politico Europe, Dawn, The Times of Israel, Arab News | Answer every request from Cloudflare with a bot challenge (403) |
 | Stooq | Connection reset on every request |
 | Yahoo Finance | Returns 429 to any non-browser client. Working around a bot check to take data a service is refusing is not something this project does, so the EIA's figures are used instead |
 | EIA's own API | Refuses requests from Cloudflare with "Access Denied" before it reads the key, so the same figures are read from DataHub |

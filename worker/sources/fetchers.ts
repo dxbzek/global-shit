@@ -48,7 +48,7 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 3;
+export const LABELS_VERSION = 4;
 
 /** Applies the current rules to a stored item. */
 export function relabel(item: NewsItem): NewsItem {

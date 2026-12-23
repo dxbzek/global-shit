@@ -328,11 +328,19 @@ async function onPhone(browser) {
 
   await check('everything is large enough to tap', async () => {
     await page.locator('[role=tab][data-tab=latest]').tap();
-    const small = await page.evaluate(() =>
-      [...document.querySelectorAll('button, #latest a.story-title, .chip:not(.chip-static)')]
+    const small = await page.evaluate(() => {
+      // Notifications come and go, so one is put up for the measurement.
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.innerHTML = '<span class="toast-text">Sample</span><button class="toast-action">Show</button><button class="toast-x">×</button>';
+      document.querySelector('.toasts').append(toast);
+      const found = [...document.querySelectorAll('button, #latest a.story-title, .chip:not(.chip-static)')]
         .map((n) => ({ n, r: n.getBoundingClientRect() }))
         .filter(({ n, r }) => r.width && r.top < innerHeight && r.height < (n.matches('.story-title') ? 20 : 32))
-        .map(({ n, r }) => `${n.className} ${Math.round(r.height)}px`));
+        .map(({ n, r }) => `${n.className} ${Math.round(r.height)}px`);
+      toast.remove();
+      return found;
+    });
     must(!small.length, [...new Set(small)].slice(0, 4).join(', '));
   });
 

@@ -131,21 +131,17 @@ const SINGLES = [
   'rss.nytimes.com',
   'timesofindia.indiatimes.com',
   'www.abc.net.au',
-  'www.arabnews.com',
   'www.cbsnews.com',
   'www.channelnewsasia.com',
   'www.dailymaverick.co.za',
-  'www.dawn.com',
   'www.euronews.com',
   'www.independent.co.uk',
   'www.japantimes.co.jp',
   'www.lemonde.fr',
   'www.middleeasteye.net',
   'www.pbs.org',
-  'www.politico.eu',
   'www.premiumtimesng.com',
   'www.thehindu.com',
-  'www.timesofisrael.com',
 ];
 
 /** The entries one upstream carries, newest first. */

@@ -1,5 +1,4 @@
-import type { ConflictRecord, ConflictStatus, Provenance, Story } from '../types';
-import { independentOwners } from './dedupe';
+import type { ConflictRecord, ConflictStatus, NewsItem, Provenance, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
 import { activeHostilityTerms, hostilityOwnerPhrases, SUPRANATIONAL } from './categorize';
 import { findCountry } from './match';
@@ -37,20 +36,30 @@ const CONFLICT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  * 'coup' in scare quotes each appeared in exactly one outlet.
  */
 const WAR_OWNER_FLOOR = 4;
-const WAR_STORY_FLOOR = 8;
+/**
+ * Counted in reports, one per owner per story, so that recognising eight
+ * reports as one event does not make a war look smaller.
+ */
+const WAR_REPORT_FLOOR = 8;
 /*
  * Two independently owned outlets reporting active hostilities is the bar, as
- * specified. An extra third-story requirement sat on top of it and was
+ * specified. The exception is a single incident told only in words that
+ * fit a crime as well as a war, such as "gunmen": that is tension until there
+ * is a second one. An extra third-story requirement sat on top of it and was
  * demoting real wars: Sudan (Guardian on paramilitary drone strikes, BBC on
  * hospitals being targeted) and Yemen (UN News, Guardian on besieged Taiz)
  * each had two independent owners and were being shown as mere "tension".
  */
 const CONFLICT_STORY_FLOOR = 2;
+const MAYBE_CRIME = new Set(['gunmen', 'massacre', 'clashes', 'siege', 'besieged', 'atrocities']);
 const MIN_INDEPENDENT_OWNERS = 2;
 
 /*
- * Status is attributed only to a story's PRIMARY country: the leading country
- * matched in the headline. Using the whole match list, even trimmed to the
+ * Every report is read by its own headline. A story takes its newest one, which
+ * may say nothing of the fighting the others describe.
+ *
+ * Status is attributed to the country the headline places the fighting in, or
+ * failing that to its PRIMARY country: the leading one it names. Using the whole match list, even trimmed to the
  * first two, attributed hostilities to the wrong place - "Evacuated Ukrainians
  * from Russian-occupied Oleshky arrive in Belarus" made Belarus a conflict
  * zone, and a story about people killed in Ethiopia did the same to France,
@@ -92,6 +101,42 @@ export interface StatusResult {
   conflictStories: number;
 }
 
+/** What is reported about one country. */
+interface Coverage {
+  owners: Set<string>;
+  stories: Set<string>;
+  /** The newest report per owner per story. */
+  reports: Map<string, NewsItem>;
+  terms: Set<string>;
+}
+
+/** Every news report in the window. Reddit and TV are never evidence. */
+function* reports(stories: Story[], cutoff: number): Generator<[Story, NewsItem]> {
+  for (const story of stories) {
+    for (const item of story.items) {
+      if (item.sourceType === 'news' && Date.parse(item.publishedAt) >= cutoff) yield [story, item];
+    }
+  }
+}
+
+function record(into: Map<string, Coverage>, iso2: string, story: Story, item: NewsItem, terms: string[] = []): void {
+  let c = into.get(iso2);
+  if (!c) into.set(iso2, (c = { owners: new Set(), stories: new Set(), reports: new Map(), terms: new Set() }));
+  c.owners.add(item.outlet.owner);
+  c.stories.add(story.id);
+  const key = `${story.id} ${item.outlet.owner}`;
+  // Items come newest first, so the first is the one to keep.
+  if (!c.reports.has(key)) c.reports.set(key, item);
+  for (const term of terms) c.terms.add(term);
+}
+
+/** The reports behind a status, newest first. */
+const cite = (c: Coverage, most: number): Provenance[] =>
+  [...c.reports.values()]
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, most)
+    .map((item) => ({ source: `${item.outlet.name}: ${item.title}`, url: item.url, retrievedAt: item.publishedAt }));
+
 export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
   const { datasetByCountry, stories, datasetCoversWorld, datasetProvenance, now = Date.now() } = input;
   const out = new Map<string, StatusResult>();
@@ -132,32 +177,22 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
    */
   const cutoff = now - CONFLICT_WINDOW_MS;
 
-  interface Evidence {
-    owners: Set<string>;
-    stories: Story[];
-    terms: Set<string>;
-  }
-  const perCountry = new Map<string, Evidence>();
+  const perCountry = new Map<string, Coverage>();
 
-  for (const story of stories) {
-    if (Date.parse(story.latestAt) < cutoff) continue;
-
-    const terms = activeHostilityTerms(story.title);
+  for (const [story, item] of reports(stories, cutoff)) {
+    const terms = activeHostilityTerms(item.title);
     if (!terms.length) continue;
-
-    const owners = independentOwners(story);
-    if (!owners.length) continue;
 
     /*
      * A war named in a headline often belongs somewhere else, and the country
      * the headline leads with is a bystander. "Chinese firm agrees to build
      * rail tunnels in Qatar amid Iran war" was making Qatar a conflict zone,
      * and "Tunisians drawn into Russia's war in Ukraine" did the same to
-     * Tunisia. Where the headline binds the hostilities to a named place, the
-     * country must be one of those places.
+     * Tunisia. Where the headline binds the hostilities to a named place, they
+     * are evidence about that place and no other.
      */
-    const phrases = hostilityOwnerPhrases(story.title);
-    let attributedTo: Set<string> | null = null;
+    let where = item.primaryCountry ? [item.primaryCountry] : [];
+    const phrases = hostilityOwnerPhrases(item.title);
     if (phrases.length) {
       /*
        * Resolved by exact name, not by the headline matcher. The matcher
@@ -171,41 +206,30 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
           .map((phrase) => findCountry(phrase.replace(/['\u2019]s$/, '').trim())?.iso2)
           .filter((iso2): iso2 is string => Boolean(iso2)),
       );
-      if (resolved.size) {
-        // The headline names the countries whose war this is.
-        attributedTo = resolved;
-      } else if (phrases.some((phrase) => SUPRANATIONAL.test(phrase.trim()))) {
-        // A war belonging to a whole region is evidence about no one country.
-        continue;
-      }
+      // A war belonging to a whole region is evidence about no one country.
+      if (resolved.size) where = [...resolved];
+      else if (phrases.some((phrase) => SUPRANATIONAL.test(phrase.trim()))) continue;
       // Otherwise the place is unresolvable and usually sub-national (Tigray,
       // Darfur), so it does not override the country the headline is about.
     }
 
-    for (const iso2 of story.primaryCountries) {
-      if (attributedTo && !attributedTo.has(iso2)) continue;
-      let ev = perCountry.get(iso2);
-      if (!ev) perCountry.set(iso2, (ev = { owners: new Set(), stories: [], terms: new Set() }));
-      for (const owner of owners) ev.owners.add(owner);
-      for (const term of terms) ev.terms.add(term);
-      ev.stories.push(story);
-    }
+    for (const iso2 of where) record(perCountry, iso2, story, item, terms);
   }
 
   for (const [iso2, ev] of perCountry) {
     const existing = out.get(iso2);
     if (existing?.basis === 'dataset') {
       // Keep the dataset verdict; record the reporting beside it.
-      existing.conflictStories = ev.stories.length;
+      existing.conflictStories = ev.stories.size;
       continue;
     }
 
     if (ev.owners.size < MIN_INDEPENDENT_OWNERS) continue;
 
     const status: ConflictStatus =
-      ev.owners.size >= WAR_OWNER_FLOOR && ev.stories.length >= WAR_STORY_FLOOR
+      ev.owners.size >= WAR_OWNER_FLOOR && ev.reports.size >= WAR_REPORT_FLOOR
         ? 'war'
-        : ev.stories.length >= CONFLICT_STORY_FLOOR
+        : ev.stories.size >= CONFLICT_STORY_FLOOR || [...ev.terms].some((t) => !MAYBE_CRIME.has(t))
           ? 'conflict'
           : 'tension';
 
@@ -216,20 +240,13 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
       iso2,
       status,
       basis: 'two-outlet',
-      evidence: ev.stories
-        .sort((a, b) => Date.parse(b.latestAt) - Date.parse(a.latestAt))
-        .slice(0, 8)
-        .map((story) => ({
-          source: `${story.primary.outlet.name}: ${story.title}`,
-          url: story.primary.url,
-          retrievedAt: story.latestAt,
-        })),
+      evidence: cite(ev, 8),
       reason:
         `${ev.owners.size} separately owned outlets (${outletList}${ev.owners.size > 4 ? ' and others' : ''}) ` +
-        `reported fighting involving this country in ${ev.stories.length} ` +
-        `${ev.stories.length === 1 ? 'story' : 'stories'} over the last 7 days, on terms including ` +
-        `"${termList}". That is how widely it is reported, not how severe it is, and it rests on reporting alone, not on a conflict dataset.`,
-      conflictStories: ev.stories.length,
+        `reported fighting involving this country in ${ev.stories.size} ` +
+        `${ev.stories.size === 1 ? 'story' : 'stories'} over the last 7 days. Their headlines mention: ` +
+        `${termList}. That is how widely it is reported, not how severe it is, and it rests on reporting alone, not on a conflict dataset.`,
+      conflictStories: ev.stories.size,
     });
   }
 
@@ -276,28 +293,13 @@ export function deriveTension(stories: Story[], already: Map<string, StatusResul
   const FRICTION =
     /\bsanction|\btension|\bdispute|\bstandoff|\bstand-off|\bultimatum|\bexpel|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobilis|\bmobiliz|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
 
-  interface Friction {
-    owners: Set<string>;
-    stories: Story[];
-  }
-  const counts = new Map<string, Friction>();
+  const counts = new Map<string, Coverage>();
 
-  for (const story of stories) {
-    if (Date.parse(story.latestAt) < cutoff) continue;
-    if (!FRICTION.test(story.title)) continue;
-
-    const owners = independentOwners(story);
-    if (!owners.length) continue;
-
-    for (const iso2 of story.primaryCountries) {
-      // A country that already has a conflict status keeps it; tension is
-      // only for countries with friction and no fighting.
-      if (already.has(iso2)) continue;
-      let f = counts.get(iso2);
-      if (!f) counts.set(iso2, (f = { owners: new Set(), stories: [] }));
-      for (const owner of owners) f.owners.add(owner);
-      f.stories.push(story);
-    }
+  for (const [story, item] of reports(stories, cutoff)) {
+    if (!FRICTION.test(item.title)) continue;
+    // A country that already has a conflict status keeps it; tension is only
+    // for countries with friction and no fighting.
+    if (item.primaryCountry && !already.has(item.primaryCountry)) record(counts, item.primaryCountry, story, item);
   }
 
   for (const [iso2, f] of counts) {
@@ -306,18 +308,11 @@ export function deriveTension(stories: Story[], already: Map<string, StatusResul
       iso2,
       status: 'tension',
       basis: 'two-outlet',
-      evidence: f.stories
-        .sort((a, b) => Date.parse(b.latestAt) - Date.parse(a.latestAt))
-        .slice(0, 6)
-        .map((story) => ({
-          source: `${story.primary.outlet.name}: ${story.title}`,
-          url: story.primary.url,
-          retrievedAt: story.latestAt,
-        })),
+      evidence: cite(f, 6),
       reason:
         `No reporting of active hostilities. ${f.owners.size} independently owned outlets ` +
         `(${[...f.owners].slice(0, 3).join(', ')}) reported diplomatic or border friction ` +
-        `in ${f.stories.length} ${f.stories.length === 1 ? 'story' : 'stories'} over the last 7 days.`,
+        `in ${f.stories.size} ${f.stories.size === 1 ? 'story' : 'stories'} over the last 7 days.`,
       conflictStories: 0,
     });
   }
