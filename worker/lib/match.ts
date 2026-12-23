@@ -72,7 +72,7 @@ const MATCHERS: Matcher[] = (() => {
       weight,
       kind,
       requireContext: AMBIGUOUS.has(lower),
-      leads: kind !== 'place' && needle.length > 2,
+      leads: kind !== 'place' && needle.replaceAll('.', '').length > 2,
     });
   };
 

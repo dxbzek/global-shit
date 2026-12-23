@@ -68,6 +68,26 @@ for (const c of COUNTRY_LIST) {
 for (const w of ['america', 'american', 'americans', 'washington']) NATIONS.set(w, '@US');
 for (const w of ['british', 'briton', 'britons', 'britain']) NATIONS.set(w, '@GB');
 
+/**
+ * Names of more than one word, as one. Otherwise "Tel Aviv" is two shared
+ * words, which is enough to call any two headlines about the city one story.
+ */
+const NAMES = new Map<string, string>();
+for (const c of COUNTRY_LIST) {
+  for (const name of [...c.match.names, ...c.match.demonyms]) {
+    const w = plain(name).replace(/[^a-z]+/g, ' ').trim();
+    if (w.includes(' ') && !NAMES.has(w)) NAMES.set(w, `@${c.iso2}`);
+  }
+}
+for (const name of [
+  'tel aviv', 'new york', 'los angeles', 'black sea', 'red sea', 'west bank', 'middle east',
+  'wall street', 'prime minister', 'rio de janeiro',
+  'buenos aires', 'cape town', 'el nino', 'foreign minister', 'defence minister', 'defense minister',
+]) {
+  if (!NAMES.has(name)) NAMES.set(name, name === 'prime minister' ? 'pm' : name.replace(/^defense/, 'defence').replace(/ /g, '_'));
+}
+const NAMED = new RegExp(`\\b(?:${[...NAMES.keys()].sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
+
 function plain(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
@@ -84,18 +104,21 @@ function stem(w: string): string {
   return s;
 }
 
-/** Every headline is read again on each refresh, so its words are kept. */
+/** Every text is read again on each refresh, so its words are kept. */
 const read = new Map<string, string[]>();
-const READ_MOST = 6000;
+const READ_MOST = 20_000;
 
-function tokens(title: string): string[] {
-  let words = read.get(title);
+function tokens(text: string): string[] {
+  let words = read.get(text);
   if (!words) {
     if (read.size >= READ_MOST) read.clear();
-    read.set(title, (words = significant(title)));
+    read.set(text, (words = significant(text)));
   }
   return words;
 }
+
+/** Enough of a summary to say who, what and where. The rest is background. */
+const SUMMARY_READ = 320;
 
 /** What a headline is about: its significant words, each in one agreed form. */
 function significant(title: string): string[] {
@@ -107,7 +130,13 @@ function significant(title: string): string[] {
       .replace(/[\u2018\u2019'\u201c\u201d"]/g, ''),
   );
   const out = new Set<string>();
-  for (const w of text.replace(/[^a-z0-9]+/g, ' ').split(' ')) {
+  const joined = text.replace(/[^a-z0-9]+/g, ' ').replace(NAMED, (name) => {
+    const one = NAMES.get(name)!;
+    if (one[0] !== '@' && !one.includes('_')) return one;
+    out.add(one);
+    return ' ';
+  });
+  for (const w of joined.split(' ')) {
     if (w.length < 3 && !/^\d\d$/.test(w)) continue;
     if (STOPWORDS.has(w)) continue;
     out.add(NATIONS.get(w) ?? SAME.get(w) ?? stem(w));
@@ -139,10 +168,31 @@ export function hash(input: string): string {
  * more often a series ("The Guardian view on...") than one event told twice.
  */
 const MERGE_AT = 0.42;
+/**
+ * What the summaries say, as evidence for or against. Headlines about one
+ * event often share few words ("Inside Trump's $25m deal", "Trump sells Red
+ * Cross headquarters") and headlines about two can share many, so a pair
+ * whose summaries are more alike than usual may join on less, and one whose
+ * summaries have nothing in common needs more.
+ */
+const SUMMARY_WEIGHT = 0.6;
+const SUMMARY_USUAL = 0.2;
+const SUMMARY_MOST = 0.15;
+/** However alike the summaries, the headlines have to be at least this close. */
+const HEADLINES_AT_LEAST = 0.27;
 const MERGE_ABROAD_AT = 0.62;
 const MERGE_SAME_OWNER_AT = 0.5;
 /** Between two whole groups, where one wrong step carries everything with it. */
 const MERGE_GROUPS_AT = 0.46;
+/** And more so when both have several reports: two such stories from one war are rarely the same one. */
+const MERGE_LARGE_AT = 0.55;
+const LARGE = 3;
+/** The markets report an outlet runs each day says much the same every time. */
+const MERGE_DAILY_AT = 0.9;
+const DAILY = /\b(?:shares|stocks|dollar|won|yen|rupee|index)\b.*\b(?:opens?|close[sd]?|ends?|higher|lower|up|down)\b/i;
+
+/** Below this, a headline is taken out of a group it was put in. */
+const STAYS_AT = 0.36;
 
 /** Items this far apart in time are different events even if worded alike. */
 const MERGE_WINDOW_MS = 36 * 60 * 60 * 1000;
@@ -156,10 +206,15 @@ const SHORT = 5;
 
 interface Cluster {
   members: NewsItem[];
+  /** Each headline on its own, so one that does not belong can be taken out. */
+  parts: Cluster[];
   /** Every member's words added up, so what they all say counts for most. */
   vector: Map<string, number>;
   /** The square of its length. */
   square: number;
+  /** The same for headline and summary together. Empty where nobody gave one. */
+  body: Map<string, number>;
+  bodySquare: number;
   newestMs: number;
   countries: Set<string>;
   owners: Set<string>;
@@ -181,37 +236,124 @@ export function clusterStories(items: NewsItem[]): Story[] {
   const total = Math.max(sorted.length, 1000);
   const rarity = (times: number) => Math.log(1 + total / times);
   const shortest = SHORT * rarity(12) ** 2;
+  const bodies = sorted.map((item, n) =>
+    item.summary ? [...new Set([...words[n]!, ...tokens(item.summary.slice(0, SUMMARY_READ))])] : [],
+  );
+  const inBodies = new Map<string, number>();
+  for (const list of bodies) for (const w of list) inBodies.set(w, (inBodies.get(w) ?? 0) + 1);
 
-  const singles = sorted.map((item, n): Cluster => {
+  const singles = sorted.map((item, n): Cluster => single(item, n));
+  function single(item: NewsItem, n: number): Cluster {
     const vector = new Map(words[n]!.map((w) => [w, rarity(seen.get(w)!)]));
+    const body = new Map(bodies[n]!.map((w) => [w, rarity(inBodies.get(w)!)]));
     const named = words[n]!.filter((w) => w.startsWith('@')).map((w) => w.slice(1));
     return {
       members: [item],
+      parts: [],
       vector,
       square: Math.max(shortest, squared(vector)),
+      body,
+      bodySquare: Math.max(shortest * 2, squared(body)),
       newestMs: Date.parse(item.publishedAt),
       countries: new Set([...item.countries, ...named]),
       owners: new Set([item.outlet.owner]),
     };
-  });
+  }
   // Twice, because two clusters can start on either side of an event before the
   // headline that joins them arrives.
-  return merge(merge(singles), MERGE_GROUPS_AT).map(toStory);
+  return sift(settle(merge(sift(merge(singles)), MERGE_GROUPS_AT))).map(toStory);
 }
 
-/** Folds each cluster into the earlier one it is most like, if any is close enough. */
-function merge(from: Cluster[], at = MERGE_AT): Cluster[] {
+/**
+ * Compares the groups with each other until none join. One attack can start as
+ * four groups, and each joins only the one it is most like.
+ */
+function settle(clusters: Cluster[]): Cluster[] {
+  const single = clusters.filter((c) => c.members.length < 2);
+  let groups = clusters.filter((c) => c.members.length > 1);
+  for (let before = Infinity; groups.length < before; ) {
+    before = groups.length;
+    groups = merge(groups, MERGE_GROUPS_AT);
+  }
+  return [...groups, ...single];
+}
+
+/**
+ * Takes out headlines that have less to do with the rest of their group than
+ * they seemed to when it was small. "Russian forces attack Kyiv with ballistic
+ * missiles" is a fair match for "Ukraine's own ballistic missile hits a target"
+ * until five more reports of the second arrive.
+ */
+function sift(clusters: Cluster[]): Cluster[] {
+  const out: Cluster[] = [];
+  for (const cluster of clusters) {
+    const strays = cluster.parts.length < 3 ? [] : cluster.parts.filter((part) => belongs(part, cluster) < STAYS_AT);
+    if (!strays.length || strays.length > cluster.parts.length / 2) {
+      out.push(cluster);
+      continue;
+    }
+    const [first, ...rest] = cluster.parts.filter((part) => !strays.includes(part));
+    out.push(rest.reduce(join, alone(first!)), ...strays.map(alone));
+  }
+  return out;
+}
+
+/** How alike one report is to the others in its group. */
+const belongs = (part: Cluster, cluster: Cluster) => typical(part, cluster) + summaries(part, cluster);
+
+/** The same for its headline alone. */
+function typical(part: Cluster, cluster: Cluster): number {
+  let product = 0;
+  let square = cluster.square;
+  for (const [word, weight] of part.vector) {
+    const others = cluster.vector.get(word)! - weight;
+    product += weight * others;
+    square += others ** 2 - (others + weight) ** 2;
+  }
+  return product / Math.sqrt(part.square * Math.max(square, part.square));
+}
+
+/** A copy that can be added to without changing the headline it was made from. */
+const alone = (part: Cluster): Cluster => ({
+  ...part,
+  members: [...part.members],
+  parts: [part],
+  vector: new Map(part.vector),
+  body: new Map(part.body),
+  countries: new Set(part.countries),
+  owners: new Set(part.owners),
+});
+
+/** Adds one cluster to another, and returns it. */
+function join(into: Cluster, next: Cluster): Cluster {
+  into.members.push(...next.members);
+  into.parts.push(...(next.parts.length ? next.parts : [next]));
+  for (const x of next.owners) into.owners.add(x);
+  for (const x of next.countries) into.countries.add(x);
+  for (const [word, weight] of next.vector) into.vector.set(word, (into.vector.get(word) ?? 0) + weight);
+  into.square = squared(into.vector);
+  for (const [word, weight] of next.body) into.body.set(word, (into.body.get(word) ?? 0) + weight);
+  if (next.body.size) into.bodySquare = squared(into.body);
+  return into;
+}
+
+/** Folds each cluster into a newer one it is most like, if any is close enough. */
+function merge(unsorted: Cluster[], at = MERGE_AT): Cluster[] {
+  // Newest first, so a cluster too new for the one in hand is too new for all
+  // that follow, and is never looked at again. Most of a week is.
+  const from = [...unsorted].sort((a, b) => b.newestMs - a.newestMs);
   const clusters: Cluster[] = [];
   /*
    * From each word to the clusters containing it, so a cluster is compared
    * only with those it shares a word with, and the products add up on the way.
    */
-  const index = new Map<string, number[]>();
+  const index = new Map<string, { list: number[]; from: number }>();
   const file = (word: string, cluster: number) => {
-    const list = index.get(word);
-    if (list) list.push(cluster);
-    else index.set(word, [cluster]);
+    const entry = index.get(word);
+    if (entry) entry.list.push(cluster);
+    else index.set(word, { list: [cluster], from: 0 });
   };
+  const tooNew = (c: number, next: Cluster) => clusters[c]!.newestMs - next.newestMs > MERGE_WINDOW_MS;
   /** Per earlier cluster, for the one in hand. Zeroed after use. */
   const product = new Float64Array(from.length);
   const shared = new Uint16Array(from.length);
@@ -219,7 +361,12 @@ function merge(from: Cluster[], at = MERGE_AT): Cluster[] {
   for (const next of from) {
     const candidates: number[] = [];
     for (const [word, weight] of next.vector) {
-      for (const c of index.get(word) ?? []) {
+      const entry = index.get(word);
+      if (!entry) continue;
+      const { list } = entry;
+      while (entry.from < list.length && tooNew(list[entry.from]!, next)) entry.from += 1;
+      for (let i = entry.from; i < list.length; i++) {
+        const c = list[i]!;
         if (!shared[c]) candidates.push(c);
         shared[c]! += 1;
         product[c]! += weight * clusters[c]!.vector.get(word)!;
@@ -230,35 +377,43 @@ function merge(from: Cluster[], at = MERGE_AT): Cluster[] {
     let bestScore = 0;
     for (const c of candidates) {
       const cluster = clusters[c]!;
-      const score = product[c]! / Math.sqrt(next.square * cluster.square);
+      const headlines = product[c]! / Math.sqrt(next.square * cluster.square);
       const words = shared[c]!;
       product[c] = shared[c] = 0;
-      if (words < 2 || score <= bestScore || Math.abs(cluster.newestMs - next.newestMs) > MERGE_WINDOW_MS) continue;
+      if (words < 2 || headlines < HEADLINES_AT_LEAST) continue;
+      const score = headlines + summaries(next, cluster);
+      if (score <= bestScore || tooNew(c, next)) continue;
       const abroad = next.countries.size > 0 && cluster.countries.size > 0 && ![...next.countries].some((x) => cluster.countries.has(x));
       const sameOwner = cluster.owners.size === 1 && next.owners.size === 1 && [...next.owners].every((o) => cluster.owners.has(o));
-      if (score < (abroad ? MERGE_ABROAD_AT : sameOwner ? MERGE_SAME_OWNER_AT : at)) continue;
+      const daily = sameOwner && DAILY.test(next.members[0]!.title);
+      const large = Math.min(next.members.length, cluster.members.length) >= LARGE;
+      const needs = daily ? MERGE_DAILY_AT : abroad ? MERGE_ABROAD_AT : sameOwner ? MERGE_SAME_OWNER_AT : large ? MERGE_LARGE_AT : at;
+      if (score < needs) continue;
       best = c;
       bestScore = score;
     }
 
     if (best < 0) {
-      const id = clusters.push(next) - 1;
+      const id = clusters.push(next.parts.length ? next : alone(next)) - 1;
       for (const word of next.vector.keys()) file(word, id);
       continue;
     }
     const into = clusters[best]!;
-    into.members.push(...next.members);
-    for (const x of next.owners) into.owners.add(x);
-    for (const x of next.countries) into.countries.add(x);
-    for (const [word, weight] of next.vector) {
-      const was = into.vector.get(word);
-      if (was === undefined) file(word, best);
-      into.vector.set(word, (was ?? 0) + weight);
-    }
-    into.square = squared(into.vector);
+    for (const word of next.vector.keys()) if (!into.vector.has(word)) file(word, best);
+    join(into, next);
   }
 
   return clusters;
+}
+
+/** What the summaries add to how alike two clusters' headlines are, or take away. */
+function summaries(a: Cluster, b: Cluster): number {
+  if (!a.body.size || !b.body.size) return 0;
+  const [small, large] = a.body.size < b.body.size ? [a, b] : [b, a];
+  let product = 0;
+  for (const [word, weight] of small.body) product += weight * (large.body.get(word) ?? 0);
+  const alike = product / Math.sqrt(a.bodySquare * b.bodySquare);
+  return Math.max(-SUMMARY_MOST, Math.min(SUMMARY_MOST, SUMMARY_WEIGHT * (alike - SUMMARY_USUAL)));
 }
 
 const squared = (vector: Map<string, number>): number => {
@@ -267,7 +422,31 @@ const squared = (vector: Map<string, number>): number => {
   return sum;
 };
 
-function toStory(cluster: { members: NewsItem[] }): Story {
+/** How far back from the newest report the headline may be taken, so it stays current. */
+const LEAD_WINDOW_MS = 12 * 60 * 60 * 1000;
+/** Headlines that ask or explain, rather than say what happened. */
+const EXPLAINS = /^(?:\W*)(?:what|why|how|who|inside|opinion|watch|analysis|live)\b|\?\W*$|\bwhat to know\b|\blive updates?\b|\blatest:|\bkey takeaways\b|\bas it happened\b/i;
+
+/**
+ * The report whose headline says best what the group is about. Taking the
+ * newest gave a story told by fifteen outlets the headline of whichever came
+ * last, often a reaction or a side of it.
+ */
+function lead(cluster: Cluster): NewsItem | undefined {
+  const news = cluster.parts.filter((p) => p.members[0]!.sourceType === 'news');
+  if (news.length < 3) return news[0]?.members[0];
+  const newest = Math.max(...news.map((p) => p.newestMs));
+  let best = news[0]!;
+  let most = -Infinity;
+  for (const part of news) {
+    if (newest - part.newestMs > LEAD_WINDOW_MS) continue;
+    const fits = typical(part, cluster) - (EXPLAINS.test(part.members[0]!.title) ? 0.3 : 0);
+    if (fits > most) [best, most] = [part, fits];
+  }
+  return best.members[0];
+}
+
+function toStory(cluster: Cluster): Story {
   const members = cluster.members;
   const byTime = [...members].sort(
     (a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt),
@@ -277,7 +456,7 @@ function toStory(cluster: { members: NewsItem[] }): Story {
 
   // Prefer a text-news member as the canonical item, so a story's main link
   // is an article rather than a Reddit thread or a video.
-  const primary = members.find((m) => m.sourceType === 'news') ?? earliest;
+  const primary = lead(cluster) ?? earliest;
 
   /*
    * Independence rule. Only text news counts towards confirmation, and only

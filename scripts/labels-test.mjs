@@ -16,7 +16,8 @@ import { build } from 'esbuild';
 const { outputFiles } = await build({
   stdin: {
     contents: `export { matchCountries } from './worker/lib/match';
-               export { categorize, activeHostilityTerms, hostilityOwnerPhrases } from './worker/lib/categorize';
+               export { categorize, activeHostilityTerms } from './worker/lib/categorize';
+               export { whereFighting } from './worker/lib/where';
                export { clusterStories } from './worker/lib/dedupe';
                export { deriveStatuses } from './worker/lib/status';`,
     resolveDir: process.cwd(),
@@ -26,7 +27,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, hostilityOwnerPhrases, clusterStories, deriveStatuses } = await import(
+const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -80,8 +81,8 @@ const CASES = [
   // Evidence of fighting
   { title: 'Russian strikes kill at least 10 in Ukraine on eve of Christmas ceasefire', fighting: true, leads: 'UA' },
   { title: 'Drone strikes kill dozens in Sudan displacement camp, UN says', fighting: true, leads: 'SD' },
-  { title: 'Iran blames US for deadly drone strike in Iraq', fighting: true, where: 'Iraq' },
-  { title: 'Pope welcomes Christmas initiatives of Cuba prisoner release and ceasefire in Ukraine', where: 'Ukraine' },
+  { title: 'Iran blames US for deadly drone strike in Iraq', fighting: true, where: 'IQ' },
+  { title: 'Pope welcomes Christmas initiatives of Cuba prisoner release and ceasefire in Ukraine', where: 'UA' },
   { title: 'Top Democrat says a US invasion of Cuba would be an \'invitation to disaster\'', fighting: false },
   { title: 'Alleged Serbian war criminal to be extradited from UK', fighting: false },
   { title: 'Britain may veto Argentina joining trade deal over ‘economic warfare’ against Falklands', fighting: false },
@@ -92,7 +93,23 @@ const CASES = [
   { title: 'Israeli strikes kill two Palestinians in Khan Younis, Rafah', summary: 'Two Palestinians were killed in the latest Israeli strikes on Gaza.', fighting: true },
   { title: 'Houthis and Yemen government trade blame after strike kills 17', fighting: true, leads: 'YE' },
   { title: 'Deadly Russian strike on Kyiv damages residential buildings and a school', fighting: true, leads: 'UA' },
-  { title: 'Israel launches strikes on Lebanon amid Hezbollah protests', fighting: true, where: 'Lebanon' },
+  { title: 'Israel launches strikes on Lebanon amid Hezbollah protests', fighting: true, where: 'LB' },
+  { title: 'Chinese firm agrees to build rail tunnels in Qatar amid Iran war', where: 'IR' },
+  { title: 'Canada says Russian drone strike damaged diplomatic accommodation in Kyiv', fighting: true, where: 'UA' },
+  { title: 'Iran\'s Guards claim missile strike on US military base in Kuwait', fighting: true, where: 'KW' },
+  { title: 'Three Quds Force commanders killed in reported US strike in Iraq, officials say', fighting: true, where: 'IQ' },
+  { title: 'Bodies of Nepali UN peacekeepers killed in Israeli strike return home', where: '' },
+  { title: 'Iraq condemns U.S. strike that killed 3 Iranians and senior militia commander', where: '' },
+  { title: 'Security forces kill 20 India-backed terrorists in Balochistan IBOs: ISPR', fighting: true, where: 'PK' },
+  { title: 'Pakistan Airstrikes Kill 12 Civilians in Afghanistan’s Paktika', fighting: true, where: 'AF' },
+  { title: 'ICRC \'Strongly Condemns\' Drone Strike on Kyiv HQ', fighting: true, where: 'UA' },
+  { title: 'Pakistan making all-out efforts for ceasefire in Hormuz, Bab el-Mandeb, says PM in Oman', where: 'PK' },
+  { title: 'War and Drought Escalate India’s Farmer Suicide Crisis', where: '' },
+  { title: 'Cricket: The New Theater of the India-Pakistan Proxy War', fighting: false },
+  { title: 'Romania pressed by Russian hybrid warfare in Black Sea, CNN analysis says', fighting: false },
+  { title: 'Syria Sentences Ex-officer to Death for Prison Atrocities', fighting: false },
+  { title: 'How a tip-off saved Israeli general from arrest in UK over alleged war crimes', fighting: false },
+  { title: 'Trump administration orders Sudanese to leave U.S., ruling that their war-ravaged country is safe', fighting: false },
   { title: 'Haitians flee by boat as fighting with gangs grips Port-au-Prince area', fighting: true, leads: 'HT' },
   { title: 'Dozens killed in second deadly mudslide in Peru in a week', fighting: false },
   { title: 'Death toll from landslide in southern Peru climbs to 34', fighting: false },
@@ -119,6 +136,21 @@ const SAME_EVENT = [
   ['Finnish fighter jet shoots down unidentified object that crossed from Russia', 'Finnish fighter jets shoot down suspected drone flying over Finland\'s airspace'],
   ['Greenland\'s PM says he feared Maduro-style US military capture', 'Greenland government feared U.S. would capture its prime minister like Venezuela\'s Maduro'],
 ];
+/**
+ * Reports whose headlines alone do not settle it, so the summaries are given
+ * too. Each is the headline and the first words of its summary.
+ */
+const SAME_WITH_SUMMARIES = [
+  [
+    ['Inside Trump\'s $25m deal to buy American Red Cross building', 'The Trump administration has agreed to sell the historic American Red Cross headquarters in Washington to the Trump presidential library foundation.'],
+    ['What we know about Trump\'s Red Cross headquarters deal', 'Trump says his administration has agreed to sell the American Red Cross headquarters, across the street from the White House, to his presidential library foundation for US$25-million.'],
+    ['Democrats outraged by Trump administration\'s plan to sell Red Cross building in D.C. for presidential library', 'Trump announced that his administration had agreed to sell the historic Washington headquarters of the American Red Cross for $25 million to the foundation he has set up to build a presidential library.'],
+  ],
+  [
+    ['Argentina: Heavy sentences handed down in Diego Maradona death trial', 'Six healthcare professionals were sentenced to prison for their role in Diego Maradona\'s death.'],
+    ['Diego Maradona\'s doctors and caregivers receive prison sentences for soccer icon\'s death', 'An Argentine court has sentenced six healthcare professionals to prison for their roles in Diego Maradona\'s 2020 death.'],
+  ],
+];
 const DIFFERENT_EVENTS = [
   ['Anti-Government Protests in Israel Turn Violent', 'Hezbollah supporters block roads in escalated anti-government protests in Beirut'],
   ['Quote of the day by Michelle Obama: "Marriage is never 50/50… You kind of wonder how…"', 'Quote of the day by Clint Eastwood: "They say all marriages are made in ..."'],
@@ -126,6 +158,22 @@ const DIFFERENT_EVENTS = [
   ['Drone strikes kill dozens in Sudan displacement camp, UN says', 'Drone strike in Iraq kills at least four as Iran hits Kuwait base'],
   ['Germany arrests 2 Latvians over alleged arson plot against drone parts firm', 'Germany calls for safe sea routes amid Ukraine, Iran wars'],
   ['Death toll from landslide in southern Peru climbs to 34', 'Death toll from Serbia\'s explosives factory blasts climbs to 20'],
+  ['Protesters take to streets of Tel Aviv against new Israeli government – video', 'Paris seeks to revive bilateral relations with Tel Aviv'],
+  ['Russian forces attack Kyiv with ballistic missiles, hit infrastructure and homes', 'Ukraine claims first successful use of its own ballistic missile'],
+  ['Iraq orders team to Iran, implying blame for tanker attacks', 'Drone Strike in Iraq Kills Several Iranians'],
+  ['Hunger and child malnutrition worsening in Haiti, aid worker warns', 'UN Warns of Worsening Hunger Crisis in Afghanistan'],
+];
+/** Two well reported events in one war, on one day. */
+const TWO_BATTLES = [
+  [
+    'Russian forces attack Kyiv with ballistic missiles, hit infrastructure and homes', 'Russia Pounds Kyiv With Ballistic, Cruise Missiles Ahead of Christmas Truce',
+    'Russia launches heavy missile attack on Ukraine hours before Christmas ceasefire', 'Russian Missiles Hit Kyiv Ahead of Truce', 'Russian missiles kill civilians in Ukraine hours before holiday ceasefire',
+  ],
+  [
+    'Ukraine claims first successful use of its own ballistic missile', 'Ukraine scores first successful strike on Russian target using homemade ballistic missile, Zelensky says',
+    'Zelenskyy Claims First Successful Strike on Russian Target Using Ukrainian-Made Ballistic Missile', 'Zelensky says Ukraine’s FP-7 ballistic missile hit a target successfully for the first time',
+    'Ukraine successfully uses domestically produced ballistic missile against Russian military target for 1st time, Zelensky says',
+  ],
 ];
 
 let failed = 0;
@@ -138,7 +186,7 @@ for (const c of CASES) {
   if (c.leads && match.primary !== c.leads) wrong.push(`leads with ${match.primary}`);
   for (const label of c.is ?? []) if (!categories.includes(label)) wrong.push(`not labelled ${label}`);
   for (const label of c.not ?? []) if (categories.includes(label)) wrong.push(`labelled ${label}`);
-  if (c.where && !hostilityOwnerPhrases(c.title).includes(c.where)) wrong.push(`fighting not placed in ${c.where}`);
+  if (c.where !== undefined && whereFighting(c.title, match.primary, terms).join() !== c.where) wrong.push(`fighting placed in ${whereFighting(c.title, match.primary, terms).join() || 'no country'}`);
   if (c.fighting !== undefined && c.fighting !== terms.length > 0) wrong.push(terms.length ? `read as fighting: ${terms.join(', ')}` : 'not read as fighting');
   if (!wrong.length) continue;
   failed += 1;
@@ -148,12 +196,12 @@ console.log(`${CASES.length - failed} of ${CASES.length} headlines labelled corr
 
 /** A report as it comes out of ingest. */
 const now = Date.now();
-const report = (title, owner, n = 0) => {
+const report = (title, owner, n = 0, summary = null) => {
   const { countries, primary } = matchCountries(title, null);
   return {
     id: `${owner}-${n}`, title, url: 'https://example.com/', publishedAt: new Date(now - (n + 1) * 60_000).toISOString(),
     outlet: { domain: `${owner}.example`, name: owner, owner, country: null }, sourceType: 'news',
-    countries, primaryCountry: primary, categories: [], summary: null, matchedBy: 'test',
+    countries, primaryCountry: primary, categories: [], summary, matchedBy: 'test',
   };
 };
 const check = (ok, name, detail = '') => {
@@ -171,21 +219,40 @@ for (const group of SAME_EVENT) {
 }
 for (const [a, b] of DIFFERENT_EVENTS) check(storyOf(a) !== storyOf(b), `kept apart: ${a.slice(0, 40)} / ${b.slice(0, 40)}`);
 
+for (const group of SAME_WITH_SUMMARIES) {
+  // With everything else that ran, so that words are as rare as they would be.
+  const all = clusterStories([...titles.map((t, n) => report(t, `outlet-${n}`, n)), ...group.map(([t, sum], n) => report(t, `extra-${n}`, n, sum))]);
+  const ids = new Set(group.map(([t]) => all.find((s) => s.items.some((i) => i.title === t))?.id));
+  check(ids.size === 1, `one story by its summaries: ${group[0][0].slice(0, 60)}`, `split into ${ids.size}`);
+}
+{
+  const all = clusterStories(TWO_BATTLES.flat().map((t, n) => report(t, `outlet-${n}`, n)));
+  const [a, b] = TWO_BATTLES.map((group) => new Set(group.map((t) => all.find((s) => s.items.some((i) => i.title === t))?.id)));
+  check(![...a].some((id) => b.has(id)), 'two battles stay two stories');
+}
+
 // Statuses, from the reports to the colour on the globe.
 const statusOf = (iso2, ...reports) =>
   deriveStatuses({
     datasetByCountry: new Map(), stories: clusterStories(reports.map(([t, o], n) => report(t, o, n))), datasetCoversWorld: false,
   }).get(iso2)?.status ?? 'unknown';
 const STATUSES = [
-  ['one strike, two owners', 'YE', 'conflict', ['Houthis and Yemen government trade blame after strike kills 17', 'a'], ['Yemen’s Houthis say Saudi strike kills at least 19 at civilian camp', 'b']],
+  ['one strike, two owners', 'YE', 'tension', ['Houthis and Yemen government trade blame after strike kills 17', 'a'], ['Strike kills 17 as Yemen government and Houthis trade blame', 'b']],
+  ['two strikes, two owners', 'YE', 'conflict', ['Houthis and Yemen government trade blame after strike kills 17', 'a'], ['Drones hit fuel depot near Aden as fighting between Yemen forces and Houthis spreads', 'b']],
   ['the same strike, one owner twice', 'YE', 'unknown', ['Houthis and Yemen government trade blame after strike kills 17', 'a'], ['Yemen’s Houthis say Saudi strike kills at least 19 at civilian camp', 'a']],
   ['two landslides, two owners', 'PE', 'unknown', ['Dozens killed in second deadly mudslide in Peru in a week', 'a'], ['Death toll from landslide in southern Peru climbs to 34', 'b']],
   ['one shooting by gunmen', 'AU', 'tension', ['Gunmen open fire at Sydney shopping centre in Australia', 'a'], ['Gunmen open fire in Sydney shopping centre, Australia police say', 'b']],
   ['another country\'s war', 'QA', 'unknown', ['Chinese firm to build rail tunnels in Qatar amid Iran war', 'a'], ['Qatar signs rail tunnel deal amid Iran war', 'b']],
   [
-    'one great battle, eight owners', 'UA', 'war',
+    'one great battle, eight owners', 'UA', 'conflict',
     ...'abcdefgh'.split('').map((o) => ['Russian strikes kill at least 14 in Ukraine ahead of Christmas ceasefire', o]),
   ],
+  [
+    'a war that three of eight call a war', 'UA', 'war',
+    ...'abcde'.split('').map((o) => ['Russian strikes kill at least 14 in Ukraine ahead of Christmas ceasefire', o]),
+    ...'fgh'.split('').map((o) => ['Fifth Christmas of war in Ukraine begins with a ceasefire', o]),
+  ],
+  ['somebody else\'s embassy', 'CA', 'unknown', ['Canada says Russian drone strike damaged diplomatic accommodation in Kyiv', 'a'], ['Canada, EU condemn Russia for drone strikes on 3 ships in Romanian waters', 'b']],
 ];
 for (const [name, iso2, want, ...reports] of STATUSES) {
   const got = statusOf(iso2, ...reports);

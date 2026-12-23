@@ -34,7 +34,14 @@ import { fetchConflicts } from './sources/conflicts';
 const RETAIN_MS = 7 * 24 * 3_600_000;
 
 /** Hard ceiling on stored items, so a flood of articles cannot exhaust memory. */
-const MAX_ITEMS = 6000;
+const MAX_ITEMS = 8000;
+
+/**
+ * How much longer than the rest reports of war and disaster are kept once the
+ * ceiling is reached. A country's status looks back a full week, so its
+ * evidence must not be pushed out by a busy few days of everything else.
+ */
+const KEEP_LONGER_MS = 5 * 24 * 3_600_000;
 
 /** Items dated further ahead than this come from a broken clock. */
 const FUTURE_MS = 2 * 3_600_000;
@@ -70,7 +77,7 @@ const MAX_SOCKETS = 5000;
 const PACE = {
   watching: { sweepMs: 20_000, stretch: 1, batch: 16 },
   recent: { sweepMs: 60_000, stretch: 2, batch: 20 },
-  quiet: { sweepMs: 300_000, stretch: 5, batch: 32 },
+  quiet: { sweepMs: 300_000, stretch: 5, batch: 28 },
 } as const;
 
 const RECENT_MS = 30 * 60_000;
@@ -519,10 +526,10 @@ export class PulseHub extends DurableObject<Env> {
     for (const item of expired) next.delete(item.id);
     for (const [id, item] of merged) next.set(id, item);
     if (next.size > MAX_ITEMS) {
-      const oldest = [...next.values()]
-        .sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))
-        .slice(0, next.size - MAX_ITEMS);
-      for (const item of oldest) {
+      const worth = (i: NewsItem) =>
+        Date.parse(i.publishedAt) + (i.categories.some((c) => c === 'war' || c === 'disasters') ? KEEP_LONGER_MS : 0);
+      const least = [...next.values()].sort((a, b) => worth(a) - worth(b)).slice(0, next.size - MAX_ITEMS);
+      for (const item of least) {
         next.delete(item.id);
         dirty.add(hourOf(item.publishedAt));
       }

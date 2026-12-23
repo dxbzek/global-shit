@@ -155,6 +155,10 @@ const DIGEST = /\bin brief\b|\bbriefing\b|\broundup\b|\bround-up\b|\bwhat we kno
 const PROTEST = /\bprotest|\bmarch(es|ing)?\b|\bdemonstrat|\brally\b|\brallies\b|\bpicket|\bstrike action\b/i;
 const UNREST_ONLY = new Set(['clashes', 'clash']);
 
+/** What people are tried for, and the words that say this is about the trial. */
+const TRIED = new Set(['war crimes', 'atrocities', 'genocide', 'massacre', 'coup', 'war', 'militia', 'militants', 'rebels']);
+const COURT = /\b(?:court|sentenc\w+|convict\w*|trials?|tribunal|arrest\w*|charged|charges|prosecut\w+|jail\w*|judges?|extradit\w+|lawsuit|sues?|acquit\w*|pardon\w*|death row|ICC|ICJ)\b/i;
+
 /**
  * Trade disputes have truces too: "Can US and China maintain their brittle
  * truce in 2027?" The word needs another hostility term beside it.
@@ -167,7 +171,7 @@ const WEAK_ALONE = new Set(['truce']);
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ]torn\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
+  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -213,18 +217,26 @@ const HYPOTHETICAL =
 export const SUPRANATIONAL =
   /^(the )?(middle east|near east|far east|europe|africa|asia|north america|south america|latin america|central america|the americas|americas|eurasia|oceania|balkans|sahel|horn of africa|caucasus|south caucasus|gulf|persian gulf|arabian peninsula|levant|maghreb|west africa|east africa|central africa|southern africa|north africa|central asia|south asia|southeast asia|south east asia|east asia|western europe|eastern europe|pacific|indo[- ]pacific|mediterranean|red sea|black sea|baltics|scandinavia|west bank and gaza|global south|west|western world)$/i;
 
+const PROPER = "[A-Z][\\w'\u2019-]*(?: [A-Z][\\w'\u2019-]*){0,2}";
+// Many papers write headlines With Capitals, "Drone Strike On Kyiv" included.
+const either = (words: string) => words.replace(/\b[a-z]/g, (c) => `[${c.toUpperCase()}${c}]`);
+const OWNED = [
+  new RegExp(`(${PROPER})['\u2019]s ${either('(?:war|invasion|offensive|occupation)')}`, 'g'),
+  new RegExp(
+    either('(?:war|conflict|fighting|invasion|offensive|occupation|ceasefire|truce|shelling|bombing|attacks?|raids?|(?:air ?|drone |missile )?strikes?) (?:in|with|against|on|of) (?:the )?') +
+      `(${PROPER})`,
+    'g',
+  ),
+  new RegExp(`(${PROPER}) ${either('(?:war|conflict)')}\\b`, 'g'),
+];
+
 export function hostilityOwnerPhrases(title: string): string[] {
   const out: string[] = [];
   const add = (m: RegExpMatchArray | null, g = 1) => {
     const v = m?.[g]?.trim();
-    if (v && v.length > 2) out.push(v);
+    if (v && v.length > 2 && !/^(?:The|This|That|These|His|Her|Their|Our|Its|And|How|Why|What|When|After|Amid|Since)$/.test(v)) out.push(v);
   };
-  const PROPER = "[A-Z][\\w'\u2019-]*(?: [A-Z][\\w'\u2019-]*){0,2}";
-  for (const re of [
-    new RegExp(`(${PROPER})['\u2019]s (?:war|invasion|offensive|occupation)`, 'g'),
-    new RegExp(`(?:war|conflict|fighting|invasion|offensive|occupation|ceasefire|truce|shelling|bombing|(?:air ?|drone |missile )?strikes?) (?:in|with|against|on|of) (?:the )?(${PROPER})`, 'g'),
-    new RegExp(`(${PROPER}) (?:war|conflict)\\b`, 'g'),
-  ]) {
+  for (const re of OWNED) {
     for (const m of title.matchAll(re)) add(m);
   }
   return out;
@@ -247,6 +259,8 @@ export function activeHostilityTerms(title: string): string[] {
     (term) => text.includes(` ${term} `) || text.includes(` ${term}s `),
   );
 
+  // A trial for them is news about a court, however long after the fact.
+  if (hits.length && hits.every((h) => TRIED.has(h)) && COURT.test(title)) return [];
   // Civil unrest reported only as "clashes" is not armed conflict.
   if (hits.length && hits.every((h) => UNREST_ONLY.has(h)) && PROTEST.test(title)) return [];
 

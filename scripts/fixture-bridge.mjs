@@ -20,6 +20,7 @@
  *   GET  /hits     request counts per upstream URL, with 304s counted apart
  */
 
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { argv } from 'node:process';
@@ -144,8 +145,16 @@ const SINGLES = [
   'www.thehindu.com',
 ];
 
+/** Everybody else the worker reads. Each answers, with nothing worth keeping. */
+const OTHERS = new Set(
+  [...readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8').matchAll(/https:\/\/([^/'\s]+)\/[^'\s]*'/g)]
+    .map((m) => m[1])
+    .filter((host) => !HOSTS.includes(host) && !SINGLES.includes(host) && host !== 'www.youtube.com'),
+);
+
 /** The entries one upstream carries, newest first. */
 function entriesFor(host) {
+  if (OTHERS.has(host)) return [{ titles: [], at: START - 300 * MIN, title: 'Notes from a sample outlet (sample)', summary: 'One quiet item.' }];
   if (SINGLES.includes(host)) {
     const n = SINGLES.indexOf(host);
     return [
@@ -301,7 +310,7 @@ function answer(target) {
       .map((e) => ({ title: `Press conference: ${e.titles[0]}`, at: e.at + 25 * MIN, url: `https://www.youtube.com/watch?v=${slug(e.titles[0]).slice(0, 11)}` }));
     return ['application/atom+xml', atom('Sample channel', entries)];
   }
-  if (HOSTS.includes(host) || SINGLES.includes(host)) return ['application/rss+xml', rss(host)];
+  if (HOSTS.includes(host) || SINGLES.includes(host) || OTHERS.has(host)) return ['application/rss+xml', rss(host)];
   return null;
 }
 

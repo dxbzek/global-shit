@@ -12,6 +12,14 @@ export interface FeedDef {
   outlet: Outlet;
   /** 'news' for text reporting; 'tv' for broadcaster video channels. */
   sourceType: 'news' | 'tv';
+  /** Seconds between polls, where the usual three minutes is oftener than it needs. */
+  every?: number;
+  /**
+   * Which of its reports to keep, for an outlet that runs much besides world
+   * news. `subject`: those about one of the subjects readers can filter by, which
+   * leaves out sport and celebrities. `place`: those that also name a country.
+   */
+  only?: 'subject' | 'place';
   /** Feeds that only ever carry one topic pre-tag their items. */
   forceCategory?: string;
   /**
@@ -42,10 +50,13 @@ const O = (domain: string, name: string, owner: string, country: string | null):
  *   - Associated Press has no public RSS feed; third-party relays for it were
  *     unreliable.
  *   - ReliefWeb's RSS returns 406 "Blocked due to bot activity".
- *   - CBC's world feed timed out on every attempt, direct and relayed.
+ *   - Al Arabiya, Arab News, The New Arab, The Times of Israel, The Jordan
+ *     Times, Ahram, Daily Sabah and others refuse automated readers with a 403.
+ *     The README lists them.
+ *   - CNN, The Peninsula, Rudaw, Nation and The Jakarta Post publish no feed.
  * Adding an outlet means adding one entry here plus a probe in the harness.
  */
-export const NEWS_FEEDS: FeedDef[] = [
+const MAIN_FEEDS: FeedDef[] = [
   // One outlet publishes many sections, and a single "world" feed misses most
   // of what it runs. These all resolve to the same Outlet objects, so adding
   // them widens coverage without inflating the independent-owner count that
@@ -123,6 +134,166 @@ export const NEWS_FEEDS: FeedDef[] = [
   { id: 'dailymaverick', url: 'https://www.dailymaverick.co.za/dmrss/', outlet: O('dailymaverick.co.za', 'Daily Maverick', 'Daily Maverick', 'ZA'), sourceType: 'news' },
   { id: 'mercopress', url: 'https://en.mercopress.com/rss/', outlet: O('mercopress.com', 'MercoPress', 'MercoPress', 'UY'), sourceType: 'news' },
 ];
+
+const wide = (id: string, url: string, outlet: Outlet): FeedDef => ({ id, url, outlet, sourceType: 'news', every: 300, only: 'subject' });
+const local = (id: string, url: string, outlet: Outlet): FeedDef => ({ id, url, outlet, sourceType: 'news', every: 900, only: 'place' });
+
+/**
+ * One feed from each of the larger outlets that cover the world, or their whole
+ * region, from somewhere. An owner is named only where it is known; an outlet
+ * that is its own owner, or whose owner could not be established, has its own name.
+ */
+const WORLD_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
+  wide('aawsat', 'https://english.aawsat.com/feed', O('aawsat.com', 'Asharq Al-Awsat', 'Saudi Research and Media Group', 'SA')),
+  wide('thenational', 'https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml', O('thenationalnews.com', 'The National', 'International Media Investments', 'AE')),
+  wide('gulfnews', 'https://gulfnews.com/stories.rss', O('gulfnews.com', 'Gulf News', 'Al Nisr Publishing', 'AE')),
+  wide('khaleejtimes', 'https://www.khaleejtimes.com/stories.rss', O('khaleejtimes.com', 'Khaleej Times', 'Galadari Brothers', 'AE')),
+  wide('almonitor', 'https://www.al-monitor.com/rss', O('al-monitor.com', 'Al-Monitor', 'Al-Monitor', 'US')),
+  wide('iranintl', 'https://www.iranintl.com/en/feed', O('iranintl.com', 'Iran International', 'Volant Media', 'GB')),
+  wide('haaretz', 'https://www.haaretz.com/srv/haaretz-latest-headlines', O('haaretz.com', 'Haaretz', 'M. DuMont Schauberg / Schocken', 'IL')),
+  wide('jpost', 'https://www.jpost.com/rss/rssfeedsfrontpage.aspx', O('jpost.com', 'The Jerusalem Post', 'Jerusalem Post Group', 'IL')),
+  wide('hurriyet', 'https://www.hurriyetdailynews.com/rss/news', O('hurriyetdailynews.com', 'Hürriyet Daily News', 'Demirören Holding', 'TR')),
+  // North America
+  wide('washpost', 'https://feeds.washingtonpost.com/rss/world', O('washingtonpost.com', 'The Washington Post', 'Nash Holdings', 'US')),
+  wide('wsj', 'https://feeds.content.dowjones.io/public/rss/RSSWorldNews', O('wsj.com', 'The Wall Street Journal', 'News Corp', 'US')),
+  wide('bloomberg', 'https://www.bloomberg.com/feeds/politics/news.rss', O('bloomberg.com', 'Bloomberg', 'Bloomberg L.P.', 'US')),
+  wide('foxnews', 'https://moxie.foxnews.com/google-publisher/world.xml', O('foxnews.com', 'Fox News', 'Fox Corporation', 'US')),
+  wide('nbcnews', 'https://feeds.nbcnews.com/nbcnews/public/world', O('nbcnews.com', 'NBC News', 'Comcast', 'US')),
+  wide('latimes', 'https://www.latimes.com/world-nation/rss2.0.xml', O('latimes.com', 'Los Angeles Times', 'Nant Capital', 'US')),
+  wide('time', 'https://time.com/feed/', O('time.com', 'TIME', 'Time USA', 'US')),
+  wide('cbc-world', 'https://www.cbc.ca/webfeed/rss/rss-world', O('cbc.ca', 'CBC News', 'CBC/Radio-Canada', 'CA')),
+  wide('globeandmail', 'https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/world/?outputType=xml', O('theglobeandmail.com', 'The Globe and Mail', 'Woodbridge', 'CA')),
+  // Europe
+  wide('ft-world', 'https://www.ft.com/world?format=rss', O('ft.com', 'Financial Times', 'Nikkei', 'GB')),
+  wide('rfi', 'https://www.rfi.fr/en/rss', O('rfi.fr', 'RFI', 'France Medias Monde', 'FR')),
+  wide('elpais', 'https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada', O('elpais.com', 'El País', 'PRISA', 'ES')),
+  wide('ansa', 'https://www.ansa.it/english/news/english_nr_rss.xml', O('ansa.it', 'ANSA', 'ANSA', 'IT')),
+  wide('swissinfo', 'https://cdn.prod.swi-services.ch/rss/eng/rssxml/latest-news/rss', O('swissinfo.ch', 'Swissinfo', 'SRG SSR', 'CH')),
+  wide('rte-world', 'https://www.rte.ie/feeds/rss/?index=/news/world/', O('rte.ie', 'RTÉ News', 'RTÉ', 'IE')),
+  wide('meduza', 'https://meduza.io/rss/en/all', O('meduza.io', 'Meduza', 'Meduza', 'LV')),
+  wide('moscowtimes', 'https://www.themoscowtimes.com/rss/news', O('themoscowtimes.com', 'The Moscow Times', 'The Moscow Times', 'NL')),
+  wide('rferl', 'https://www.rferl.org/api/epiqq', O('rferl.org', 'RFE/RL', 'United States Agency for Global Media', 'CZ')),
+  wide('kyivpost', 'https://www.kyivpost.com/feed', O('kyivpost.com', 'Kyiv Post', 'Kyiv Post', 'UA')),
+  // Asia and the Pacific
+  wide('straitstimes', 'https://www.straitstimes.com/news/world/rss.xml', O('straitstimes.com', 'The Straits Times', 'SPH Media', 'SG')),
+  wide('ndtv-world', 'https://feeds.feedburner.com/ndtvnews-world-news', O('ndtv.com', 'NDTV', 'Adani Group', 'IN')),
+  wide('indianexpress', 'https://indianexpress.com/section/world/feed/', O('indianexpress.com', 'The Indian Express', 'The Indian Express Group', 'IN')),
+  wide('dawn', 'https://www.dawn.com/feeds/home', O('dawn.com', 'Dawn', 'Dawn Media Group', 'PK')),
+  wide('diplomat', 'https://thediplomat.com/feed/', O('thediplomat.com', 'The Diplomat', 'The Diplomat', 'US')),
+  wide('smh-world', 'https://www.smh.com.au/rss/world.xml', O('smh.com.au', 'The Sydney Morning Herald', 'Nine Entertainment', 'AU')),
+  wide('nzherald', 'https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/world/?outputType=xml&_website=nzh', O('nzherald.co.nz', 'The New Zealand Herald', 'NZME', 'NZ')),
+  wide('rnz-pacific', 'https://www.rnz.co.nz/rss/pacific.xml', O('rnz.co.nz', 'RNZ', 'Radio New Zealand', 'NZ')),
+  // Africa
+  wide('africanews', 'https://www.africanews.com/feed/rss', O('africanews.com', 'Africanews', 'Euronews', 'CG')),
+  wide('theafricareport', 'https://www.theafricareport.com/feed/', O('theafricareport.com', 'The Africa Report', 'Jeune Afrique Media Group', 'FR')),
+  wide('newhumanitarian', 'https://www.thenewhumanitarian.org/rss/all.xml', O('thenewhumanitarian.org', 'The New Humanitarian', 'The New Humanitarian', 'CH')),
+];
+
+/**
+ * National outlets, for the many countries the outlets above seldom report from.
+ * A government that owns one is named as its owner, so that readers can see it.
+ */
+const LOCAL_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
+  local('gulftimes', 'https://www.gulf-times.com/rssFeed/0', O('gulf-times.com', 'Gulf Times', 'Gulf Publishing and Printing', 'QA')),
+  local('kuwaittimes', 'https://kuwaittimes.com/rssfeed/0/', O('kuwaittimes.com', 'Kuwait Times', 'Kuwait Times', 'KW')),
+  local('saudigazette', 'https://saudigazette.com.sa/rssFeed/0', O('saudigazette.com.sa', 'Saudi Gazette', 'Okaz Organization', 'SA')),
+  local('timesofoman', 'https://timesofoman.com/feed', O('timesofoman.com', 'Times of Oman', 'Muscat Media Group', 'OM')),
+  local('newsofbahrain', 'https://www.newsofbahrain.com/rss/en.xml', O('newsofbahrain.com', 'News of Bahrain', 'News of Bahrain', 'BH')),
+  local('jordannews', 'https://www.jordannews.jo/rss', O('jordannews.jo', 'Jordan News', 'Jordan News', 'JO')),
+  local('naharnet', 'https://www.naharnet.com/tags/lebanon/en/feed.atom', O('naharnet.com', 'Naharnet', 'Naharnet', 'LB')),
+  local('iraqinews', 'https://www.iraqinews.com/feed/', O('iraqinews.com', 'Iraqi News', 'Iraqi News', 'IQ')),
+  local('enabbaladi', 'https://english.enabbaladi.net/feed/', O('enabbaladi.net', 'Enab Baladi', 'Enab Baladi', 'SY')),
+  local('turkishminute', 'https://www.turkishminute.com/feed/', O('turkishminute.com', 'Turkish Minute', 'Turkish Minute', 'TR')),
+  local('dailynewsegypt', 'https://dailynewsegypt.com/feed/', O('dailynewsegypt.com', 'Daily News Egypt', 'Daily News Egypt', 'EG')),
+  local('egyptindependent', 'https://www.egyptindependent.com/feed/', O('egyptindependent.com', 'Egypt Independent', 'Al-Masry Al-Youm', 'EG')),
+  local('libyaherald', 'https://libyaherald.com/feed/', O('libyaherald.com', 'Libya Herald', 'Libya Herald', 'LY')),
+  local('hespress', 'https://en.hespress.com/feed', O('hespress.com', 'Hespress', 'Hespress', 'MA')),
+  // Africa
+  local('standardke', 'https://www.standardmedia.co.ke/rss/headlines.php', O('standardmedia.co.ke', 'The Standard (Kenya)', 'Standard Group', 'KE')),
+  local('capitalfm', 'https://capitalfm.africa/news/feed/', O('capitalfm.africa', 'Capital FM', 'Capital Group', 'KE')),
+  local('citizen-tz', 'https://www.thecitizen.co.tz/tanzania/rss.xml', O('thecitizen.co.tz', 'The Citizen', 'Nation Media Group', 'TZ')),
+  local('ktpress', 'https://www.ktpress.rw/feed/', O('ktpress.rw', 'KT Press', 'Kigali Today', 'RW')),
+  local('reporterethiopia', 'https://www.thereporterethiopia.com/feed/', O('thereporterethiopia.com', 'The Reporter', 'Media and Communications Center', 'ET')),
+  local('garowe', 'https://www.garoweonline.com/feed/en', O('garoweonline.com', 'Garowe Online', 'Garowe Online', 'SO')),
+  local('dabanga', 'https://www.dabangasudan.org/en/all-news/feed', O('dabangasudan.org', 'Radio Dabanga', 'Radio Dabanga', 'SD')),
+  local('radiotamazuj', 'https://www.radiotamazuj.org/en/feed', O('radiotamazuj.org', 'Radio Tamazuj', 'Radio Tamazuj', 'SS')),
+  local('eyeradio', 'https://eyeradio.org/feed/', O('eyeradio.org', 'Eye Radio', 'Eye Radio', 'SS')),
+  local('punch', 'https://rss.punchng.com/v1/category/latest_news', O('punchng.com', 'Punch', 'Punch Nigeria', 'NG')),
+  local('vanguard', 'https://www.vanguardngr.com/feed/', O('vanguardngr.com', 'Vanguard', 'Vanguard Media', 'NG')),
+  local('channelstv', 'https://www.channelstv.com/feed/', O('channelstv.com', 'Channels Television', 'Channels Media Group', 'NG')),
+  local('myjoyonline', 'https://www.myjoyonline.com/feed/', O('myjoyonline.com', 'MyJoyOnline', 'Multimedia Group', 'GH')),
+  local('frontpageafrica', 'https://frontpageafricaonline.com/feed/', O('frontpageafricaonline.com', 'FrontPage Africa', 'FrontPage Africa', 'LR')),
+  local('iol', 'https://iol.co.za/rss/', O('iol.co.za', 'IOL', 'Sekunjalo', 'ZA')),
+  local('newzimbabwe', 'https://www.newzimbabwe.com/feed/', O('newzimbabwe.com', 'New Zimbabwe', 'New Zimbabwe', 'ZW')),
+  local('lusakatimes', 'https://www.lusakatimes.com/feed/', O('lusakatimes.com', 'Lusaka Times', 'Lusaka Times', 'ZM')),
+  local('clubofmozambique', 'https://clubofmozambique.com/feed/', O('clubofmozambique.com', 'Club of Mozambique', 'Club of Mozambique', 'MZ')),
+  local('namibian', 'https://www.namibian.com.na/feed/', O('namibian.com.na', 'The Namibian', 'Namibia Media Trust', 'NA')),
+  // Asia and the Pacific
+  local('koreaherald', 'https://www.koreaherald.com/rss/newsAll', O('koreaherald.com', 'The Korea Herald', 'Herald Corporation', 'KR')),
+  local('koreatimes', 'https://feed.koreatimes.co.kr/k/allnews.xml', O('koreatimes.co.kr', 'The Korea Times', 'Hankook Ilbo', 'KR')),
+  local('nknews', 'https://www.nknews.org/feed/', O('nknews.org', 'NK News', 'Korea Risk Group', 'KR')),
+  local('dailynk', 'https://www.dailynk.com/english/feed/', O('dailynk.com', 'Daily NK', 'Daily NK', 'KR')),
+  local('mainichi', 'https://mainichi.jp/rss/etc/english_latest.rss', O('mainichi.jp', 'The Mainichi', 'Mainichi Newspapers', 'JP')),
+  local('focustaiwan', 'https://feeds.feedburner.com/rsscna/engnews', O('focustaiwan.tw', 'Focus Taiwan', 'Central News Agency', 'TW')),
+  local('hkfp', 'https://hongkongfp.com/feed/', O('hongkongfp.com', 'Hong Kong Free Press', 'Hong Kong Free Press', 'HK')),
+  local('inquirer', 'https://www.inquirer.net/fullfeed/', O('inquirer.net', 'Philippine Daily Inquirer', 'Inquirer Group', 'PH')),
+  local('rappler', 'https://www.rappler.com/feed/', O('rappler.com', 'Rappler', 'Rappler', 'PH')),
+  local('philstar', 'https://www.philstar.com/rss/headlines', O('philstar.com', 'The Philippine Star', 'PhilStar Media Group', 'PH')),
+  local('vnexpress', 'https://e.vnexpress.net/rss/news.rss', O('vnexpress.net', 'VnExpress', 'FPT', 'VN')),
+  local('bangkokpost', 'https://www.bangkokpost.com/rss/data/topstories.xml', O('bangkokpost.com', 'Bangkok Post', 'Post Publishing', 'TH')),
+  local('malaymail', 'https://www.malaymail.com/feed/rss/malaysia', O('malaymail.com', 'Malay Mail', 'Malay Mail', 'MY')),
+  local('antara', 'https://en.antaranews.com/rss/news.xml', O('antaranews.com', 'Antara', 'Indonesian Government', 'ID')),
+  local('phnompenhpost', 'https://phnompenhpost.com/feed/', O('phnompenhpost.com', 'The Phnom Penh Post', 'The Phnom Penh Post', 'KH')),
+  local('laotiantimes', 'https://laotiantimes.com/feed/', O('laotiantimes.com', 'The Laotian Times', 'The Laotian Times', 'LA')),
+  local('irrawaddy', 'https://www.irrawaddy.com/feed', O('irrawaddy.com', 'The Irrawaddy', 'The Irrawaddy', 'MM')),
+  local('dvb', 'https://english.dvb.no/feed/', O('dvb.no', 'DVB', 'Democratic Voice of Burma', 'MM')),
+  local('adaderana', 'https://adaderana.lk/rss.xml', O('adaderana.lk', 'Ada Derana', 'Ada Derana', 'LK')),
+  local('onlinekhabar', 'https://english.onlinekhabar.com/feed', O('onlinekhabar.com', 'Onlinekhabar', 'Onlinekhabar', 'NP')),
+  local('tribunepk', 'https://tribune.com.pk/feed/home', O('tribune.com.pk', 'The Express Tribune', 'Express Media Group', 'PK')),
+  local('geo', 'https://www.geo.tv/rss/1/1', O('geo.tv', 'Geo News', 'Jang Media Group', 'PK')),
+  local('khaama', 'https://www.khaama.com/feed/', O('khaama.com', 'Khaama Press', 'Khaama Press', 'AF')),
+  local('amutv', 'https://amu.tv/feed/', O('amu.tv', 'Amu TV', 'Amu TV', 'AF')),
+  local('postcourier', 'https://www.postcourier.com.pg/feed/', O('postcourier.com.pg', 'Post-Courier', 'News Corp', 'PG')),
+  // Central Asia and the Caucasus
+  local('astanatimes', 'https://astanatimes.com/feed/', O('astanatimes.com', 'The Astana Times', 'The Astana Times', 'KZ')),
+  local('timesca', 'https://timesca.com/feed/', O('timesca.com', 'The Times of Central Asia', 'The Times of Central Asia', 'KZ')),
+  local('kunuz', 'https://kun.uz/news/rss?lang=en', O('kun.uz', 'Kun.uz', 'Kun.uz', 'UZ')),
+  local('gazetauz', 'https://www.gazeta.uz/en/rss/', O('gazeta.uz', 'Gazeta.uz', 'Gazeta.uz', 'UZ')),
+  local('asiaplus', 'https://asiaplus.news/en/feed/', O('asiaplus.news', 'Asia-Plus', 'Asia-Plus', 'TJ')),
+  local('ocmedia', 'https://oc-media.org/feed/', O('oc-media.org', 'OC Media', 'OC Media', 'GE')),
+  local('civilge', 'https://civil.ge/feed', O('civil.ge', 'Civil Georgia', 'Civil Georgia', 'GE')),
+  local('hetq', 'https://hetq.am/en/rss', O('hetq.am', 'Hetq', 'Hetq', 'AM')),
+  // Europe
+  local('notespoland', 'https://notesfrompoland.com/feed/', O('notesfrompoland.com', 'Notes from Poland', 'Notes from Poland', 'PL')),
+  local('balkaninsight', 'https://balkaninsight.com/feed/', O('balkaninsight.com', 'Balkan Insight', 'Balkan Investigative Reporting Network', 'BA')),
+  local('romaniainsider', 'https://www.romania-insider.com/feed', O('romania-insider.com', 'Romania Insider', 'Romania Insider', 'RO')),
+  local('moldovalive', 'https://moldovalive.md/feed/', O('moldovalive.md', 'Moldova Live', 'Moldova Live', 'MD')),
+  local('err', 'https://news.err.ee/rss', O('err.ee', 'ERR News', 'ERR', 'EE')),
+  local('lrt', 'https://www.lrt.lt/en/news-in-english?rss', O('lrt.lt', 'LRT English', 'LRT', 'LT')),
+  local('yle', 'https://yle.fi/rss/news', O('yle.fi', 'Yle News', 'Yle', 'FI')),
+  local('cphpost', 'https://cphpost.dk/feed/', O('cphpost.dk', 'The Copenhagen Post', 'The Copenhagen Post', 'DK')),
+  local('icelandreview', 'https://www.icelandreview.com/feed/', O('icelandreview.com', 'Iceland Review', 'Iceland Review', 'IS')),
+  local('dutchnews', 'https://www.dutchnews.nl/feed/', O('dutchnews.nl', 'DutchNews', 'DutchNews', 'NL')),
+  local('hungarytoday', 'https://hungarytoday.hu/feed/', O('hungarytoday.hu', 'Hungary Today', 'Hungary Today', 'HU')),
+  local('greekreporter', 'https://greekreporter.com/feed/', O('greekreporter.com', 'Greek Reporter', 'Greek Reporter', 'GR')),
+  local('portugalnews', 'https://www.theportugalnews.com/rss', O('theportugalnews.com', 'The Portugal News', 'The Portugal News', 'PT')),
+  // Latin America and the Caribbean
+  local('batimes', 'https://www.batimes.com.ar/feed', O('batimes.com.ar', 'Buenos Aires Times', 'Grupo Perfil', 'AR')),
+  local('baherald', 'https://buenosairesherald.com/feed', O('buenosairesherald.com', 'Buenos Aires Herald', 'Buenos Aires Herald', 'AR')),
+  local('agenciabrasil', 'https://agenciabrasil.ebc.com.br/en/rss/ultimasnoticias/feed.xml', O('agenciabrasil.ebc.com.br', 'Agência Brasil', 'Brazilian Government', 'BR')),
+  local('riotimes', 'https://www.riotimesonline.com/feed/', O('riotimesonline.com', 'The Rio Times', 'The Rio Times', 'BR')),
+  local('mexiconews', 'https://mexiconewsdaily.com/feed/', O('mexiconewsdaily.com', 'Mexico News Daily', 'Mexico News Daily', 'MX')),
+  local('andina', 'https://andina.pe/ingles/rss.aspx', O('andina.pe', 'Andina', 'Peruvian Government', 'PE')),
+  local('colombiareports', 'https://colombiareports.com/feed/', O('colombiareports.com', 'Colombia Reports', 'Colombia Reports', 'CO')),
+  local('caracaschronicles', 'https://www.caracaschronicles.com/feed/', O('caracaschronicles.com', 'Caracas Chronicles', 'Caracas Chronicles', 'VE')),
+  local('ticotimes', 'https://ticotimes.net/feed', O('ticotimes.net', 'The Tico Times', 'The Tico Times', 'CR')),
+  local('insightcrime', 'https://insightcrime.org/feed/', O('insightcrime.org', 'InSight Crime', 'InSight Crime', 'US')),
+  local('havanatimes', 'https://havanatimes.org/feed/', O('havanatimes.org', 'Havana Times', 'Havana Times', 'CU')),
+  local('haitiantimes', 'https://haitiantimes.com/feed/', O('haitiantimes.com', 'The Haitian Times', 'The Haitian Times', 'HT')),
+  local('jamaicaobserver', 'https://www.jamaicaobserver.com/feed/', O('jamaicaobserver.com', 'Jamaica Observer', 'Jamaica Observer', 'JM')),
+];
+
+export const NEWS_FEEDS: readonly FeedDef[] = [...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS];
 
 /**
  * Broadcaster channels. These supply titles and links to video only, never

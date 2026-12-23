@@ -48,7 +48,7 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 4;
+export const LABELS_VERSION = 5;
 
 /** Applies the current rules to a stored item. */
 export function relabel(item: NewsItem): NewsItem {
@@ -110,7 +110,7 @@ function toNewsItem(
 
 /**
  * The fastest-moving of the verified feeds. They are asked every minute; the
- * rest every three, which is as often as most of them publish.
+ * rest every three, unless their entry says otherwise.
  */
 const HOT_FEED_IDS = new Set(['bbc-top', 'bbc-world', 'aljazeera-all', 'guardian-intl', 'guardian-world', 'france24']);
 
@@ -119,16 +119,20 @@ const feedSource = (feed: FeedDef): LiveSource => ({
   name: feed.outlet.name,
   url: () => feed.url,
   headers: { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
-  every: feed.sourceType === 'tv' ? 300 : HOT_FEED_IDS.has(feed.id) ? 60 : 180,
+  every: feed.every ?? (feed.sourceType === 'tv' ? 300 : HOT_FEED_IDS.has(feed.id) ? 60 : 180),
   conditional: true,
   retries: feed.retries,
   retryStatuses: feed.retryStatuses,
   parse: (xml) => ({
     items: parseFeed(xml)
       .map((entry) => toNewsItem(entry, feed))
-      .filter((item): item is NewsItem => item !== null),
+      .filter((item): item is NewsItem => item !== null && travels(item, feed.only)),
   }),
 });
+
+/** Whether a report from an outlet that covers much besides means something elsewhere. */
+const travels = (item: NewsItem, only: FeedDef['only']): boolean =>
+  !only || (item.categories.length > 0 && (only === 'subject' || item.countries.length > 0));
 
 /**
  * Reddit, read through the Atom feed rather than the JSON API: the .json

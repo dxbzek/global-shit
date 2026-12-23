@@ -230,15 +230,25 @@ govern everything on screen.
 A country is marked at war or in conflict only when:
 
 - **a named conflict dataset says so** (UCDP, or ACLED if configured), or
-- **two or more independently owned news outlets** reported conflict there in
-  the last 7 days.
+- **two or more independently owned news outlets** reported fighting there in
+  the last 7 days, in more than one story. One incident is **tension**, unless
+  six or more owners report it.
 
 Each report is judged by its own headline. It counts only when that headline
 describes fighting, and for the country it places the fighting in. Deaths alone
 are not fighting: "killed in" and "death toll" once marked Peru as a conflict
 zone for a landslide and South Africa for bus crashes, so now something
-military has to have caused them. Threats, history and figures of speech do not
-count either. Four owners and eight reports make it "At war".
+military has to have caused them. Threats, history, trials and figures of
+speech do not count either.
+
+A headline about a war also names countries that are not in it, so where the
+fighting is comes from how the sentence is built (`worker/lib/where.ts`):
+"Canada says Russian drone strike damaged diplomatic accommodation in Kyiv" is
+about Ukraine, and somebody condemning an attack is not under attack.
+
+**"At war"** takes six owners and eight reports, and three owners whose
+headlines call it a war. Counting alone would only say how much of the world's
+press was watching.
 
 The panel always states which of the two produced the status, and lists the
 dataset rows or the outlets behind it. A country with neither reads **No data**.
@@ -253,9 +263,15 @@ itself a statement. Without a dataset, a quiet country reads **No data**, never
 Stories from many outlets are grouped into one item by headline similarity:
 the share of telling words two headlines have in common, with rare words
 ("Ebola") counting for more than common ones ("minister"), and different words
-for one thing ("truce", "ceasefire") counting as the same. Headlines set in
-different countries, or from one owner, have to be closer still, because a
-wrong grouping would claim a confirmation that does not exist.
+for one thing ("truce", "ceasefire") counting as the same. The first lines of
+each report count for or against: they join "Inside Trump's $25m deal" to
+"Trump sells Red Cross headquarters", and keep apart two events that happen to
+be worded alike. Headlines set in different countries, or from one owner, have
+to be closer still, because a wrong grouping would claim a confirmation that
+does not exist. So do two groups that already have several reports each.
+
+Once a group is made, any report that has little to do with the rest is taken
+out again, and the group goes by the headline that is most like all of them.
 
 A story is **confirmed** when two or more *independently owned* text-news
 outlets carried it. Outlets under the same owner cannot confirm each other, so
@@ -358,11 +374,24 @@ is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
-**News (RSS)** — BBC News, Al Jazeera, The Guardian, NPR, Deutsche Welle,
-France 24, UN News and South China Morning Post through several section feeds
-each, and about twenty more through one, from The Hindu and Yonhap to Premium
-Times and MercoPress. The list is `worker/lib/outlets.ts`. What matters for
-the two-owner rule is distinct owners, not feeds.
+**News (RSS)** — about 160 outlets in more than 90 countries, nearly all of them
+separately owned. The list is `worker/lib/outlets.ts`, in three parts:
+
+- **The main ones**, asked every three minutes. BBC News, Al Jazeera, The
+  Guardian, NPR, Deutsche Welle, France 24, UN News and South China Morning Post
+  through several section feeds each, and about twenty more through one.
+- **Papers of record and regional papers**, asked every five minutes: Asharq
+  Al-Awsat, The National, Gulf News, Khaleej Times, Al-Monitor, Haaretz, The
+  Washington Post, The Wall Street Journal, Bloomberg, the Financial Times, El
+  País, NDTV, The Straits Times, Africanews and others.
+- **National papers**, asked every fifteen minutes: Gulf Times, Kuwait Times,
+  Saudi Gazette, Times of Oman, News of Bahrain, Jordan News, Naharnet, Iraqi
+  News, and the same for Africa, Asia, Europe and Latin America.
+
+The last two run a good deal of sport, celebrity and local news, so only what is
+about one of the app's subjects is kept, and from national papers only what also
+names a country. What matters for the two-owner rule is distinct owners, not
+feeds.
 
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
@@ -409,8 +438,10 @@ Left out deliberately, rather than left in to fail quietly:
 | Reuters | No public RSS feed; `reutersagency.com` redirects to a dead endpoint |
 | Associated Press | No public RSS feed; third-party relays were unreliable |
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
-| CBC | World feed timed out on every attempt |
-| Politico Europe, Dawn, The Times of Israel, Arab News | Answer every request from Cloudflare with a bot challenge (403) |
+| Al Arabiya, Arab News, The New Arab, Arabian Business, Zawya, The Arab Weekly, Muscat Daily, Ahram, The Jordan Times, The Times of Israel, Morocco World News, Daily Sabah | Refuse automated readers (403) |
+| CNBC, The Telegraph, USA Today, Politico Europe | The same |
+| WAM, KUNA, QNA and BNA, the Gulf's state agencies | No feed that answers |
+| CNN, The Peninsula, Rudaw, Nation, The Jakarta Post | No feed, or one that stopped updating |
 | Stooq | Connection reset on every request |
 | Yahoo Finance | Returns 429 to any non-browser client. Working around a bot check to take data a service is refusing is not something this project does, so the EIA's figures are used instead |
 | EIA's own API | Refuses requests from Cloudflare with "Access Denied" before it reads the key, so the same figures are read from DataHub |
@@ -523,6 +554,7 @@ worker/
     status.ts       Conflict status derivation
     score.ts        Accuracy scoring and band gating
     outlets.ts      Feeds, outlet names and who owns whom
+    where.ts        Which country a headline puts the fighting in
 web/src/
   main.ts           Wires the reader, the news and the views together
   model.ts          The news on this page, kept current by the live connection
