@@ -19,7 +19,8 @@ const { outputFiles } = await build({
                export { categorize, activeHostilityTerms } from './worker/lib/categorize';
                export { whereFighting } from './worker/lib/where';
                export { clusterStories } from './worker/lib/dedupe';
-               export { deriveStatuses } from './worker/lib/status';`,
+               export { deriveStatuses } from './worker/lib/status';
+               export { buildRollup } from './worker/rollup';`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -27,7 +28,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses } = await import(
+const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -244,6 +245,21 @@ for (const group of SAME_WITH_SUMMARIES) {
   ];
   const all = clusterStories(RUSSIAN_BARRAGE.map(([t, summary, at], n) => ({ ...report(t, `outlet-${n}`, n), summary, publishedAt: `2026-12-23T${at}:00.000Z` })));
   check(all.length === 1, 'a report left out early joins its story once the story is known');
+}
+
+// Who counts as a separate voice, and when something happened.
+{
+  const unknown = (title, domain, n) => { const r = report(title, 'x', n); return { ...r, id: domain, outlet: { ...r.outlet, domain, name: domain, owner: `domain:${domain}` } }; };
+  const title = 'Trump warns proposed US chip export curbs to China could trigger trade war';
+  const [copies] = clusterStories([unknown(title, 'batonrougepost.com', 0), unknown(title, 'iraqsun.com', 1), unknown(title, 'irishsun.com', 2)]);
+  check(copies.outletCount === 1 && copies.confidence === 'single-source', 'sites whose owner is not known do not confirm each other');
+  const [backed] = clusterStories([unknown(title, 'batonrougepost.com', 0), unknown(title, 'iraqsun.com', 1), report(title, 'bbc', 2)]);
+  check(backed.outletCount === 2, 'together they count as one beside an outlet that is known');
+
+  const small = ['Harbour reopens in Peru', 'Teachers march in Lima, Peru', 'Peru signs lithium contract', 'Peru museum recovers stolen mask'];
+  const row = (via) => { const { countries, pulse } = buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null); return { rising: countries.get('PE').rising, reports: pulse.reduce((sum, p) => sum + p.reports, 0) }; };
+  check(row('bbc-world').rising && row('bbc-world').reports === 4, 'four stories within the hour are a rise');
+  check(!row('gdelt-doc').rising && row('gdelt-doc').reports === 0, 'four that a search found within the hour are not');
 }
 
 // Statuses, from the reports to the colour on the globe.

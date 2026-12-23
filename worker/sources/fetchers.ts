@@ -1,6 +1,6 @@
 import type { NewsItem, SourceHealth, SourceType } from '../types';
 import type { Quake } from '../../shared/live';
-import { NEWS_FEEDS, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
+import { NEWS_FEEDS, SEARCH_SOURCE, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
 import { categorize } from '../lib/categorize';
 import { matchCountries } from '../lib/match';
@@ -194,7 +194,7 @@ const GDELT_QUERIES = [
  * /api/health, but never breaks a sweep.
  */
 const gdeltSource: LiveSource = {
-  id: 'gdelt-doc',
+  id: SEARCH_SOURCE,
   name: 'GDELT DOC 2.0',
   url: (poll) =>
     'https://api.gdeltproject.org/api/v2/doc/doc?' +

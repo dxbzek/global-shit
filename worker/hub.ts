@@ -6,6 +6,7 @@ import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
 import { errorMessage, fetchIfChanged, type FetchOptions, type Validators } from './lib/http';
+import { SEARCH_SOURCE } from './lib/outlets';
 import { LABELS_VERSION, LIVE_SOURCES, relabel, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
 import { fetchLeaders, fetchRelations } from './sources/wikidata';
 import { fetchPrices } from './sources/markets';
@@ -495,10 +496,14 @@ export class PulseHub extends DurableObject<Env> {
 
         const was = merged.get(item.id) ?? this.items.get(item.id);
         if (was) {
-          if (was.via !== source.id) continue;
+          // An outlet's own feed says when it was published, and brings the
+          // summary and picture, so it takes over from the search.
+          const better = was.via === SEARCH_SOURCE && source.id !== SEARCH_SOURCE && item.sourceType === 'news';
+          if (was.via !== source.id && !better) continue;
           // Slightly ahead of now: keep the time it was first given here.
           const publishedAt = at > now ? was.publishedAt : item.publishedAt;
           if (
+            !better &&
             was.title === item.title &&
             was.summary === item.summary &&
             was.image === item.image &&

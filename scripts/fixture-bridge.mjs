@@ -14,7 +14,9 @@
  *   node scripts/fixture-bridge.mjs [port]
  *
  * Control endpoints, used by the realtime test:
- *   POST /inject   {"title": "...", "hosts": ["feeds.bbci.co.uk"], "summary": "..."}
+ *   POST /inject   {"title": "...", "hosts": ["feeds.bbci.co.uk"], "summary": "...", "ago": 0}
+ *                  ago is in minutes. Given to api.gdeltproject.org, the search
+ *                  finds it now, at the address France 24 will list it under.
  *   POST /quake    {"mag": 6.4, "place": "...", "lon": 0, "lat": 0}
  *   POST /fail     {"host": "feeds.npr.org", "status": 503}   status 0 clears it
  *   GET  /hits     request counts per upstream URL, with 304s counted apart
@@ -223,7 +225,10 @@ function gdelt() {
       sourcecountry: 'Singapore',
     }))
     .filter((_, i) => i % 3 === 0);
-  return { articles };
+  const found = events
+    .filter((e) => e.hosts?.includes('api.gdeltproject.org'))
+    .map((e) => ({ url: link('www.france24.com', { title: e.titles[0] }), title: e.titles[0], seendate: stamp(e.at), domain: 'france24.com', sourcecountry: 'France' }));
+  return { articles: [...found, ...articles] };
 }
 
 const quakes = [
@@ -318,9 +323,9 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
   try {
     if (req.method === 'POST' && url.pathname === '/inject') {
-      const { title, hosts = ['feeds.bbci.co.uk'], summary = 'Injected by the realtime test.' } = await readBody(req);
+      const { title, hosts = ['feeds.bbci.co.uk'], summary = 'Injected by the realtime test.', ago = 0 } = await readBody(req);
       if (!title) return json(res, { error: 'title is required' }, 400);
-      events.push({ at: Date.now(), titles: [`${title} (sample)`], summary, hosts });
+      events.push({ at: Date.now() - ago * MIN, titles: [`${title} (sample)`], summary, hosts });
       return json(res, { ok: true, events: events.length });
     }
     if (req.method === 'POST' && url.pathname === '/quake') {

@@ -275,7 +275,9 @@ Once a group is made, any report that has little to do with the rest is taken
 out again, and the group goes by the headline that is most like all of them.
 
 A story is **confirmed** when two or more *independently owned* text-news
-outlets carried it. Outlets under the same owner cannot confirm each other, so
+outlets carried it. Outlets whose owner is not known count as one between them,
+because a search for a story returns the same agency copy from many small sites.
+Outlets under the same owner cannot confirm each other, so
 wire copy reprinted across one group does not masquerade as corroboration.
 
 **Reddit is never confirmation.** It is carried as discussion, labelled as
@@ -289,7 +291,7 @@ with the total and shown in the UI:
 | Component | Max | What it measures |
 |---|---|---|
 | Independent outlets | 40 | Distinct ownership groups carrying the story |
-| Ownership known | 20 | Whether those owners are in the registry or inferred from the domain |
+| Ownership known | 20 | How many of the reports come from an outlet whose owner is known |
 | Conflict dataset | 15 | A named dataset corroborates the country and subject |
 | Freshness | 15 | Age of the newest report, decaying over 48h |
 | Placed and classified | 10 | Whether it resolved to a country and a category |
@@ -398,6 +400,10 @@ feeds.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
 HTTP 200, so a failure degrades coverage and is reported in `/api/health`
 rather than breaking a refresh.
+GDELT gives the time it found a report, not when it was published, so what it
+finds never counts towards the activity chart or towards a country "rising". If
+the outlet's own feed lists the same article, that copy takes over, with its
+own time, summary and picture.
 
 **Discussion** — Reddit r/worldnews, r/geopolitics, r/UpliftingNews, read
 through the Atom feeds. The `.json` endpoints return 403 to datacenter IPs.
@@ -602,8 +608,8 @@ hand-authored.
 - **"As it is published" means as feeds are updated.** The wires are asked once a
   minute while a page is open. An outlet that updates its feed late arrives
   late, and one asked every three to five minutes can be that far behind.
-- **Confirmation needs breadth.** GDELT is what brings in most second owners. If
-  it is rate-limited, expect more stories to read "Reported".
+- **Confirmation needs breadth.** A story that one outlet carries, or only sites
+  whose owner is not known, reads "Reported".
 - **Country tagging is keyword-based.** It matches names, capitals and
   demonyms, requiring a second signal for ambiguous ones (Turkey, Georgia,
   Chad). Every item shows which rule tagged it, under the score breakdown.

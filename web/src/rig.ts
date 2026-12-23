@@ -36,6 +36,8 @@ const MIN_HEIGHT = 180_000;
 const MAX_LAT = 1.45;
 /** How fast a flick dies away, in seconds. The same feel as a phone's scrolling. */
 const GLIDE = 0.34;
+/** How far the globe trails a finger, in seconds: enough to smooth a jumpy one. */
+const HAND = 0.028;
 /** About one turn every six minutes: present, not distracting. */
 const IDLE_TURN = 0.0175;
 /** Further than this between press and release is a drag, not a tap. */
@@ -377,7 +379,9 @@ export class Rig {
       const caught = this.busyBefore();
       this.take();
       this.anchor = null;
-      Object.assign(this.goal, this.view);
+      // What an earlier swipe has yet to show is kept, or a slow screen would
+      // lose ground to quick ones. Anything else stops where it is.
+      if (this.lag !== HAND) Object.assign(this.goal, this.view);
       this.trail = [];
       this.press = this.pointers.size === 1 ? { ...at(e), far: caught } : this.press && { ...this.press, far: true };
       this.startPinch();
@@ -396,7 +400,7 @@ export class Rig {
       this.pointers.set(e.pointerId, is);
       const after = this.middle();
 
-      this.lag = 0.028;
+      this.lag = HAND;
       if (this.pinch) {
         const gap = this.gap();
         if (gap > 0) this.goal.height = this.within(this.pinch.height * (this.pinch.gap / gap));
@@ -497,6 +501,6 @@ export class Rig {
     const speed = Math.hypot(east, north);
     const kept = speed > most ? most / speed : 1;
     this.glide = [east * kept, north * kept];
-    this.lag = 0.028;
+    this.lag = HAND;
   }
 }

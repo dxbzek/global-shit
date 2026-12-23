@@ -138,6 +138,10 @@ async function atDesk(browser) {
     await page.waitForTimeout(250);
     await page.mouse.up();
     must(!page.url().includes('c='), 'a drag was taken for a click');
+    // A click opens what is on screen, so the screen has to have caught up.
+    await page.evaluate(async () => {
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+    });
     const second = await pick();
     must(first !== second, `still ${first} after a drag`);
     await page.locator('#zoom-home').click();

@@ -1,5 +1,6 @@
 import type { NewsItem, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
+import { ownerCounted, SEARCH_SOURCE } from './outlets';
 
 /**
  * Collapses many outlets' coverage of one event into a single Story.
@@ -490,7 +491,8 @@ function toStory(cluster: Cluster): Story {
     (a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt),
   );
   const earliest = byTime[0]!;
-  const latest = byTime[byTime.length - 1]!;
+  // When a search found a report is not when anything happened.
+  const latest = byTime.filter((m) => m.via !== SEARCH_SOURCE).at(-1) ?? byTime.at(-1)!;
 
   // Prefer a text-news member as the canonical item, so a story's main link
   // is an article rather than a Reddit thread or a video.
@@ -503,7 +505,7 @@ function toStory(cluster: Cluster): Story {
    * TV entries are broadcast records; neither ever raises confidence.
    */
   const newsOwners = new Set(
-    members.filter((m) => m.sourceType === 'news').map((m) => m.outlet.owner),
+    members.filter((m) => m.sourceType === 'news').map((m) => ownerCounted(m.outlet)),
   );
   const confidence: Story['confidence'] = newsOwners.size >= 2 ? 'confirmed' : 'single-source';
 
@@ -552,6 +554,6 @@ function toStory(cluster: Cluster): Story {
 /** Distinct ownership groups among a story's text-news members. */
 export function independentOwners(story: Story): string[] {
   return [
-    ...new Set(story.items.filter((i) => i.sourceType === 'news').map((i) => i.outlet.owner)),
+    ...new Set(story.items.filter((i) => i.sourceType === 'news').map((i) => ownerCounted(i.outlet))),
   ];
 }

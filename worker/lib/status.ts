@@ -1,6 +1,7 @@
 import type { ConflictRecord, ConflictStatus, NewsItem, Provenance, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
 import { activeHostilityTerms } from './categorize';
+import { knownFirst, ownerCounted } from './outlets';
 import { whereFighting } from './where';
 
 /**
@@ -131,13 +132,14 @@ function* reports(stories: Story[], cutoff: number): Generator<[Story, NewsItem]
 function record(into: Map<string, Coverage>, iso2: string, story: Story, item: NewsItem, terms: string[] = []): void {
   let c = into.get(iso2);
   if (!c) into.set(iso2, (c = { owners: new Set(), stories: new Set(), reports: new Map(), terms: new Set(), callItWar: new Set() }));
-  c.owners.add(item.outlet.owner);
+  const owner = ownerCounted(item.outlet);
+  c.owners.add(owner);
   c.stories.add(story.id);
-  const key = `${story.id} ${item.outlet.owner}`;
+  const key = `${story.id} ${owner}`;
   // Items come newest first, so the first is the one to keep.
   if (!c.reports.has(key)) c.reports.set(key, item);
   for (const term of terms) c.terms.add(term);
-  if (terms.includes('war')) c.callItWar.add(item.outlet.owner);
+  if (terms.includes('war')) c.callItWar.add(owner);
 }
 
 /** The reports behind a status, newest first. */
@@ -212,7 +214,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
     const several = ev.stories.size >= CONFLICT_STORY_FLOOR || ev.owners.size >= WAR_OWNER_FLOOR;
     const status: ConflictStatus = war ? 'war' : armed && several ? 'conflict' : 'tension';
 
-    const outletList = [...ev.owners].slice(0, 4).join(', ');
+    const outletList = knownFirst(ev.owners).slice(0, 4).join(', ');
     const termList = [...ev.terms].slice(0, 4).join(', ');
 
     out.set(iso2, {
@@ -292,7 +294,7 @@ export function deriveTension(stories: Story[], already: Map<string, StatusResul
       evidence: cite(f, 6),
       reason:
         `No reporting of active hostilities. ${f.owners.size} independently owned outlets ` +
-        `(${[...f.owners].slice(0, 3).join(', ')}) reported diplomatic or border friction ` +
+        `(${knownFirst(f.owners).slice(0, 3).join(', ')}) reported diplomatic or border friction ` +
         `in ${f.stories.size} ${f.stories.size === 1 ? 'story' : 'stories'} over the last 7 days.`,
       conflictStories: 0,
     });

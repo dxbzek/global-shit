@@ -1,7 +1,7 @@
 import type { ConflictRecord, Story } from '../types';
 import type { Citation } from '../../shared/live';
 import { independentOwners } from './dedupe';
-import { isOwnerInferred } from './outlets';
+import { isOwnerInferred, knownFirst } from './outlets';
 
 /**
  * Accuracy scoring.
@@ -18,9 +18,8 @@ import { isOwnerInferred } from './outlets';
  *                       dominates, because independent corroboration is the
  *                       strongest signal available without reading the pieces.
  *   attribution (0-20)  Whether those outlets' ownership is known from the
- *                       registry or merely inferred from the domain. An
- *                       inferred owner means the independence check for that
- *                       outlet rests on the domain alone, so it scores lower.
+ *                       registry. All those whose owner is not known count
+ *                       as one towards breadth, and lower this as well.
  *   dataset (0-15)      A named conflict dataset corroborates the country and
  *                       subject. Only reachable for conflict stories.
  *   recency (0-15)      How fresh the newest report is. Decays over 48h.
@@ -97,7 +96,7 @@ export function scoreStory(
     detail:
       owners.length === 0
         ? 'No text-news outlet carried this; discussion or broadcast only.'
-        : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}: ${owners.slice(0, 5).join(', ')}${owners.length > 5 ? ', and others' : ''}.`,
+        : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}: ${knownFirst(owners).slice(0, 5).join(', ')}${owners.length > 5 ? ', and others' : ''}.`,
   });
 
   // --- attribution ---------------------------------------------------------
@@ -113,7 +112,7 @@ export function scoreStory(
     max: 20,
     detail: newsItems.length
       ? `${known.length} of ${newsItems.length} reports come from outlets with a known owner` +
-        (inferred ? `; ${inferred} had ownership inferred from the domain alone.` : '.')
+        (inferred > 1 ? `. The ${inferred} whose owner is not known count as one outlet between them.` : '.')
       : 'No text-news reports to attribute.',
   });
 

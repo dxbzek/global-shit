@@ -564,8 +564,8 @@ const FEED_BY_DOMAIN = new Map<string, Outlet>(
 
 /**
  * Resolves an arbitrary domain to an Outlet. Domains we have no ownership
- * record for become their own owner, which is stated in the UI so a reader
- * knows the independence check for that outlet rests on the domain alone.
+ * record for are named after the domain, and never confirm each other: see
+ * `ownerCounted`.
  */
 export function resolveOutlet(rawDomain: string, country: string | null = null): Outlet {
   const domain = rawDomain.replace(/^www\./, '').toLowerCase();
@@ -589,3 +589,24 @@ export function resolveOutlet(rawDomain: string, country: string | null = null):
 
 /** True when the ownership group is a guess derived from the domain. */
 export const isOwnerInferred = (outlet: Outlet): boolean => outlet.owner.startsWith('domain:');
+
+/**
+ * Who an outlet counts as when asking how many separate owners said something.
+ *
+ * Where the owner is not known, neither is whether two such outlets share one,
+ * and they often do: a search for one story returns the same agency copy from
+ * "Iraq Sun" and "New Jersey Telegraph", or from six local papers of one chain.
+ * So all of them together count as one.
+ */
+export const UNKNOWN_OWNER = 'sites whose owner is not known';
+export const ownerCounted = (outlet: Outlet): string => (isOwnerInferred(outlet) ? UNKNOWN_OWNER : outlet.owner);
+
+/** For naming some of a list of owners: the known ones first. */
+export const knownFirst = (owners: Iterable<string>): string[] =>
+  [...owners].sort((a, b) => Number(a === UNKNOWN_OWNER) - Number(b === UNKNOWN_OWNER));
+
+/**
+ * The one source that dates a report by when it was found, not when it was
+ * published. A hundred can be found in the same minute, which is not a surge.
+ */
+export const SEARCH_SOURCE = 'gdelt-doc';

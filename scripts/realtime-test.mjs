@@ -108,6 +108,22 @@ check('a second outlet updates the same story in place', Boolean(update), `${joi
 check('and confirms it', update?.confidence === 'confirmed', update?.accuracy.bandLabel);
 check('without announcing it as new again', Boolean(joined && !joined.added.includes(story?.id)));
 
+// --- found by the search, then listed by the paper itself --------------------
+
+const late = `Tuvalu ferry timetable ${Date.now().toString(36)}`;
+const report = async () =>
+  (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.includes(late));
+await post('/inject', { title: `${late} published`, hosts: ['api.gdeltproject.org'] });
+const found = await until(report, 20_000);
+await post('/inject', { title: `${late} published`, hosts: ['www.france24.com'], ago: 180 });
+const own = await until(async () => {
+  const s = await report();
+  return s && Date.now() - Date.parse(s.latestAt) > 170 * 60_000 ? s : null;
+}, 15_000);
+check("a paper's own feed corrects the time and brings the picture the search lacked",
+  Boolean(found && !found.image && own?.image) && own.id === found.id && own.citations.length === 1,
+  `${found ? 'found' : 'never found'}, ${own ? 'corrected' : 'not corrected'}`);
+
 // --- an earthquake ----------------------------------------------------------
 
 at = Date.now();

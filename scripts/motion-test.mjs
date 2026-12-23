@@ -85,6 +85,22 @@ const check = (n, c, d = '') => {
   check('a drag is not a tap', t.taps.length === 0);
 }
 {
+  // A slow screen may not have drawn the first swipe when the second begins.
+  const swipes = (between) => {
+    const t = make({ ...start });
+    for (let n = 0; n < 3; n++) {
+      t.fire('pointerdown', 415, 365);
+      for (let i = 1; i <= 8; i++) t.fire('pointermove', 415 - i * 10, 365);
+      if (between) t.run(300);
+      t.fire('pointerup', 335, 365);
+    }
+    t.run(600);
+    return (t.rig.view.lon - start.lon) * deg;
+  };
+  const [slow, fast] = [swipes(false), swipes(true)];
+  check('quick swipes add up on a slow screen', slow > 20 && Math.abs(slow - fast) < 1, `${slow.toFixed(1)} and ${fast.toFixed(1)} degrees`);
+}
+{
   const t = make({ ...start });
   const L = [];
   let l = t.rig.view.lon;

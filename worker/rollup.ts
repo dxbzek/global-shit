@@ -4,6 +4,7 @@ import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
 import { COUNTRY_LIST } from './lib/match';
+import { SEARCH_SOURCE } from './lib/outlets';
 
 /**
  * Turns raw items into everything the app serves.
@@ -63,9 +64,11 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
   for (const s of stories) {
     const age = now - Date.parse(s.latestAt);
     if (age > 24 * HOUR) continue;
+    const published = s.items.find((i) => i.via !== SEARCH_SOURCE)?.publishedAt;
+    const justNow = published !== undefined && now - Date.parse(published) <= HOUR;
     for (const iso of s.countries) {
       bump(day, iso);
-      if (age <= HOUR) bump(hour, iso);
+      if (justNow) bump(hour, iso);
     }
   }
 
@@ -112,6 +115,7 @@ function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
   const start = end - SLICES * SLICE_MS;
   const reports = new Array<number>(SLICES).fill(0);
   for (const item of items) {
+    if (item.via === SEARCH_SOURCE) continue;
     const at = Math.floor((Date.parse(item.publishedAt) - start) / SLICE_MS);
     if (at >= 0 && at < SLICES) reports[at]! += 1;
   }
