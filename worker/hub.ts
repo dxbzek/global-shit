@@ -75,12 +75,17 @@ const PACE = {
 
 const RECENT_MS = 30 * 60_000;
 
-/** Slow-moving datasets, refreshed beside the news loop, never inside it. */
+/**
+ * Slow-moving datasets, refreshed beside the news loop, never inside it.
+ *
+ * `from` names where one is read. Changing it asks the new source straight
+ * away, rather than after whatever wait the old one had earned by failing.
+ */
 const REFERENCE = {
-  prices: { every: 3600 },
-  conflicts: { every: 6 * 3600 },
-  leaders: { every: 12 * 3600 },
-  relations: { every: 12 * 3600 },
+  prices: { every: 3600, from: 'datahub' },
+  conflicts: { every: 6 * 3600, from: 'ucdp' },
+  leaders: { every: 12 * 3600, from: 'wikidata' },
+  relations: { every: 12 * 3600, from: 'wikidata' },
 } as const;
 type ReferenceId = keyof typeof REFERENCE;
 
@@ -128,7 +133,7 @@ const freshSource = (): SourceState => ({
 export class PulseHub extends DurableObject<Env> {
   private readonly store: HubStore;
   private readonly sources: Record<string, SourceState>;
-  private readonly reference: Record<string, { dueAt: number; failures: number }>;
+  private readonly reference: Record<string, { from?: string; dueAt: number; failures: number }>;
   private readonly meta: HubMeta;
   private quakes: Quake[];
   private leaders: Cached<Leader[]> | null;
@@ -316,7 +321,10 @@ export class PulseHub extends DurableObject<Env> {
     const checked = this.meta.checkedAt ? Date.parse(this.meta.checkedAt) : 0;
     const wanted = Math.max(now, checked + sweepMs);
     const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > wanted + 1000) await this.scheduleSweep(wanted);
+    // An alarm well past its time was lost, as happens when `wrangler dev` is
+    // restarted. Trusting it would stop the loop for good.
+    const lost = alarm === null || alarm < now - 10_000;
+    if (lost || alarm > wanted + 1000) await this.scheduleSweep(wanted);
     else this.nextSweepAt = alarm;
   }
 
@@ -583,7 +591,9 @@ export class PulseHub extends DurableObject<Env> {
     this.referencing = true;
     try {
       for (const id of Object.keys(REFERENCE) as ReferenceId[]) {
-        const state = (this.reference[id] ??= { dueAt: 0, failures: 0 });
+        const { from } = REFERENCE[id];
+        if (this.reference[id]?.from !== from) this.reference[id] = { from, dueAt: 0, failures: 0 };
+        const state = this.reference[id];
         if (state.dueAt > Date.now()) continue;
         let ok = false;
         try {
