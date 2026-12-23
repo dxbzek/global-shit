@@ -7,7 +7,9 @@
  * and forward behave the way a reader expects.
  */
 
-export type SortKey = 'newest' | 'reported' | 'relevant';
+import type { SortKey, StoryFilter } from '../../shared/live';
+
+export type { SortKey };
 
 export interface AppState {
   country: string | null;
@@ -16,12 +18,14 @@ export interface AppState {
   sourceTypes: string[];
   outlets: string[];
   statuses: string[];
-  /** Hours: 1, 24, 168, 720. */
+  /** Hours: 1, 24 or 168. */
   since: number;
   sort: SortKey;
   minScore: number | null;
   confirmedOnly: boolean;
   search: string;
+  /** Only stories about countries on this browser's watchlist. */
+  watching: boolean;
   /** Country list ordering in the rail. */
   countrySort: 'name' | 'status' | 'news';
 }
@@ -38,6 +42,7 @@ export const DEFAULT_STATE: AppState = {
   minScore: null,
   confirmedOnly: false,
   search: '',
+  watching: false,
   countrySort: 'status',
 };
 
@@ -56,10 +61,11 @@ const PARAM = {
   minScore: 'score',
   confirmedOnly: 'confirmed',
   search: 'q',
+  watching: 'watching',
   countrySort: 'csort',
 } as const satisfies Record<keyof AppState, string>;
 
-const VALID_SINCE = new Set([1, 24, 168, 720]);
+const VALID_SINCE = new Set([1, 24, 168]);
 const VALID_SORT = new Set<SortKey>(['newest', 'reported', 'relevant']);
 const VALID_COUNTRY_SORT = new Set(['name', 'status', 'news']);
 
@@ -90,6 +96,7 @@ export function readState(search = window.location.search): AppState {
     minScore: Number.isFinite(score) && score > 0 ? Math.min(100, score) : null,
     confirmedOnly: p.get(PARAM.confirmedOnly) === '1',
     search: p.get(PARAM.search) ?? '',
+    watching: p.get(PARAM.watching) === '1',
     countrySort: csort && VALID_COUNTRY_SORT.has(csort)
       ? (csort as AppState['countrySort'])
       : DEFAULT_STATE.countrySort,
@@ -109,6 +116,7 @@ export function toSearch(state: AppState): string {
   if (state.minScore != null) p.set(PARAM.minScore, String(state.minScore));
   if (state.confirmedOnly) p.set(PARAM.confirmedOnly, '1');
   if (state.search) p.set(PARAM.search, state.search);
+  if (state.watching) p.set(PARAM.watching, '1');
   if (state.countrySort !== DEFAULT_STATE.countrySort) p.set(PARAM.countrySort, state.countrySort);
   const s = p.toString();
   return s ? `?${s}` : '';
@@ -145,13 +153,7 @@ export class Store {
     const previous = this.state;
     const next = { ...this.state, ...patch };
     const search = toSearch(next);
-    if (search === toSearch(previous) ) {
-      // Nothing shareable changed; skip the history write but still notify,
-      // since non-URL-backed internals may have moved.
-      this.state = next;
-      this.emit(previous);
-      return;
-    }
+    if (search === toSearch(previous)) return;
     this.state = next;
     const url = `${window.location.pathname}${search}`;
     if (push) window.history.pushState(null, '', url);
@@ -172,6 +174,7 @@ export class Store {
       minScore: null,
       confirmedOnly: false,
       search: '',
+      watching: false,
     });
   }
 
@@ -206,22 +209,39 @@ export function hasActiveFilters(s: AppState): boolean {
     s.sort !== DEFAULT_STATE.sort ||
     s.minScore != null ||
     s.confirmedOnly ||
+    s.watching ||
     s.search.length > 0
   );
 }
 
-/** Builds the query string the API expects from app state. */
-export function toApiQuery(s: AppState, extra: Record<string, string> = {}): string {
+/** The story filter this state describes. `watched` is the watchlist. */
+export function storyFilter(s: AppState, watched: ReadonlySet<string>): StoryFilter {
+  return {
+    categories: s.categories,
+    // An empty watchlist matches nothing rather than everything.
+    countries: s.watching ? (watched.size ? [...watched] : ['--']) : [],
+    regions: s.regions,
+    sourceTypes: s.sourceTypes,
+    outlets: s.outlets,
+    since: s.since,
+    minScore: s.minScore,
+    confirmedOnly: s.confirmedOnly,
+    search: s.search || null,
+  };
+}
+
+/** Builds the query string the API expects from a filter. */
+export function toApiQuery(f: StoryFilter, extra: Record<string, string> = {}): string {
   const p = new URLSearchParams();
-  if (s.categories.length) p.set('category', s.categories.join(','));
-  if (s.regions.length) p.set('region', s.regions.join(','));
-  if (s.sourceTypes.length) p.set('sourceType', s.sourceTypes.join(','));
-  if (s.outlets.length) p.set('outlet', s.outlets.join(','));
-  p.set('since', String(s.since));
-  p.set('sort', s.sort);
-  if (s.minScore != null) p.set('minScore', String(s.minScore));
-  if (s.confirmedOnly) p.set('confirmed', '1');
-  if (s.search) p.set('q', s.search);
+  if (f.categories.length) p.set('category', f.categories.join(','));
+  if (f.countries.length) p.set('country', f.countries.join(','));
+  if (f.regions.length) p.set('region', f.regions.join(','));
+  if (f.sourceTypes.length) p.set('sourceType', f.sourceTypes.join(','));
+  if (f.outlets.length) p.set('outlet', f.outlets.join(','));
+  if (f.since != null) p.set('since', String(f.since));
+  if (f.minScore != null) p.set('minScore', String(f.minScore));
+  if (f.confirmedOnly) p.set('confirmed', '1');
+  if (f.search) p.set('q', f.search);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
 }

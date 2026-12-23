@@ -1,4 +1,18 @@
-/** Typed client for the worker API, plus the live stream subscription. */
+/** Typed client for the worker API, plus the live connection. */
+
+import type {
+  Band,
+  CountryLive,
+  Counts,
+  DeltaMessage,
+  LiveMessage,
+  PulseSlice,
+  Quake,
+  SourceSummary,
+  StoryView,
+} from '../../shared/live';
+
+export type { Band, Citation, CountryLive, Counts, DeltaMessage, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
 
 export interface Meta {
   updatedAt: string | null;
@@ -8,61 +22,14 @@ export interface Meta {
   sources: Array<{ id: string; name: string; ok: boolean; count: number; error: string | null; checkedAt: string }>;
 }
 
-export interface ScoreComponent {
-  id: string;
-  label: string;
-  points: number;
-  max: number;
-  detail: string;
-}
-
-export interface Citation {
-  outlet: string;
-  owner: string;
-  url: string;
-  publishedAt: string;
-  type: string;
-}
-
-export interface StoryView {
-  id: string;
-  title: string;
-  url: string;
-  outlet: { domain: string; name: string; owner: string; country: string | null };
-  publishedAt: string;
-  latestAt: string;
-  firstSeenAt: string;
-  countries: string[];
-  categories: string[];
-  outletCount: number;
-  confidence: 'confirmed' | 'single-source';
-  relevance: number;
-  summary: string | null;
-  sourceTypes: string[];
-  accuracy: {
-    total: number;
-    band: 'verified' | 'corroborated' | 'reported' | 'unconfirmed';
-    bandLabel: string;
-    summary: string;
-    components: ScoreComponent[];
-  };
-  citations: Citation[];
-  matchedBy: string;
-}
-
-export interface CountryRow {
-  iso2: string;
+export interface CountryRow extends CountryLive {
   iso3: string;
   name: string;
   capital: string | null;
   continent: string | null;
   centroid: [number, number];
+  /** West is greater than east when the country crosses the antimeridian. */
   bbox: [number, number, number, number];
-  status: 'war' | 'conflict' | 'tension' | 'peace' | 'unknown';
-  statusLabel: string;
-  basis: 'dataset' | 'two-outlet' | 'none';
-  reason: string | null;
-  newsCount24h: number;
 }
 
 export interface PriceView {
@@ -73,31 +40,39 @@ export interface PriceView {
   currency: string;
   changePct: number | null;
   asOf: string;
-  provenance: { source: string; url: string | null; retrievedAt: string };
+  provenance: Source;
+}
+
+export interface Source {
+  source: string;
+  url: string | null;
+  retrievedAt: string;
+}
+
+export interface Organization {
+  name: string;
+  wikidataId: string;
+  abbreviation: string | null;
+}
+
+export interface RelationLine {
+  iso2: string;
+  name: string;
+  centroid: [number, number];
+  basis: string;
+  kind: 'pact' | 'adversary';
 }
 
 export interface CountryDetail {
-  country: {
-    iso2: string;
-    iso3: string;
-    name: string;
-    capital: string | null;
-    continent: string | null;
-    centroid: [number, number];
-    bbox: [number, number, number, number];
-  };
-  leaders: Array<{
-    role: string;
-    name: string;
-    since: string | null;
-    source: { source: string; url: string | null; retrievedAt: string };
-  }>;
+  revision: number;
+  country: Pick<CountryRow, 'iso2' | 'iso3' | 'name' | 'capital' | 'continent' | 'centroid' | 'bbox'>;
+  leaders: Array<{ role: string; name: string; since: string | null; source: Source }>;
   status: {
     status: CountryRow['status'];
     label: string;
     basis: CountryRow['basis'];
     reason: string;
-    evidence: Array<{ source: string; url: string | null; retrievedAt: string }>;
+    evidence: Source[];
     conflictStories: number;
   };
   conflicts: Array<{
@@ -108,33 +83,27 @@ export interface CountryDetail {
     typeOfViolence: string | null;
     startDate: string | null;
     latestEventDate: string | null;
-    source: { source: string; url: string | null; retrievedAt: string };
+    source: Source;
   }>;
   relations: {
-    organizations: Array<{ name: string; wikidataId: string; abbreviation: string | null }>;
+    organizations: Organization[];
     /** Countries sharing this country's most specific multilateral body. */
-    sharedWith: Array<{ iso2: string; name: string; centroid: [number, number]; basis: string; kind: 'pact' }>;
+    sharedWith: RelationLine[];
     /** The body those shared memberships were computed from. */
-    anchorOrganization: { name: string; wikidataId: string; abbreviation: string | null } | null;
-    source: { source: string; url: string | null; retrievedAt: string };
+    anchorOrganization: Organization | null;
+    source: Source;
   } | null;
-  lines: Array<{
-    iso2: string;
-    name: string;
-    centroid: [number, number];
-    basis: string;
-    kind: 'pact' | 'relation' | 'adversary';
-  }>;
-  newsByCategory: Record<string, StoryView[]>;
+  lines: RelationLine[];
+  stories: StoryView[];
   newsTotal: number;
   benchmarkPrices: PriceView[];
   localPrices: { available: boolean; note: string };
   confidence: {
     total: number;
-    band: StoryView['accuracy']['band'];
+    band: Band;
     parts: Array<{ label: string; ok: boolean; detail: string }>;
   };
-  meta: { news: Meta; leaders: Meta; relations: Meta; prices: Meta };
+  meta: { news: Meta; leaders: Meta; relations: Meta; conflicts: Meta; prices: Meta };
 }
 
 export interface AppMeta {
@@ -146,6 +115,17 @@ export interface AppMeta {
   timeRanges: Array<{ id: number; label: string }>;
   imagery: { active: string; google3dAvailable: boolean; ionAvailable: boolean };
 }
+
+export interface FeedResponse {
+  revision: number;
+  stories: StoryView[];
+  total: number;
+  counts: Counts;
+  pulse: PulseSlice[];
+  meta: Meta;
+}
+
+export type SearchHit = Pick<CountryRow, 'iso2' | 'name' | 'capital' | 'continent' | 'centroid' | 'bbox'>;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -170,73 +150,134 @@ async function get<T>(path: string): Promise<T> {
 
 export const api = {
   meta: () => get<AppMeta>('/api/meta'),
-  feed: (query: string) =>
-    get<{ stories: StoryView[]; total: number; counts: { items: number; stories: number; confirmed: number } | null; meta: Meta }>(
-      `/api/feed?${query}`,
-    ),
-  countries: (query = '') => get<{ countries: CountryRow[]; total: number; meta: Meta }>(`/api/countries?${query}`),
+  feed: (query: string) => get<FeedResponse>(`/api/feed?${query}`),
+  countries: () => get<{ revision: number; countries: CountryRow[]; meta: Meta }>('/api/countries'),
   country: (iso2: string, query = '') => get<CountryDetail>(`/api/country/${iso2}?${query}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
-  outlets: () => get<{ outlets: Array<{ domain: string; name: string; owner: string; count: number }>; meta: Meta }>('/api/outlets'),
-  search: (q: string) => get<{ results: Array<Pick<CountryRow, 'iso2' | 'name' | 'capital' | 'continent' | 'centroid' | 'bbox'>> }>(
-    `/api/search?q=${encodeURIComponent(q)}`,
-  ),
-  health: () => get<{ ok: boolean; revision: number; blocks: Record<string, Meta>; sourcesDown: Meta['sources'] }>('/api/health'),
+  quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
+  search: (q: string) => get<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`),
 };
 
+/** `polling` means the socket is unavailable but the API still answers. */
+export type LiveState = 'connecting' | 'live' | 'polling';
+
+export interface LiveHandlers {
+  onState: (state: LiveState) => void;
+  /** The server's clock, so relative times are right on a wrong local one. */
+  onClock: (serverTime: string) => void;
+  /** Sources were just checked, whether or not anything was new. */
+  onChecked: (checkedAt: string | null, sources: SourceSummary) => void;
+  onDelta: (delta: DeltaMessage) => void;
+  /** Reload if this page is behind the given revision; null means regardless. */
+  onBehind: (revision: number | null) => void;
+}
+
+/** Longest silence before the connection is assumed dead. Sweeps are 20 s apart. */
+const SILENCE_MS = 50_000;
+const POLL_MS = 60_000;
+
 /**
- * Subscribes to the worker's SSE stream and calls back whenever new data has
- * landed, so the UI refreshes as news arrives rather than on a timer.
+ * Holds a socket to the hub open for as long as the page is.
  *
- * EventSource reconnects on its own, but a repeatedly failing stream should
- * not reconnect forever at full speed, so the connection state is reported and
- * the caller can fall back to polling.
+ * Reconnects with backoff. If the socket cannot be opened at all, because a
+ * network blocks them or the hub is full, the caller is asked to reload once a
+ * minute instead, and attempts to connect continue in the background.
  */
-export function subscribeLive(handlers: {
-  onRevision: (revision: number) => void;
-  onState: (state: 'connecting' | 'live' | 'down') => void;
-}): () => void {
-  let source: EventSource | null = null;
-  let retries = 0;
-  let retryTimer: number | undefined;
+export function subscribeLive(handlers: LiveHandlers): () => void {
+  let socket: WebSocket | null = null;
+  let failures = 0;
+  let heardAt = 0;
+  let retry: number | undefined;
+  let polledAt = 0;
   let closed = false;
 
   const connect = () => {
+    window.clearTimeout(retry);
     if (closed) return;
-    handlers.onState(retries === 0 ? 'connecting' : 'connecting');
-    source = new EventSource('/api/stream');
+    const url = new URL('/api/live', window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(url);
+    socket = ws;
+    heardAt = Date.now();
 
-    source.addEventListener('hello', () => {
-      retries = 0;
-      handlers.onState('live');
-    });
-
-    source.addEventListener('revision', (event) => {
+    ws.addEventListener('message', (event: MessageEvent<string>) => {
+      heardAt = Date.now();
+      if (event.data === 'pong') return;
+      let message: LiveMessage;
       try {
-        const data = JSON.parse((event as MessageEvent<string>).data) as { revision: number };
-        handlers.onRevision(data.revision);
+        message = JSON.parse(event.data) as LiveMessage;
       } catch {
-        // A malformed frame is not worth tearing the stream down for.
+        return;
+      }
+      switch (message.type) {
+        case 'hello':
+          failures = 0;
+          handlers.onClock(message.serverTime);
+          handlers.onState('live');
+          handlers.onChecked(message.checkedAt, message.sources);
+          handlers.onBehind(message.revision);
+          break;
+        case 'beat':
+          handlers.onChecked(message.checkedAt, message.sources);
+          handlers.onBehind(message.revision);
+          break;
+        case 'delta':
+          handlers.onDelta(message);
+          break;
+        case 'resync':
+          handlers.onBehind(null);
+          break;
       }
     });
 
-    source.onerror = () => {
-      source?.close();
-      source = null;
+    ws.addEventListener('close', () => {
+      if (socket !== ws) return;
+      socket = null;
       if (closed) return;
-      handlers.onState('down');
-      // Back off to a minute, so a down worker is not hammered.
-      const delay = Math.min(60_000, 2000 * 2 ** retries);
-      retries += 1;
-      retryTimer = window.setTimeout(connect, delay);
-    };
+      failures += 1;
+      handlers.onState(failures > 2 ? 'polling' : 'connecting');
+      // Spread out, so a redeploy does not bring every reader back at once.
+      const delay = Math.min(60_000, 1000 * 2 ** (failures - 1)) * (0.7 + Math.random() * 0.6);
+      retry = window.setTimeout(connect, delay);
+    });
   };
+
+  const drop = () => {
+    const ws = socket;
+    socket = null;
+    ws?.close();
+  };
+
+  const watchdog = window.setInterval(() => {
+    const now = Date.now();
+    if (socket?.readyState === WebSocket.OPEN) {
+      if (now - heardAt > SILENCE_MS + 15_000) {
+        // Asleep laptops and changed networks leave sockets that never close.
+        drop();
+        connect();
+      } else if (now - heardAt > SILENCE_MS) {
+        socket.send('ping');
+      }
+    } else if (failures > 2 && now - polledAt > POLL_MS) {
+      polledAt = now;
+      handlers.onBehind(null);
+    }
+  }, 5000);
+
+  const wake = () => {
+    if (document.visibilityState === 'visible' && !socket) connect();
+  };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
 
   connect();
 
   return () => {
     closed = true;
-    if (retryTimer) window.clearTimeout(retryTimer);
-    source?.close();
+    window.clearTimeout(retry);
+    window.clearInterval(watchdog);
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', wake);
+    drop();
   };
 }

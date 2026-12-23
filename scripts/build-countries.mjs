@@ -38,6 +38,21 @@ const ringCentroid = (ring) => {
   return [cx / (6 * a), cy / (6 * a)];
 };
 
+// Makes a ring continuous across the antimeridian. Russia's mainland runs from
+// 27 east to 170 west; read as raw numbers it jumps from 180 to -180, which
+// put its centre in the Bering Sea and its bounding box around the world.
+const unwrap = (ring) => {
+  let shift = 0;
+  return ring.map(([lon, lat], i) => {
+    const prev = i ? ring[i - 1][0] : lon;
+    if (lon - prev > 180) shift -= 360;
+    else if (prev - lon > 180) shift += 360;
+    return [lon + shift, lat];
+  });
+};
+
+const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
+
 // Outer rings of a geometry, flattened across MultiPolygon parts.
 const outerRings = (geom) =>
   geom.type === 'Polygon' ? [geom.coordinates[0]]
@@ -87,16 +102,18 @@ const emit = (resolution, outFile, dp) => {
     const a2 = iso.numericToAlpha2(isoNum);
     if (!a2) { console.warn(`  skip (no ISO alpha-2 for numeric ${isoNum}): ${f.properties?.name}`); continue; }
     const a3 = iso.alpha2ToAlpha3(a2);
-    const name = iso.getName(a2, 'en') || f.properties?.name || a2;
     const meta = cl[a2] || {};
-    const rings = outerRings(f.geometry);
+    const formalName = iso.getName(a2, 'en') || f.properties?.name || a2;
+    // Shown to readers: "Russia", not "Russian Federation". Both are matched.
+    const name = meta.name || formalName;
+    const rings = outerRings(f.geometry).map(unwrap);
     if (!rings.length) continue;
 
     // Camera target: centroid of the largest landmass, not of all territories,
     // so countries with distant islands still frame their mainland.
     const biggest = rings.reduce((p, c) => (ringArea(c) > ringArea(p) ? c : p), rings[0]);
     const [clon, clat] = ringCentroid(biggest);
-    let minLon = 180, minLat = 90, maxLon = -180, maxLat = -90;
+    let minLon = Infinity, minLat = 90, maxLon = -Infinity, maxLat = -90;
     for (const [lon, lat] of biggest) {
       if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
       if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
@@ -107,13 +124,17 @@ const emit = (resolution, outFile, dp) => {
 
     if (!registry[a2]) {
       const al = aliases[a2] || {};
-      const names = [...new Set([name, meta.name, ...(al.alias || [])].filter(Boolean))];
+      const names = [...new Set([formalName, meta.name, ...(al.alias || [])].filter(Boolean))];
       registry[a2] = {
         iso2: a2, iso3: a3, isoNum, name,
         capital: meta.capital || null,
         continent: meta.continent ? continents[meta.continent] : null,
-        centroid: [Number(clon.toFixed(4)), Number(clat.toFixed(4))],
-        bbox: [minLon, minLat, maxLon, maxLat].map((v) => Number(v.toFixed(4))),
+        centroid: [Number(wrapLon(clon).toFixed(4)), Number(clat.toFixed(4))],
+        // West is greater than east when the country crosses the antimeridian,
+        // as GeoJSON specifies.
+        bbox: [minLon < -180 ? wrapLon(minLon) : minLon, minLat, maxLon > 180 ? wrapLon(maxLon) : maxLon, maxLat].map((v) =>
+          Number(v.toFixed(4)),
+        ),
         areaRank: Number(rings.reduce((s, r) => s + ringArea(r), 0).toFixed(4)),
         match: {
           names,
@@ -121,7 +142,7 @@ const emit = (resolution, outFile, dp) => {
           // Short or dictionary-word names (Chad, Chile, Georgia, Jordan, Mali,
           // Niger, Turkey) produce false positives alone, so they are only
           // matched when another country signal is present in the same text.
-          requireContext: Boolean(al.requireContext) || name.length <= 4,
+          requireContext: Boolean(al.requireContext) || formalName.length <= 4,
         },
       };
     }

@@ -1,0 +1,91 @@
+import type { Layer } from './globe';
+
+/**
+ * What this browser remembers between visits: watched countries, map layers
+ * and when the reader was last here. It never leaves the browser.
+ */
+
+const read = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(`world-pulse:${key}`);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    // Storage is blocked or holds something unreadable.
+    return fallback;
+  }
+};
+
+const write = (key: string, value: unknown): void => {
+  try {
+    localStorage.setItem(`world-pulse:${key}`, JSON.stringify(value));
+  } catch {
+    // Private browsing. Preferences then last as long as the page.
+  }
+};
+
+const isCode = (v: unknown): v is string => typeof v === 'string' && /^[A-Z]{2}$/.test(v);
+
+export class Watchlist {
+  private codes = new Set((read<unknown[]>('watching', []) ?? []).filter(isCode));
+
+  constructor(private readonly onChange: () => void) {
+    // Another tab changed it.
+    window.addEventListener('storage', (e) => {
+      if (e.key !== 'world-pulse:watching') return;
+      this.codes = new Set((read<unknown[]>('watching', []) ?? []).filter(isCode));
+      this.onChange();
+    });
+  }
+
+  get all(): ReadonlySet<string> {
+    return this.codes;
+  }
+
+  has(iso2: string): boolean {
+    return this.codes.has(iso2);
+  }
+
+  toggle(iso2: string): boolean {
+    const on = !this.codes.has(iso2);
+    if (on) this.codes.add(iso2);
+    else this.codes.delete(iso2);
+    write('watching', [...this.codes]);
+    this.onChange();
+    return on;
+  }
+}
+
+export const alertsWanted = {
+  get: () => read('alerts', false),
+  set: (on: boolean) => write('alerts', on),
+};
+
+/** The one-line introduction, shown until the reader has opened a country. */
+export const introduced = {
+  get: () => read('introduced', false),
+  set: () => write('introduced', true),
+};
+
+const LAYERS: Record<Layer, boolean> = { night: true, quakes: true, names: true, pins: true };
+
+export const layers = {
+  get: (): Record<Layer, boolean> => ({ ...LAYERS, ...read<Partial<Record<Layer, boolean>>>('layers', {}) }),
+  set: (value: Record<Layer, boolean>) => write('layers', value),
+};
+
+/** Shorter absences than this are a reload, not a visit. */
+const AWAY_MS = 10 * 60_000;
+
+/**
+ * When the reader was last here, or null on a first visit or a quick reload.
+ * Read once at startup, before this visit starts overwriting it.
+ */
+export function startVisit(now: () => number): number | null {
+  const last = read<number | null>('last-here', null);
+  const mark = () => {
+    if (document.visibilityState === 'visible') write('last-here', now());
+  };
+  window.setInterval(mark, 60_000);
+  window.addEventListener('pagehide', () => write('last-here', now()));
+  return typeof last === 'number' && now() - last > AWAY_MS ? last : null;
+}

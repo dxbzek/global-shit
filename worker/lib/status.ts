@@ -76,6 +76,8 @@ export interface StatusInput {
   datasetCoversWorld: boolean;
   /** Dataset identity, used in the provenance line on peaceful countries. */
   datasetProvenance?: Provenance;
+  /** Epoch ms the reporting window is measured back from. */
+  now?: number;
 }
 
 export interface StatusResult {
@@ -91,7 +93,7 @@ export interface StatusResult {
 }
 
 export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
-  const { datasetByCountry, stories, datasetCoversWorld, datasetProvenance } = input;
+  const { datasetByCountry, stories, datasetCoversWorld, datasetProvenance, now = Date.now() } = input;
   const out = new Map<string, StatusResult>();
 
   // --- Pass 1: dataset evidence, which outranks reporting ------------------
@@ -128,7 +130,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
    * country is a leading match, so arms sales, defence policy, war history
    * and political metaphor do not colour a country as a war zone.
    */
-  const cutoff = Date.now() - CONFLICT_WINDOW_MS;
+  const cutoff = now - CONFLICT_WINDOW_MS;
 
   interface Evidence {
     owners: Set<string>;
@@ -261,8 +263,8 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
  * sustained political friction are marked 'tension'. Kept separate from
  * deriveStatuses so the conflict rule stays easy to audit on its own.
  */
-export function deriveTension(stories: Story[], already: Map<string, StatusResult>): void {
-  const cutoff = Date.now() - CONFLICT_WINDOW_MS;
+export function deriveTension(stories: Story[], already: Map<string, StatusResult>, now = Date.now()): void {
+  const cutoff = now - CONFLICT_WINDOW_MS;
 
   /*
    * Friction named in a headline, not routine politics. The same two-outlet

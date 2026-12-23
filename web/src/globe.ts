@@ -1,632 +1,880 @@
 import {
+  Appearance,
+  ArcType,
   ArcGisMapServerImageryProvider,
+  BillboardCollection,
+  BlendingState,
+  buildModuleUrl,
+  Cartesian2,
   Cartesian3,
-  Cartographic,
+  Cesium3DTileset,
+  CesiumWidget,
   Color,
-  ColorMaterialProperty,
-  ConstantProperty,
-  defined,
-  Ellipsoid,
-  EllipsoidTerrainProvider,
-  GeoJsonDataSource,
-  Ion,
-  JulianDate,
-  Math as CMath,
-  OpenStreetMapImageryProvider,
-  Rectangle,
-  SceneMode,
-  ScreenSpaceEventHandler,
-  ScreenSpaceEventType,
-  ShadowMode,
-  Viewer,
+  ColorGeometryInstanceAttribute,
   createWorldImageryAsync,
   createWorldTerrainAsync,
-  Cesium3DTileset,
-  Entity,
-  CallbackProperty,
-  PolylineGlowMaterialProperty,
-  HeightReference,
+  EasingFunction,
+  EllipsoidTerrainProvider,
+  GeometryInstance,
+  HorizontalOrigin,
+  ImageryLayer,
+  Ion,
+  LabelCollection,
   LabelStyle,
-  VerticalOrigin,
-  Cartesian2,
+  Material,
+  Math as CMath,
   NearFarScalar,
+  PerInstanceColorAppearance,
+  PointPrimitiveCollection,
+  PolygonGeometry,
+  PolygonHierarchy,
+  PolylineCollection,
+  PolylineColorAppearance,
+  PolylineGeometry,
+  Primitive,
+  Rectangle,
+  SceneMode,
+  SceneTransforms,
+  ScreenSpaceEventHandler,
+  ScreenSpaceEventType,
+  SingleTileImageryProvider,
+  TileMapServiceImageryProvider,
+  VerticalOrigin,
+  type ImageryProvider,
+  type Label,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
+import type { Quake, StatusId } from '../../shared/live';
+import { nightCanvas } from './night';
 
 /**
  * The globe.
  *
- * Imagery is deliberately indirected through IMAGERY below: the default needs
- * no key at all, and Cesium Ion or Google Photorealistic 3D Tiles switch on
- * when their key is present. Swapping satellite sources later means adding one
- * entry, not rewriting the viewer.
+ * Everything on it is a batched primitive rather than a Cesium entity: one for
+ * country fills, one for borders, one each for pins, quakes and names. A status
+ * change is then a colour attribute write, not a rebuild of 235 polygons, and
+ * scenes are only rendered when something moved, so a page left open on a
+ * second screen does not keep the GPU busy.
  */
 
-export type ImagerySource = 'esri' | 'ion' | 'osm' | 'google3d';
-
-export type Status = 'war' | 'conflict' | 'tension' | 'peace' | 'unknown';
+export type ImagerySource = 'esri' | 'ion' | 'google3d';
+export type Layer = 'night' | 'quakes' | 'names' | 'pins';
 
 /*
  * Status fills, in the same print tones the interface uses. Alpha stays low
- * because the imagery has to read through them, and these are deliberately
- * desaturated: on a black field a saturated fill reads as a glowing overlay
- * rather than as ink.
+ * because the imagery has to read through them.
+ *
+ * "No data" is nearly but not quite transparent: a fragment with an alpha of
+ * exactly zero is discarded, and the country could not be clicked.
  */
-const STATUS_FILL: Record<Status, Color> = {
-  war: Color.fromCssColorString('#c8372d').withAlpha(0.46),
-  conflict: Color.fromCssColorString('#b86b2e').withAlpha(0.38),
-  tension: Color.fromCssColorString('#b9972f').withAlpha(0.26),
-  peace: Color.fromCssColorString('#4f7a54').withAlpha(0.14),
-  unknown: Color.fromCssColorString('#55504a').withAlpha(0.0),
+const FILL: Record<StatusId, Color> = {
+  war: Color.fromCssColorString('#c8372d').withAlpha(0.52),
+  conflict: Color.fromCssColorString('#b86b2e').withAlpha(0.44),
+  tension: Color.fromCssColorString('#b9972f').withAlpha(0.3),
+  peace: Color.fromCssColorString('#4f7a54').withAlpha(0.2),
+  unknown: Color.fromCssColorString('#000000').withAlpha(0.01),
 };
 
-const STATUS_OUTLINE: Record<Status, Color> = {
-  war: Color.fromCssColorString('#d9574c'),
-  conflict: Color.fromCssColorString('#c98753'),
-  tension: Color.fromCssColorString('#cbad53'),
-  peace: Color.fromCssColorString('#6d9672'),
-  unknown: Color.fromCssColorString('#ede8e0').withAlpha(0.22),
+const BORDER: Record<StatusId, Color> = {
+  war: Color.fromCssColorString('#e06a5f'),
+  conflict: Color.fromCssColorString('#cf9160'),
+  tension: Color.fromCssColorString('#cbad53').withAlpha(0.85),
+  peace: Color.fromCssColorString('#7ba381').withAlpha(0.7),
+  unknown: Color.fromCssColorString('#ede8e0').withAlpha(0.3),
 };
 
-/* Selection is paper-white, not a colour: the same inversion the chips use. */
-const SELECTED_OUTLINE = Color.fromCssColorString('#ede8e0');
+const PAPER = Color.fromCssColorString('#ede8e0');
+const INK_RED = Color.fromCssColorString('#c8372d');
+const PIN: Record<StatusId, Color> = {
+  war: Color.fromCssColorString('#e8564a'),
+  conflict: Color.fromCssColorString('#dd8f4d'),
+  tension: Color.fromCssColorString('#e0bd4f'),
+  peace: PAPER,
+  unknown: PAPER,
+};
+
+const EARTH_RADIUS = 6_378_137;
+const HOME: [number, number] = [18, 20];
+/**
+ * Fills and borders are see-through but drawn in the opaque pass, which keeps
+ * them in the order they were added and under every name, pin and arc. Among
+ * translucent things Cesium sorts by distance, and coastlines won. It writes
+ * depth for anything opaque, which would cut the pins in half, hence the
+ * override.
+ */
+function underlay<T extends Appearance>(appearance: T): T {
+  appearance.getRenderState = () => ({
+    depthTest: { enabled: true },
+    depthMask: false,
+    blending: BlendingState.ALPHA_BLEND,
+  });
+  return appearance;
+}
+
+const NAME_FONT = '500 12px Archivo, sans-serif';
+/** Pixels between a country's centre and its name. */
+const NAME_DROP = 10;
+const easeOut = EasingFunction.CUBIC_OUT;
+
+/** What the pointer found. Attached to every pickable primitive as its id. */
+type PickId = { iso2: string } | { quake: string };
+
+export interface GlobeCountry {
+  iso2: string;
+  name: string;
+  centroid: [number, number];
+  bbox: [number, number, number, number];
+}
 
 export interface GlobeOptions {
   container: HTMLElement;
+  /** Where data providers are credited. Their terms require it to be visible. */
+  credits: HTMLElement;
   /** Lighter 110m geometry on small screens, 50m on desktop. */
   lowDetail: boolean;
   reducedMotion: boolean;
   imagery: ImagerySource;
   ionToken?: string | null;
   googleKey?: string | null;
-  onPick: (iso2: string | null) => void;
-  onHover: (info: { iso2: string; x: number; y: number } | null) => void;
-  /**
-   * Called when satellite imagery cannot load. Cesium reports tile failures
-   * through an event and logs raw minified errors to the console when nothing
-   * is listening, so this is handled rather than left to leak.
-   */
-  onImageryError?: (message: string) => void;
+  onPickCountry: (iso2: string | null) => void;
+  onPickQuake: (id: string) => void;
+  onHover: (hit: { iso2?: string; quake?: string; x: number; y: number } | null) => void;
+  /** Satellite tiles cannot load. The built-in map underneath still shows. */
+  onImageryError: (message: string) => void;
+}
+
+interface CountryShape {
+  iso2: string;
+  polygons: Cartesian3[][][];
 }
 
 export class Globe {
-  readonly viewer: Viewer;
-  private countries?: GeoJsonDataSource;
-  private statuses = new Map<string, Status>();
-  private selected: string | null = null;
-  private idleSpin: boolean;
+  readonly widget: CesiumWidget;
   private readonly reducedMotion: boolean;
-  private lineEntities: Entity[] = [];
-  private pinEntities: Entity[] = [];
-  private tileset?: Cesium3DTileset;
-  /** Drives the conflict-zone pulse without re-rendering geometry. */
-  private pulsePhase = 0;
-  /** Imagery failures are reported once, not once per failed tile. */
-  private imageryErrorReported = false;
+  private fills: Primitive | null = null;
+  private borders: Primitive | null = null;
+  private outline: Primitive | null = null;
+  private shapes = new Map<string, CountryShape>();
+  /** Instance ids per country, so its colour can be found again. */
+  private fillIds = new Map<string, string[]>();
+  private borderIds = new Map<string, string[]>();
+  private statuses = new Map<string, StatusId>();
+  private painted = new Map<string, string>();
+  private selected: string | null = null;
+  private hovered: string | null = null;
+  private readonly pins: PointPrimitiveCollection;
+  private readonly rings: BillboardCollection;
+  private readonly names: LabelCollection;
+  /** Largest country first, which is the order names are given room in. */
+  private nameInfo: Array<{ label: Label; position: Cartesian3; normal: Cartesian3; metres: number; width: number }> = [];
+  private readonly namesFrom = new Cartesian3();
+  private namesWidth = 0;
+  private readonly lines: PolylineCollection;
+  private night: ImageryLayer | null = null;
+  private nightOn = true;
+  private tileset: Cesium3DTileset | null = null;
+  private spinning: boolean;
+  /** Longitude the idle globe is turning towards, in radians still to go. */
+  private turn = 0;
+  private atHome = true;
+  private imageryFailed = false;
+  private lineRun = 0;
 
   constructor(private readonly opts: GlobeOptions) {
     this.reducedMotion = opts.reducedMotion;
-    this.idleSpin = !opts.reducedMotion;
-
+    this.spinning = !opts.reducedMotion;
     if (opts.ionToken) Ion.defaultAccessToken = opts.ionToken;
 
-    this.viewer = new Viewer(opts.container, {
-      // Every piece of Cesium's own chrome is off: this app supplies its own.
-      animation: false,
-      timeline: false,
-      baseLayerPicker: false,
-      fullscreenButton: false,
-      geocoder: false,
-      homeButton: false,
-      infoBox: false,
-      navigationHelpButton: false,
-      sceneModePicker: false,
-      selectionIndicator: false,
-      scene3DOnly: true,
+    this.widget = new CesiumWidget(opts.container, {
       // No default base layer. Without this, Cesium creates an Ion imagery
-      // layer and requests api.cesium.com on every load, even though
-      // setImagery replaces it immediately with the key-free provider.
+      // layer and requests api.cesium.com on every load.
       baseLayer: false,
       sceneMode: SceneMode.SCENE3D,
+      scene3DOnly: true,
       // Flat ellipsoid by default; real terrain needs an Ion token and costs
       // bandwidth that buys little at the zoom levels this app uses.
       terrainProvider: new EllipsoidTerrainProvider(),
-      shadows: false,
-      terrainShadows: ShadowMode.DISABLED,
-      contextOptions: {
-        webgl: {
-          // Lets the page background show through at the globe's edge.
-          alpha: true,
-          powerPreference: 'high-performance',
-        },
-      },
+      creditContainer: opts.credits,
+      requestRenderMode: true,
+      maximumRenderTimeChange: Infinity,
+      useBrowserRecommendedResolution: false,
+      orderIndependentTranslucency: false,
+      contextOptions: { webgl: { alpha: true, powerPreference: 'high-performance' } },
     });
 
-    const { scene, clock } = this.viewer;
+    const { scene } = this.widget;
+    // Full sharpness up to 2x. A phone at 3x would draw 2.25 times the pixels
+    // for a difference nobody can see.
+    this.widget.resolutionScale = Math.min(1, 2 / (window.devicePixelRatio || 1));
+
     scene.backgroundColor = Color.TRANSPARENT;
-    scene.globe.baseColor = Color.fromCssColorString('#0d0c0a');
-
-    // Atmosphere. The soft limb glow is the single most recognisable thing
-    // about a satellite globe, so it is tuned up rather than left default.
-    // Scene.skyAtmosphere is absent when the scene is 2D, hence the guard.
-    const sky = scene.skyAtmosphere;
-    if (sky) {
-      sky.show = true;
-      // Desaturated and dimmer: on a true-black field the default blue limb
-      // glow is the loudest thing on screen, which is not what it should be.
-      sky.brightnessShift = 0.04;
-      sky.saturationShift = -0.35;
-      sky.hueShift = 0.0;
+    scene.globe.baseColor = Color.fromCssColorString('#12110f');
+    // A thin, cool, quiet limb. The default blue glow is louder than the news.
+    if (scene.skyAtmosphere) {
+      scene.skyAtmosphere.brightnessShift = -0.22;
+      scene.skyAtmosphere.saturationShift = -0.55;
     }
-    scene.globe.showGroundAtmosphere = true;
-    scene.globe.atmosphereBrightnessShift = 0.0;
-    scene.fog.enabled = true;
-    scene.fog.density = 0.00012;
-
-    // Lighting off: a day/night terminator would hide half the countries,
-    // which defeats a map whose entire job is comparing them.
+    if (scene.skyBox) scene.skyBox.show = false;
+    if (scene.sun) scene.sun.show = false;
+    if (scene.moon) scene.moon.show = false;
+    scene.globe.showGroundAtmosphere = false;
+    scene.fog.enabled = false;
     scene.globe.enableLighting = false;
     scene.highDynamicRange = false;
 
-    // Keeps the camera from tunnelling through the surface on fast zooms.
-    scene.screenSpaceCameraController.minimumZoomDistance = 180_000;
-    scene.screenSpaceCameraController.maximumZoomDistance = 36_000_000;
-    scene.screenSpaceCameraController.enableTilt = true;
-    scene.screenSpaceCameraController.enableLook = false;
+    const controls = scene.screenSpaceCameraController;
+    controls.minimumZoomDistance = 180_000;
+    controls.enableTilt = false;
+    controls.enableLook = false;
 
-    clock.shouldAnimate = false;
+    this.lines = scene.primitives.add(new PolylineCollection());
+    this.pins = scene.primitives.add(new PointPrimitiveCollection());
+    this.rings = scene.primitives.add(new BillboardCollection({ scene }));
+    this.names = scene.primitives.add(new LabelCollection({ scene }));
 
     void this.setImagery(opts.imagery);
+    void this.refreshNight();
+    window.setInterval(() => void this.refreshNight(), 5 * 60_000);
     this.installIdleSpin();
-    this.installPulse();
     this.installPicking();
+    this.goHome(false);
 
-    this.viewer.camera.setView({
-      destination: Cartesian3.fromDegrees(12, 22, 24_000_000),
-    });
+    // Keep the whole globe in frame as the space for it changes, until the
+    // reader has taken the camera somewhere themselves.
+    new ResizeObserver(() => {
+      this.widget.resize();
+      if (this.atHome) this.goHome(false);
+      this.render();
+    }).observe(opts.container);
   }
 
-  /**
-   * Attaches an error listener to an imagery provider.
-   *
-   * Cesium's TileProviderError logs to the console only when its event has no
-   * listeners, so handling it both silences the raw minified output and lets
-   * the app tell the reader that imagery, specifically, is unavailable while
-   * the rest of the globe still works.
-   */
-  private watchImagery(provider: { errorEvent?: { addEventListener: (fn: (e: unknown) => void) => void } }): void {
-    provider.errorEvent?.addEventListener((event) => {
-      if (this.imageryErrorReported) return;
-      this.imageryErrorReported = true;
-      const message =
-        event && typeof event === 'object' && 'message' in event && typeof event.message === 'string'
-          ? event.message
-          : 'tile request failed';
-      this.opts.onImageryError?.(message);
-    });
+  render(): void {
+    if (!this.widget.isDestroyed()) this.widget.scene.requestRender();
   }
 
-  /** Swaps the imagery layer in place, keeping the camera and overlays. */
+  /** Called after every rendered frame, which is whenever anything moved. */
+  onFrame(fn: () => void): void {
+    this.widget.scene.postRender.addEventListener(fn);
+  }
+
+  // -------------------------------------------------------------------------
+  // Imagery
+  // -------------------------------------------------------------------------
+
   async setImagery(source: ImagerySource): Promise<void> {
-    const layers = this.viewer.imageryLayers;
+    const layers = this.widget.imageryLayers;
 
-    if (this.tileset) {
-      this.viewer.scene.primitives.remove(this.tileset);
-      this.tileset = undefined;
-      this.viewer.scene.globe.show = true;
+    // Ships with the app, so there is always a real map even if every
+    // satellite provider is unreachable. Dimmed, because it is a backdrop.
+    if (!layers.length) {
+      try {
+        const base = await TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEarthII'));
+        const layer = layers.addImageryProvider(base, 0);
+        layer.brightness = 0.5;
+        layer.saturation = 0.45;
+        layer.contrast = 1.15;
+        this.render();
+      } catch {
+        // The base colour and country fills still make a usable globe.
+      }
     }
 
     try {
-      switch (source) {
-        case 'ion': {
-          if (!this.opts.ionToken) throw new Error('no Ion token');
-          const provider = await createWorldImageryAsync();
-          layers.removeAll();
-          layers.addImageryProvider(provider);
-          this.watchImagery(provider);
-          this.viewer.terrainProvider = await createWorldTerrainAsync();
-          break;
-        }
-        case 'google3d': {
-          if (!this.opts.googleKey) throw new Error('no Google Maps key');
-          // Photorealistic 3D Tiles replace the globe surface entirely, so the
-          // ellipsoid is hidden rather than drawn underneath.
-          this.tileset = await Cesium3DTileset.fromUrl(
-            `https://tile.googleapis.com/v1/3dtiles/root.json?key=${this.opts.googleKey}`,
-            { showCreditsOnScreen: true },
-          );
-          this.viewer.scene.primitives.add(this.tileset);
-          this.viewer.scene.globe.show = false;
-          break;
-        }
-        case 'osm': {
-          const provider = new OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' });
-          layers.removeAll();
-          layers.addImageryProvider(provider);
-          this.watchImagery(provider);
-          break;
-        }
-        case 'esri':
-        default: {
-          // Default: free, key-free satellite imagery.
-          const provider = await ArcGisMapServerImageryProvider.fromUrl(
-            'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
-            { enablePickFeatures: false },
-          );
-          layers.removeAll();
-          layers.addImageryProvider(provider);
-          this.watchImagery(provider);
-          break;
-        }
-      }
-    } catch (err) {
-      // A failed imagery swap must not leave a blank globe, so fall back to
-      // the key-free provider unless that is what already failed. When even
-      // that fails, the globe keeps its base colour and country layer, and the
-      // reader is told imagery is missing rather than left wondering.
-      if (source !== 'esri') {
-        await this.setImagery('esri');
+      if (source === 'google3d') {
+        if (!this.opts.googleKey) throw new Error('no Google Maps key');
+        // Photorealistic tiles are their own surface and replace the globe's.
+        this.tileset = await Cesium3DTileset.fromUrl(
+          `https://tile.googleapis.com/v1/3dtiles/root.json?key=${this.opts.googleKey}`,
+          { showCreditsOnScreen: true },
+        );
+        this.widget.scene.primitives.add(this.tileset);
+        this.widget.scene.globe.show = false;
         return;
       }
-      if (!this.imageryErrorReported) {
-        this.imageryErrorReported = true;
-        this.opts.onImageryError?.(err instanceof Error ? err.message : String(err));
+      let provider: ImageryProvider;
+      if (source === 'ion') {
+        if (!this.opts.ionToken) throw new Error('no Ion token');
+        provider = await createWorldImageryAsync();
+        this.widget.terrainProvider = await createWorldTerrainAsync();
+      } else {
+        provider = await ArcGisMapServerImageryProvider.fromUrl(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+          { enablePickFeatures: false },
+        );
       }
+      // Listening also stops Cesium logging every failed tile to the console.
+      provider.errorEvent.addEventListener((e: { message?: string }) => this.imageryDown(e.message ?? 'tile request failed'));
+      const layer = layers.addImageryProvider(provider, 1);
+      layer.brightness = 0.78;
+      layer.saturation = 0.62;
+      layer.contrast = 1.1;
+      this.render();
+    } catch (err) {
+      if (source !== 'esri') await this.setImagery('esri');
+      else this.imageryDown(err instanceof Error ? err.message : String(err));
     }
   }
 
-  /** Loads country polygons and paints them from the status map. */
-  async loadCountries(statuses: Map<string, Status>): Promise<void> {
+  private imageryDown(message: string): void {
+    if (this.imageryFailed) return;
+    this.imageryFailed = true;
+    this.opts.onImageryError(message);
+  }
+
+  /** Redraws the shadow where it is night. The line moves a degree every four minutes. */
+  private async refreshNight(): Promise<void> {
+    const layers = this.widget.imageryLayers;
+    const provider = await SingleTileImageryProvider.fromUrl(nightCanvas(new Date()).toDataURL('image/png'));
+    const next = layers.addImageryProvider(provider);
+    next.show = this.nightOn;
+    if (this.night) layers.remove(this.night);
+    this.night = next;
+    layers.raiseToTop(next);
+    this.render();
+  }
+
+  // -------------------------------------------------------------------------
+  // Countries
+  // -------------------------------------------------------------------------
+
+  async loadCountries(countries: GlobeCountry[], statuses: Map<string, StatusId>): Promise<void> {
     this.statuses = statuses;
-    /*
-     * Resolved against the document rather than the origin root. An absolute
-     * '/data/...' only works when the app is served at the root; under any
-     * sub-path it 404s and the globe loads with no countries on it.
-     */
+    // Resolved against the document rather than the origin root, so the app
+    // also works when it is served from a sub-path.
     const file = this.opts.lowDetail ? 'countries-110m.geojson' : 'countries-50m.geojson';
-    const url = new URL(`data/${file}`, document.baseURI).href;
+    const res = await fetch(new URL(`data/${file}`, document.baseURI));
+    if (!res.ok) throw new Error(`country borders: HTTP ${res.status}`);
+    const { features } = (await res.json()) as {
+      features: Array<{
+        properties: { iso2: string };
+        geometry: { type: 'Polygon'; coordinates: number[][][] } | { type: 'MultiPolygon'; coordinates: number[][][][] };
+      }>;
+    };
 
-    const ds = await GeoJsonDataSource.load(url, {
-      clampToGround: false,
-      // Stroke and fill are set per entity below; these are only defaults.
-      stroke: STATUS_OUTLINE.unknown,
-      fill: Color.TRANSPARENT,
-      strokeWidth: 1,
-    });
+    const fills: GeometryInstance[] = [];
+    const borders: GeometryInstance[] = [];
+    for (const { properties, geometry } of features) {
+      const iso2 = properties.iso2;
+      const status = statuses.get(iso2) ?? 'unknown';
+      const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+      const shape = this.shapes.get(iso2) ?? { iso2, polygons: [] };
+      this.shapes.set(iso2, shape);
 
-    this.countries = ds;
-    await this.viewer.dataSources.add(ds);
-    this.repaint();
+      for (const polygon of polygons) {
+        const rings = polygon.map((ring) => ring.map(([lon, lat]) => Cartesian3.fromDegrees(lon!, lat!)));
+        const [outer, ...holes] = rings;
+        if (!outer) continue;
+        shape.polygons.push(rings);
+
+        fills.push(
+          new GeometryInstance({
+            id: this.instanceId(this.fillIds, iso2),
+            geometry: new PolygonGeometry({
+              polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
+              vertexFormat: PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
+            }),
+            attributes: { color: ColorGeometryInstanceAttribute.fromColor(FILL[status]) },
+          }),
+        );
+        for (const ring of rings) {
+          borders.push(
+            new GeometryInstance({
+              id: this.instanceId(this.borderIds, iso2),
+              geometry: new PolylineGeometry({
+                positions: ring,
+                width: 1.1,
+                arcType: ArcType.NONE,
+                vertexFormat: PolylineColorAppearance.VERTEX_FORMAT,
+              }),
+              attributes: { color: ColorGeometryInstanceAttribute.fromColor(BORDER[status]) },
+            }),
+          );
+        }
+      }
+      this.painted.set(iso2, status);
+    }
+
+    const { primitives } = this.widget.scene;
+    // Added at the bottom, so pins, names and lines draw over them.
+    this.fills = primitives.add(
+      new Primitive({
+        geometryInstances: fills,
+        appearance: underlay(new PerInstanceColorAppearance({ flat: true, translucent: false })),
+      }),
+      0,
+    );
+    this.borders = primitives.add(
+      new Primitive({
+        geometryInstances: borders,
+        appearance: underlay(new PolylineColorAppearance({ translucent: false })),
+        allowPicking: false,
+      }),
+      1,
+    );
+    this.addNames(countries);
+
+    // Geometry is built in workers; keep rendering until both are on screen.
+    const settle = window.setInterval(() => {
+      this.render();
+      if (this.fills?.ready && this.borders?.ready) {
+        window.clearInterval(settle);
+        this.repaint();
+        this.render();
+      }
+    }, 100);
   }
 
-  /** Re-applies status colours. Cheap enough to call on every data refresh. */
-  setStatuses(statuses: Map<string, Status>): void {
+  private instanceId(ids: Map<string, string[]>, iso2: string): string {
+    const list = ids.get(iso2) ?? [];
+    ids.set(iso2, list);
+    const id = `${iso2}:${list.length}`;
+    list.push(id);
+    return id;
+  }
+
+  setStatuses(statuses: Map<string, StatusId>): void {
     this.statuses = statuses;
     this.repaint();
   }
 
+  /** Writes the colour of every country whose look changed. */
   private repaint(): void {
-    if (!this.countries) return;
-    for (const entity of this.countries.entities.values) {
-      const iso2 = (entity.properties?.iso2?.getValue(JulianDate.now()) as string) ?? entity.id;
+    if (!this.fills?.ready || !this.borders?.ready) return;
+    for (const iso2 of this.shapes.keys()) {
       const status = this.statuses.get(iso2) ?? 'unknown';
-      const isSelected = this.selected === iso2;
-      if (!entity.polygon) continue;
+      const look = `${status}${iso2 === this.hovered ? '+hover' : ''}`;
+      if (this.painted.get(iso2) === look) continue;
+      this.painted.set(iso2, look);
 
-      // Selection is carried by the outline alone. Filling it paper-white
-      // flattened the country into a grey blob and hid the imagery beneath,
-      // which is the one thing the globe is there to show.
-      entity.polygon.material = new ColorMaterialProperty(
-        isSelected ? STATUS_FILL[status].withAlpha(Math.max(0.1, STATUS_FILL[status].alpha)) : STATUS_FILL[status],
-      );
-      entity.polygon.outline = new ConstantProperty(true);
-      entity.polygon.outlineColor = new ConstantProperty(
-        isSelected ? SELECTED_OUTLINE : STATUS_OUTLINE[status],
-      );
-      // Cesium ignores outlineWidth above 1 on most platforms, so emphasis
-      // comes from colour and fill rather than stroke weight.
-      entity.polygon.outlineWidth = new ConstantProperty(isSelected ? 3 : 1);
-      entity.polygon.height = new ConstantProperty(0);
-      entity.polygon.perPositionHeight = new ConstantProperty(false);
+      const base = FILL[status];
+      const fill = iso2 === this.hovered ? Color.lerp(base, PAPER, 0.35, new Color()).withAlpha(base.alpha + 0.14) : base;
+      const write = (primitive: Primitive, ids: string[] | undefined, colour: Color) => {
+        for (const id of ids ?? []) {
+          const attributes = primitive.getGeometryInstanceAttributes(id) as { color: Uint8Array } | undefined;
+          if (attributes) attributes.color = ColorGeometryInstanceAttribute.toValue(colour);
+        }
+      };
+      write(this.fills, this.fillIds.get(iso2), fill);
+      write(this.borders, this.borderIds.get(iso2), BORDER[status]);
     }
+    this.render();
+  }
+
+  private addNames(countries: GlobeCountry[]): void {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = NAME_FONT;
+    this.nameInfo = countries
+      .map((c) => {
+        const [west, south, east, north] = c.bbox;
+        const wide = ((east - west + 360) % 360) * Math.cos(CMath.toRadians((north + south) / 2));
+        const position = Cartesian3.fromDegrees(c.centroid[0], c.centroid[1]);
+        return {
+          position,
+          normal: Cartesian3.normalize(position, new Cartesian3()),
+          metres: Math.max(wide, (north - south) * 0.8) * 111_000,
+          width: ctx.measureText(c.name).width,
+          label: this.names.add({
+            position,
+            show: false,
+            text: c.name,
+            font: NAME_FONT,
+            fillColor: PAPER.withAlpha(0.9),
+            outlineColor: Color.BLACK.withAlpha(0.8),
+            outlineWidth: 3,
+            style: LabelStyle.FILL_AND_OUTLINE,
+            horizontalOrigin: HorizontalOrigin.CENTER,
+            verticalOrigin: VerticalOrigin.TOP,
+            // Below the centre point, which is where the country's pin sits.
+            pixelOffset: new Cartesian2(0, NAME_DROP),
+            id: { iso2: c.iso2 } satisfies PickId,
+          }),
+        };
+      })
+      .sort((a, b) => b.metres - a.metres);
+    this.widget.scene.preRender.addEventListener(() => this.placeNames());
   }
 
   /**
-   * Conflict zones breathe. Rather than animate every polygon, the fill alpha
-   * of war and conflict countries is driven by one shared phase, so the cost
-   * is a single property read per frame regardless of how many are pulsing.
+   * Chooses which names to show: those whose country is drawn wide enough to
+   * hold them, faces the reader, and is clear of a larger country's name.
    */
-  private installPulse(): void {
-    if (this.reducedMotion) return;
-    this.viewer.scene.preRender.addEventListener(() => {
-      this.pulsePhase = (performance.now() % 2600) / 2600;
-    });
-  }
+  private placeNames(): void {
+    if (!this.names.show) return;
+    const { scene, camera, canvas } = this.widget;
+    const at = camera.positionWC;
+    if (Cartesian3.equalsEpsilon(at, this.namesFrom, 0, 2000) && canvas.clientWidth === this.namesWidth) return;
+    Cartesian3.clone(at, this.namesFrom);
+    this.namesWidth = canvas.clientWidth;
 
-  private pulseAlpha(base: number): number {
-    // Smooth 0..1..0 over the phase.
-    const wave = 0.5 - 0.5 * Math.cos(this.pulsePhase * Math.PI * 2);
-    return base * (0.78 + 0.22 * wave);
-  }
-
-  /**
-   * Slow idle spin. Stops on any interaction and on a selection, because a
-   * moving globe makes a panel hard to read.
-   */
-  private installIdleSpin(): void {
-    if (this.reducedMotion) return;
-    const camera = this.viewer.camera;
-    let last = performance.now();
-
-    this.viewer.clock.onTick.addEventListener(() => {
-      const now = performance.now();
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      if (!this.idleSpin) return;
-      // About one revolution every six minutes: present, not distracting.
-      camera.rotate(Cartesian3.UNIT_Z, -dt * 0.0175);
-    });
-
-    this.viewer.clock.shouldAnimate = true;
-
-    const stop = () => this.setIdleSpin(false);
-    const el = this.viewer.canvas;
-    for (const ev of ['pointerdown', 'wheel', 'touchstart'] as const) {
-      el.addEventListener(ev, stop, { passive: true });
+    const fovy = (camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
+    const scale = canvas.clientHeight / (2 * Math.tan(fovy / 2));
+    const toCamera = new Cartesian3();
+    const taken: Array<[number, number, number]> = [];
+    for (const { label, position, normal, metres, width } of this.nameInfo) {
+      Cartesian3.subtract(at, position, toCamera);
+      const distance = Cartesian3.magnitude(toCamera);
+      const facing = Cartesian3.dot(toCamera, normal) / distance;
+      // A name already up is kept a little longer, so it does not flicker.
+      const room = (metres * scale) / distance > width * (label.show ? 0.78 : 0.9);
+      let show = room && facing > (label.show ? 0.36 : 0.42);
+      if (show) {
+        const p = SceneTransforms.worldToWindowCoordinates(scene, position);
+        const half = width / 2 + 5;
+        show = p !== undefined && !taken.some(([x, y, h]) => Math.abs(x - p.x) < h + half && Math.abs(y - p.y) < 17);
+        if (show) taken.push([p!.x, p!.y, half]);
+      }
+      if (label.show !== show) label.show = show;
     }
-  }
-
-  setIdleSpin(on: boolean): void {
-    this.idleSpin = on && !this.reducedMotion;
-  }
-
-  private installPicking(): void {
-    const handler = new ScreenSpaceEventHandler(this.viewer.canvas);
-
-    handler.setInputAction((movement: { position: Cartesian2 }) => {
-      const picked = this.viewer.scene.pick(movement.position);
-      const iso2 = this.isoFromPick(picked);
-      this.opts.onPick(iso2);
-    }, ScreenSpaceEventType.LEFT_CLICK);
-
-    let lastHover: string | null = null;
-    handler.setInputAction((movement: { endPosition: Cartesian2 }) => {
-      const picked = this.viewer.scene.pick(movement.endPosition);
-      const iso2 = this.isoFromPick(picked);
-      this.viewer.canvas.style.cursor = iso2 ? 'pointer' : 'grab';
-      if (iso2 === lastHover) return;
-      lastHover = iso2;
-      this.opts.onHover(
-        iso2 ? { iso2, x: movement.endPosition.x, y: movement.endPosition.y } : null,
-      );
-    }, ScreenSpaceEventType.MOUSE_MOVE);
-  }
-
-  private isoFromPick(picked: unknown): string | null {
-    if (!defined(picked)) return null;
-    const entity = (picked as { id?: unknown }).id;
-    if (!(entity instanceof Entity)) return null;
-    const value = entity.properties?.iso2?.getValue(JulianDate.now());
-    return typeof value === 'string' ? value : null;
-  }
-
-  /**
-   * Flies the camera to frame a country.
-   *
-   * The destination comes from the country's bounding box rather than a fixed
-   * altitude, so Russia and Monaco both end up filling a similar share of the
-   * screen. The box is padded and clamped: an unpadded box puts the coastline
-   * flush against the panel edge.
-   */
-  flyTo(bbox: [number, number, number, number], centroid: [number, number]): void {
-    const [west, south, east, north] = bbox;
-    const padLon = Math.max(1.5, (east - west) * 0.35);
-    const padLat = Math.max(1.5, (north - south) * 0.35);
-
-    // Leave room on the right for the desktop panel by biasing the framing.
-    const panelBias = window.innerWidth > 900 ? (east - west) * 0.5 + padLon : 0;
-
-    const rect = Rectangle.fromDegrees(
-      Math.max(-180, west - padLon),
-      Math.max(-85, south - padLat),
-      Math.min(180, east + padLon + panelBias),
-      Math.min(85, north + padLat),
-    );
-
-    const valid = rect.east > rect.west && rect.north > rect.south;
-    const destination = valid
-      ? rect
-      : Cartesian3.fromDegrees(centroid[0], centroid[1], 2_400_000);
-
-    this.setIdleSpin(false);
-    this.viewer.camera.flyTo({
-      destination,
-      duration: this.reducedMotion ? 0 : 1.6,
-      // A gentle ease-out; Cesium's default feels mechanical at globe scale.
-      easingFunction: (t: number) => 1 - Math.pow(1 - t, 3),
-      orientation: { heading: 0, pitch: CMath.toRadians(-90), roll: 0 },
-    });
-  }
-
-  /** Returns the camera to the whole-globe view. */
-  flyHome(): void {
-    this.setIdleSpin(!this.reducedMotion);
-    this.viewer.camera.flyTo({
-      destination: Cartesian3.fromDegrees(12, 22, 24_000_000),
-      duration: this.reducedMotion ? 0 : 1.4,
-      easingFunction: (t: number) => 1 - Math.pow(1 - t, 3),
-    });
   }
 
   select(iso2: string | null): void {
+    if (this.selected === iso2) return;
     this.selected = iso2;
-    this.repaint();
+    const { primitives } = this.widget.scene;
+    if (this.outline) primitives.remove(this.outline);
+    this.outline = null;
+
+    // Selection is a heavier paper-white border. Filling the country hid the
+    // imagery and the status colour, which are what the reader came to see.
+    const shape = iso2 ? this.shapes.get(iso2) : undefined;
+    if (shape) {
+      this.outline = primitives.add(
+        new Primitive({
+          geometryInstances: shape.polygons.flat().map(
+            (ring) =>
+              new GeometryInstance({
+                geometry: new PolylineGeometry({
+                  positions: ring,
+                  width: 2.6,
+                  arcType: ArcType.NONE,
+                  vertexFormat: PolylineColorAppearance.VERTEX_FORMAT,
+                }),
+                attributes: { color: ColorGeometryInstanceAttribute.fromColor(PAPER) },
+              }),
+          ),
+          appearance: new PolylineColorAppearance({ translucent: false }),
+          allowPicking: false,
+          asynchronous: false,
+        }),
+        2,
+      );
+    }
+    this.render();
   }
 
-  /**
-   * Draws alliance and adversary lines from one country to others.
-   *
-   * Each line is an arc raised above the surface so it reads as a connection
-   * rather than a border, and it draws itself on: the polyline's positions are
-   * a CallbackProperty that reveals the arc over time.
-   */
-  drawLines(
-    from: [number, number],
-    targets: Array<{ centroid: [number, number]; kind: 'pact' | 'relation' | 'adversary' }>,
-  ): void {
-    this.clearLines();
-    const start = performance.now();
-    const drawMs = this.reducedMotion ? 0 : 900;
+  // -------------------------------------------------------------------------
+  // News and earthquakes
+  // -------------------------------------------------------------------------
 
-    targets.forEach((target, i) => {
-      const colour =
-        target.kind === 'adversary'
-          ? Color.fromCssColorString('#c8372d')
-          : target.kind === 'pact'
-            ? Color.fromCssColorString('#ede8e0')
-            : Color.fromCssColorString('#9a938a');
-
-      // Stagger each line so they appear to fan out from the country.
-      const delay = this.reducedMotion ? 0 : i * 55;
-      const arc = greatCircleArc(from, target.centroid, 48);
-
-      const positions = new CallbackProperty(() => {
-        if (drawMs === 0) return arc;
-        const t = Math.min(1, Math.max(0, (performance.now() - start - delay) / drawMs));
-        // Ease-out so the line decelerates as it lands.
-        const eased = 1 - Math.pow(1 - t, 3);
-        const count = Math.max(2, Math.round(arc.length * eased));
-        return arc.slice(0, count);
-      }, false);
-
-      const entity = this.viewer.entities.add({
-        polyline: {
-          positions,
-          width: target.kind === 'adversary' ? 2.4 : 1.8,
-          material: new PolylineGlowMaterialProperty({
-            color: colour.withAlpha(target.kind === 'relation' ? 0.5 : 0.85),
-            glowPower: 0.08,
-            taperPower: 0.6,
-          }),
-          clampToGround: false,
-        },
+  /** One dot per country in the news, its area in proportion to the stories. */
+  setPins(pins: Array<{ iso2: string; centroid: [number, number]; status: StatusId; count: number }>): void {
+    this.pins.removeAll();
+    const most = Math.max(1, ...pins.map((p) => p.count));
+    for (const pin of pins) {
+      this.pins.add({
+        position: Cartesian3.fromDegrees(pin.centroid[0], pin.centroid[1]),
+        pixelSize: 4 + 9 * Math.sqrt(pin.count / most),
+        color: PIN[pin.status],
+        outlineColor: Color.BLACK.withAlpha(0.7),
+        outlineWidth: 1.5,
+        scaleByDistance: new NearFarScalar(2e6, 1.25, 2.6e7, 0.8),
+        id: { iso2: pin.iso2 } satisfies PickId,
       });
-      this.lineEntities.push(entity);
-    });
+    }
+    this.render();
+  }
+
+  /** Hollow rings, so a quake is never mistaken for a news pin. */
+  setQuakes(quakes: Quake[], now: number): void {
+    this.rings.removeAll();
+    for (const q of quakes) {
+      const age = Math.max(0, (now - Date.parse(q.at)) / 86_400_000);
+      const strong = q.magnitude >= 6;
+      const ring = this.rings.add({
+        position: Cartesian3.fromDegrees(q.lon, q.lat),
+        width: ringSize(q.magnitude),
+        height: ringSize(q.magnitude),
+        color: PAPER.withAlpha(CMath.lerp(0.95, 0.4, Math.min(1, age))),
+        id: { quake: q.id } satisfies PickId,
+      });
+      ring.setImage(strong ? 'ring-double' : 'ring', ringImage(strong));
+    }
+    this.render();
+  }
+
+  setLayer(layer: Layer, on: boolean): void {
+    if (layer === 'night') {
+      this.nightOn = on;
+      if (this.night) this.night.show = on;
+    } else if (layer === 'quakes') this.rings.show = on;
+    else if (layer === 'names') {
+      this.names.show = on;
+      Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
+    }
+    else this.pins.show = on;
+    this.render();
+  }
+
+  /** Arcs from a country to its co-members and opponents, drawn outwards. */
+  drawLines(from: [number, number], targets: Array<{ centroid: [number, number]; kind: 'pact' | 'adversary' }>): void {
+    this.clearLines();
+    const run = ++this.lineRun;
+    const arcs = targets.map((t) => ({
+      arc: greatCircleArc(from, t.centroid),
+      line: this.lines.add({
+        positions: [],
+        width: t.kind === 'adversary' ? 2 : 1,
+        material: Material.fromType('Color', {
+          color: t.kind === 'adversary' ? INK_RED : PAPER.withAlpha(0.42),
+        }),
+      }),
+    }));
+
+    const started = performance.now();
+    const draw = () => {
+      if (run !== this.lineRun || this.widget.isDestroyed()) return;
+      let done = true;
+      arcs.forEach(({ arc, line }, i) => {
+        const t = this.reducedMotion ? 1 : CMath.clamp((performance.now() - started - i * 40) / 800, 0, 1);
+        if (t < 1) done = false;
+        line.positions = arc.slice(0, Math.max(2, Math.round(arc.length * easeOut(t))));
+      });
+      this.render();
+      if (!done) requestAnimationFrame(draw);
+    };
+    draw();
   }
 
   clearLines(): void {
-    for (const e of this.lineEntities) this.viewer.entities.remove(e);
-    this.lineEntities = [];
+    this.lineRun += 1;
+    this.lines.removeAll();
+    this.render();
   }
 
   /**
-   * Headline pins. Only the loudest stories get one, because a pin per story
-   * turns the globe into confetti and costs frames.
+   * Where a place is on screen, in CSS pixels within the canvas. Null when it
+   * is on the far side, or so near the edge that a mark there would hang off.
    */
-  setPins(
-    pins: Array<{ iso2: string; centroid: [number, number]; title: string; status: Status; count: number }>,
-  ): void {
-    this.clearPins();
-    for (const pin of pins) {
-      const colour =
-        pin.status === 'war'
-          ? Color.fromCssColorString('#c8372d')
-          : pin.status === 'conflict'
-            ? Color.fromCssColorString('#b86b2e')
-            : pin.status === 'tension'
-              ? Color.fromCssColorString('#b9972f')
-              : Color.fromCssColorString('#ede8e0');
+  project([lon, lat]: [number, number]): { x: number; y: number } | null {
+    const position = Cartesian3.fromDegrees(lon, lat);
+    const camera = this.widget.camera.positionWC;
+    const facing = Cartesian3.dot(
+      Cartesian3.normalize(position, new Cartesian3()),
+      Cartesian3.normalize(camera, new Cartesian3()),
+    );
+    if (facing < EARTH_RADIUS / Cartesian3.magnitude(camera) + 0.04) return null;
+    const at = SceneTransforms.worldToWindowCoordinates(this.widget.scene, position);
+    return at ? { x: at.x, y: at.y } : null;
+  }
 
-      const entity = this.viewer.entities.add({
-        position: Cartesian3.fromDegrees(pin.centroid[0], pin.centroid[1], 12_000),
-        point: {
-          // Conflict pins breathe with the shared pulse phase; others hold.
-          pixelSize: this.reducedMotion || pin.status === 'peace' || pin.status === 'unknown'
-            ? 7
-            : new CallbackProperty(() => 6 + 3 * this.pulseAlpha(1), false) as unknown as number,
-          color: colour.withAlpha(0.9),
-          outlineColor: Color.fromCssColorString('#000000').withAlpha(0.75),
-          outlineWidth: 2,
-          heightReference: HeightReference.NONE,
-          // Pins shrink with distance so a zoomed-out globe stays legible.
-          scaleByDistance: new NearFarScalar(1.5e6, 1.4, 2.4e7, 0.55),
-          translucencyByDistance: new NearFarScalar(1.5e6, 1, 3.2e7, 0.35),
-        },
-        label: {
-          text: pin.count > 1 ? String(pin.count) : '',
-          font: '600 11px Archivo, sans-serif',
-          fillColor: Color.fromCssColorString('#000000'),
-          style: LabelStyle.FILL,
-          verticalOrigin: VerticalOrigin.CENTER,
-          pixelOffset: new Cartesian2(0, 0),
-          // Counts only appear once the camera is close enough to read them.
-          translucencyByDistance: new NearFarScalar(2e6, 1, 1.1e7, 0),
-          scaleByDistance: new NearFarScalar(1.5e6, 1, 1.1e7, 0.6),
-        },
-        properties: { iso2: pin.iso2 },
+  // -------------------------------------------------------------------------
+  // Camera
+  // -------------------------------------------------------------------------
+
+  /** Height that fits the whole globe in the canvas with a margin around it. */
+  private homeHeight(): number {
+    const { clientWidth: w, clientHeight: h } = this.widget.canvas;
+    const frustum = this.widget.camera.frustum as { fov?: number };
+    const half = Math.tan((frustum.fov ?? CMath.PI_OVER_THREE) / 2) * (Math.min(w, h) / Math.max(w, h, 1) || 1);
+    return EARTH_RADIUS / Math.sin(Math.atan(half * 0.87)) - EARTH_RADIUS;
+  }
+
+  goHome(animate = true): void {
+    this.atHome = true;
+    this.spinning = !this.reducedMotion;
+    this.turn = 0;
+    const height = this.homeHeight();
+    this.widget.scene.screenSpaceCameraController.maximumZoomDistance = height * 1.5;
+    const camera = this.widget.camera;
+    if (!animate) {
+      // Resizing must not throw away how far the globe has already turned.
+      const here = camera.positionCartographic;
+      const kept = here.height > 1_000_000 && here.height < 1e9 && this.fills;
+      camera.setView({
+        destination: kept
+          ? Cartesian3.fromRadians(here.longitude, here.latitude, height)
+          : Cartesian3.fromDegrees(HOME[0], HOME[1], height),
       });
-      this.pinEntities.push(entity);
+      return;
+    }
+    const lon = CMath.toDegrees(camera.positionCartographic.longitude);
+    this.fly(Cartesian3.fromDegrees(lon, HOME[1], height), 1.2);
+  }
+
+  /** Frames a country by its size, so Russia and Monaco both fill the view. */
+  flyTo(bbox: [number, number, number, number], centroid: [number, number]): void {
+    this.leaveHome();
+    const [west, south, east, north] = bbox;
+    const width = (east - west + 360) % 360;
+    const padLon = Math.max(1.6, width * 0.45);
+    const padLat = Math.max(1.6, (north - south) * 0.45);
+
+    if (width + padLon * 2 > 110) {
+      // Too wide to frame as a rectangle without looking from over the pole.
+      this.fly(Cartesian3.fromDegrees(centroid[0], centroid[1], Math.min(this.homeHeight() * 0.8, 1.1e7)), 1.5);
+      return;
+    }
+    const wrap = (lon: number) => CMath.negativePiToPi(CMath.toRadians(lon));
+    this.fly(
+      new Rectangle(
+        wrap(west - padLon),
+        CMath.toRadians(Math.max(-88, south - padLat)),
+        wrap(east + padLon),
+        CMath.toRadians(Math.min(88, north + padLat)),
+      ),
+      1.5,
+    );
+  }
+
+  /** Moves to a point, coming no closer than a regional view. */
+  lookAt([lon, lat]: [number, number]): void {
+    this.leaveHome();
+    const height = Math.min(this.widget.camera.positionCartographic.height, 5_500_000);
+    this.fly(Cartesian3.fromDegrees(lon, lat, height), 1.3);
+  }
+
+  zoom(direction: 1 | -1): void {
+    this.leaveHome();
+    const at = this.widget.camera.positionCartographic;
+    const height = CMath.clamp(at.height * (direction > 0 ? 0.55 : 1.8), 200_000, this.homeHeight() * 1.4);
+    this.fly(Cartesian3.fromRadians(at.longitude, at.latitude, height), 0.45);
+  }
+
+  private fly(destination: Cartesian3 | Rectangle, duration: number): void {
+    this.widget.camera.flyTo({
+      destination,
+      duration: this.reducedMotion ? 0 : duration,
+      easingFunction: easeOut,
+      complete: () => this.render(),
+    });
+    this.render();
+  }
+
+  private leaveHome(): void {
+    this.atHome = false;
+    this.spinning = false;
+    this.turn = 0;
+  }
+
+  /**
+   * Turns an idle globe to face somewhere news just arrived from. Once the
+   * reader has taken hold of it, it stays where they put it.
+   */
+  turnTowards([lon]: [number, number]): void {
+    if (!this.spinning) return;
+    this.turn = CMath.negativePiToPi(CMath.toRadians(lon) - this.widget.camera.positionCartographic.longitude);
+  }
+
+  private installIdleSpin(): void {
+    const { camera, clock, canvas } = this.widget;
+    let last = performance.now();
+    clock.onTick.addEventListener(() => {
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (!this.spinning) return;
+      // About one revolution every six minutes: present, not distracting.
+      let step = dt * 0.0175;
+      if (Math.abs(this.turn) > 0.01) {
+        step = this.turn * Math.min(1, dt * 1.8);
+        this.turn -= step;
+      }
+      camera.rotate(Cartesian3.UNIT_Z, -step);
+    });
+    for (const type of ['pointerdown', 'wheel', 'touchstart'] as const) {
+      canvas.addEventListener(type, () => this.leaveHome(), { passive: true });
     }
   }
 
-  clearPins(): void {
-    for (const e of this.pinEntities) this.viewer.entities.remove(e);
-    this.pinEntities = [];
+  // -------------------------------------------------------------------------
+  // Pointer
+  // -------------------------------------------------------------------------
+
+  private pick(at: Cartesian2): PickId | null {
+    const id: unknown = (this.widget.scene.pick(at, 7, 7) as { id?: unknown } | undefined)?.id;
+    // Fill instances carry a plain "UA:3"; everything else an object.
+    if (typeof id === 'string') return { iso2: id.slice(0, 2) };
+    return id && typeof id === 'object' && ('iso2' in id || 'quake' in id) ? (id as PickId) : null;
   }
 
-  destroy(): void {
-    if (!this.viewer.isDestroyed()) this.viewer.destroy();
+  private installPicking(): void {
+    const { canvas } = this.widget;
+    const handler = new ScreenSpaceEventHandler(canvas);
+    handler.setInputAction((e: { position: Cartesian2 }) => {
+      const hit = this.pick(e.position);
+      if (hit && 'quake' in hit) this.opts.onPickQuake(hit.quake);
+      else this.opts.onPickCountry(hit?.iso2 ?? null);
+    }, ScreenSpaceEventType.LEFT_CLICK);
+
+    // At most one pick per frame: each is a render of its own.
+    let pending: Cartesian2 | null = null;
+    const hover = () => {
+      const at = pending;
+      pending = null;
+      if (!at || this.widget.isDestroyed()) return;
+      const hit = this.pick(at);
+      const iso2 = hit && 'iso2' in hit ? hit.iso2 : null;
+      canvas.style.cursor = hit ? 'pointer' : 'grab';
+      if (this.hovered !== iso2) {
+        this.hovered = iso2;
+        this.repaint();
+      }
+      this.opts.onHover(hit ? { ...hit, x: at.x, y: at.y } : null);
+    };
+    handler.setInputAction((e: { endPosition: Cartesian2 }) => {
+      if (!pending) requestAnimationFrame(hover);
+      pending = Cartesian2.clone(e.endPosition);
+    }, ScreenSpaceEventType.MOUSE_MOVE);
+    canvas.addEventListener('pointerleave', () => {
+      pending = null;
+      this.hovered = null;
+      this.repaint();
+      this.opts.onHover(null);
+    });
   }
+}
+
+/** Side of a quake's ring in CSS pixels. Each whole magnitude is a clear step up. */
+const ringSize = (magnitude: number): number => CMath.clamp(12 + (magnitude - 4.5) * 11, 12, 60);
+
+const ringCache = new Map<boolean, HTMLCanvasElement>();
+function ringImage(double: boolean): HTMLCanvasElement {
+  const cached = ringCache.get(double);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  for (const [radius, width] of double ? [[56, 8], [32, 7]] : [[54, 11]]) {
+    ctx.beginPath();
+    ctx.arc(64, 64, radius!, 0, Math.PI * 2);
+    ctx.lineWidth = width! + 6;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.stroke();
+    ctx.lineWidth = width!;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  }
+  ringCache.set(double, canvas);
+  return canvas;
 }
 
 /**
- * Samples a great-circle arc between two points, bowed outward from the
- * surface so it reads as a connection over the globe. The bow height scales
- * with distance, so neighbours get a shallow hop and antipodes a tall sweep.
+ * A great-circle arc bowed outward from the surface, so it reads as a
+ * connection over the globe. The bow grows with distance.
  */
-function greatCircleArc(
-  a: [number, number],
-  b: [number, number],
-  samples: number,
-): Cartesian3[] {
-  const start = Cartographic.fromDegrees(a[0], a[1]);
-  const end = Cartographic.fromDegrees(b[0], b[1]);
+function greatCircleArc(a: [number, number], b: [number, number], samples = 64): Cartesian3[] {
+  const from = Cartesian3.normalize(Cartesian3.fromDegrees(a[0], a[1]), new Cartesian3());
+  const to = Cartesian3.normalize(Cartesian3.fromDegrees(b[0], b[1]), new Cartesian3());
+  const angle = Cartesian3.angleBetween(from, to);
+  if (angle < 1e-6) return [Cartesian3.fromDegrees(a[0], a[1]), Cartesian3.fromDegrees(a[0], a[1], 1)];
 
-  // Central angle, used for both interpolation and bow height.
-  const lat1 = start.latitude;
-  const lon1 = start.longitude;
-  const lat2 = end.latitude;
-  const lon2 = end.longitude;
-  const d =
-    2 *
-    Math.asin(
-      Math.min(
-        1,
-        Math.sqrt(
-          Math.sin((lat2 - lat1) / 2) ** 2 +
-            Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2,
-        ),
-      ),
-    );
-
-  if (d === 0) return [Cartesian3.fromRadians(lon1, lat1, 0)];
-
-  const peak = Math.min(1_800_000, 240_000 + d * 1_100_000);
-  const out: Cartesian3[] = [];
-
-  for (let i = 0; i <= samples; i++) {
+  const peak = Math.min(1_600_000, 120_000 + angle * 900_000);
+  return Array.from({ length: samples + 1 }, (_, i) => {
     const f = i / samples;
-    const A = Math.sin((1 - f) * d) / Math.sin(d);
-    const B = Math.sin(f * d) / Math.sin(d);
-    const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
-    const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
-    const z = A * Math.sin(lat1) + B * Math.sin(lat2);
-    const lat = Math.atan2(z, Math.sqrt(x * x + y * y));
-    const lon = Math.atan2(y, x);
-    // Sine bow: zero at both ends, highest in the middle.
-    const height = Math.sin(f * Math.PI) * peak;
-    out.push(Cartesian3.fromRadians(lon, lat, height, Ellipsoid.WGS84));
-  }
-  return out;
+    const wa = Math.sin((1 - f) * angle) / Math.sin(angle);
+    const wb = Math.sin(f * angle) / Math.sin(angle);
+    const direction = new Cartesian3(from.x * wa + to.x * wb, from.y * wa + to.y * wb, from.z * wa + to.z * wb);
+    return Cartesian3.multiplyByScalar(direction, EARTH_RADIUS + Math.sin(f * Math.PI) * peak, direction);
+  });
 }
+

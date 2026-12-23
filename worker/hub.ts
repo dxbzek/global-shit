@@ -101,6 +101,8 @@ interface HubMeta {
   checkedAt: string | null;
   /** Epoch ms somebody last asked for anything. */
   visitedAt: number;
+  /** Epoch ms the stories were last derived from the items. */
+  derivedAt: number;
 }
 
 interface Arrival {
@@ -120,7 +122,6 @@ const freshSource = (): SourceState => ({
 
 export class PulseHub extends DurableObject<Env> {
   private readonly store: HubStore;
-  private readonly items: Map<string, NewsItem>;
   private readonly sources: Record<string, SourceState>;
   private readonly reference: Record<string, { dueAt: number; failures: number }>;
   private readonly meta: HubMeta;
@@ -129,8 +130,8 @@ export class PulseHub extends DurableObject<Env> {
   private relations: Cached<Relation[]> | null;
   private conflicts: Cached<ConflictBlock> | null;
   private prices: Cached<PriceQuote[]> | null;
-  private rollup: Rollup;
-  private derivedAt = Date.now();
+  private loadedItems: Map<string, NewsItem> | null = null;
+  private derived: Rollup | null = null;
   private sweeping = false;
   private referencing = false;
   private nextSweepAt: number | null = null;
@@ -138,16 +139,14 @@ export class PulseHub extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new HubStore(ctx.storage);
-    this.items = new Map(this.store.readItems().map((i) => [i.id, i]));
     this.sources = this.store.read('sources') ?? {};
     this.reference = this.store.read('reference') ?? {};
-    this.meta = this.store.read('meta') ?? { revision: 0, checkedAt: null, visitedAt: 0 };
+    this.meta = this.store.read('meta') ?? { revision: 0, checkedAt: null, visitedAt: 0, derivedAt: 0 };
     this.quakes = this.store.read('quakes') ?? [];
     this.leaders = this.store.read('leaders');
     this.relations = this.store.read('relations');
     this.conflicts = this.store.read('conflicts');
     this.prices = this.store.read('prices');
-    this.rollup = this.derive();
 
     // A feed removed from the registry must not keep reporting its last
     // failure forever, which reads as a broken app rather than a shorter list.
@@ -157,6 +156,28 @@ export class PulseHub extends DurableObject<Env> {
     // Answered by the runtime itself, so a page can prove its connection is
     // alive without waking this object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  /*
+   * Loaded on first use, not on waking. Between sweeps this object hibernates,
+   * so it is rebuilt many times an hour, and most of those wakes find every
+   * source unchanged and never look at the news at all.
+   */
+  private get items(): Map<string, NewsItem> {
+    return (this.loadedItems ??= new Map(this.store.readItems().map((i) => [i.id, i])));
+  }
+
+  /**
+   * What readers currently have. Deriving is a pure function of the items and
+   * the clock, so after hibernation it is reproduced with the clock it was
+   * last run at, and the next comparison is still against what was sent.
+   */
+  private get rollup(): Rollup {
+    return (this.derived ??= this.derive(this.meta.derivedAt || Date.now()));
+  }
+
+  private derive(at: number): Rollup {
+    return buildRollup([...this.items.values()], this.conflicts?.data ?? null, at);
   }
 
   // -------------------------------------------------------------------------
@@ -333,7 +354,7 @@ export class PulseHub extends DurableObject<Env> {
       flush();
     }
 
-    if (Date.now() - this.derivedAt > REDERIVE_MS) this.publish();
+    if (Date.now() - this.meta.derivedAt > REDERIVE_MS) this.publish();
 
     this.meta.checkedAt = new Date().toISOString();
     this.store.atomically(() => {
@@ -458,23 +479,20 @@ export class PulseHub extends DurableObject<Env> {
       if (quakes) this.store.write('quakes', quakes);
     });
 
-    this.items.clear();
-    for (const [id, item] of next) this.items.set(id, item);
+    // Derived from the old items while they are still the ones in memory.
+    const before = this.rollup;
+    this.loadedItems = next;
     if (quakes) this.quakes = quakes;
 
-    this.publish(quakes ? { quakes } : {});
-  }
-
-  private derive(): Rollup {
-    this.derivedAt = Date.now();
-    return buildRollup([...this.items.values()], this.conflicts?.data ?? null, this.derivedAt);
+    this.publish(quakes ? { quakes } : {}, before);
   }
 
   /** Re-derives everything and pushes what is different to every reader. */
-  private publish(extra: Pick<DeltaMessage, 'quakes' | 'prices'> = {}): void {
-    const before = this.rollup;
-    this.rollup = this.derive();
-    const diff = diffRollups(before, this.rollup);
+  private publish(extra: Pick<DeltaMessage, 'quakes' | 'prices'> = {}, before = this.rollup): void {
+    const now = Date.now();
+    const after = (this.derived = this.derive(now));
+    this.meta.derivedAt = now;
+    const diff = diffRollups(before, after);
     const quiet = !diff.stories.length && !diff.removed.length && !diff.countries.length;
     if (quiet && !extra.quakes && !extra.prices) return;
 
@@ -490,8 +508,8 @@ export class PulseHub extends DurableObject<Env> {
       revision: this.meta.revision,
       at: new Date().toISOString(),
       ...diff,
-      counts: this.rollup.counts,
-      pulse: this.rollup.pulse,
+      counts: after.counts,
+      pulse: after.pulse,
       ...extra,
     });
   }
@@ -554,8 +572,9 @@ export class PulseHub extends DurableObject<Env> {
       }
       case 'conflicts': {
         const got = await fetchConflicts(this.env.UCDP_API_TOKEN, options);
+        const before = this.rollup;
         this.conflicts = this.keep('conflicts', this.conflicts, got, got.data.coversWorld);
-        this.publish();
+        this.publish({}, before);
         return got.health.ok || !this.env.UCDP_API_TOKEN;
       }
       case 'leaders': {

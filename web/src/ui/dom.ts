@@ -7,6 +7,8 @@
  * happen, so it is never parsed as HTML.
  */
 
+import { now } from '../clock';
+
 type Attrs = Record<string, string | number | boolean | null | undefined>;
 type Child = Node | string | null | undefined | false;
 
@@ -30,14 +32,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export const frag = (children: Child[]): DocumentFragment => {
-  const f = document.createDocumentFragment();
-  for (const c of children) {
-    if (c == null || c === false) continue;
-    f.append(typeof c === 'string' ? document.createTextNode(c) : c);
-  }
-  return f;
-};
+/** A button, wired up. Every control in the app is a real one. */
+export function button(attrs: Attrs, children: Child[], onClick: (event: MouseEvent) => void): HTMLButtonElement {
+  const node = el('button', { type: 'button', ...attrs }, children);
+  node.addEventListener('click', onClick);
+  return node;
+}
 
 export function clear(node: Element): void {
   node.replaceChildren();
@@ -51,7 +51,7 @@ export const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode
 
 /** Relative time, e.g. "4m ago". Short enough for a dense list. */
 export function timeAgo(iso: string): string {
-  const ms = Date.now() - Date.parse(iso);
+  const ms = now() - Date.parse(iso);
   if (!Number.isFinite(ms)) return 'unknown time';
   const s = Math.round(ms / 1000);
   if (s < 45) return 'just now';
@@ -72,7 +72,15 @@ export function exactTime(iso: string): string {
 
 /** A <time> element carrying both the relative and the exact time. */
 export const timeEl = (iso: string): HTMLElement =>
-  el('time', { datetime: iso, title: exactTime(iso), text: timeAgo(iso) });
+  el('time', { datetime: iso, title: exactTime(iso), 'data-ago': '', text: timeAgo(iso) });
+
+/** Brings every relative time on the page up to date. */
+export function refreshTimes(): void {
+  for (const node of document.querySelectorAll<HTMLTimeElement>('time[data-ago]')) {
+    const text = timeAgo(node.dateTime);
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
 
 /**
  * Real national flag, from flagcdn's SVG set. Falls back to hiding itself
@@ -90,7 +98,7 @@ export function flag(iso2: string, name: string, size = 64): HTMLImageElement {
     decoding: 'async',
   });
   img.addEventListener('error', () => {
-    img.style.visibility = 'hidden';
+    img.remove();
   });
   return img;
 }
@@ -129,43 +137,3 @@ export const noData = (why: string): HTMLElement =>
 /** Skeleton block for loading states. */
 export const skeleton = (height: number, width = '100%'): HTMLElement =>
   el('div', { class: 'skeleton', style: `height:${height}px;width:${width}` });
-
-/**
- * Applies a capped stagger to a list of freshly rendered nodes. Capped so a
- * long list finishes arriving quickly instead of trickling.
- */
-export function stagger(nodes: Iterable<Element>, step = 28, cap = 320): void {
-  let i = 0;
-  for (const node of nodes) {
-    const delay = Math.min(cap, i * step);
-    (node as HTMLElement).style.animationDelay = `${delay}ms`;
-    node.classList.add('rise');
-    i += 1;
-  }
-}
-
-/**
- * Counts a number up to its value on mount.
- *
- * Respects reduced motion by writing the final value immediately, and uses
- * one rAF loop per element rather than a timer, so it stays in step with the
- * compositor.
- */
-export function countUp(node: HTMLElement, to: number, opts: { duration?: number; decimals?: number } = {}): void {
-  const { duration = 650, decimals = 0 } = opts;
-  const format = (v: number) => v.toFixed(decimals);
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || duration <= 0) {
-    node.textContent = format(to);
-    return;
-  }
-  const from = 0;
-  const start = performance.now();
-  const tick = (now: number) => {
-    const t = Math.min(1, (now - start) / duration);
-    // Ease-out cubic, so the number settles rather than stopping dead.
-    const eased = 1 - Math.pow(1 - t, 3);
-    node.textContent = format(from + (to - from) * eased);
-    if (t < 1) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}

@@ -1,467 +1,338 @@
-import type { CountryDetail } from '../api';
-import { el, flag, timeEl, cite, dataRow, noData, skeleton, stagger, countUp, exactTime, clear } from './dom';
-import { storyItem } from './story';
+import type { CountryDetail, Meta, Organization } from '../api';
+import type { Watchlist } from '../prefs';
+import { starButton } from './countries';
+import { button, el, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
+import { StoryList, type StoryContext } from './story';
 
 /**
  * The country panel.
  *
- * Order is deliberate: what the reader asked for first (where am I looking,
- * who runs it, is it at war), then the evidence for that, then the news. Every
- * block states its own source and last-updated time, and anything a source
- * did not provide reads "No data" rather than being quietly omitted.
+ * Order is deliberate: where am I looking, is it at war and says who, who runs
+ * it, what is happening there now, and then the reference material. Every
+ * block names its own source and date, and anything a source did not provide
+ * reads "No data" rather than being quietly left out.
+ *
+ * The panel stays open while the news changes, so an update replaces only the
+ * sections whose content is different and leaves the reader's place alone.
  */
 
-const CATEGORY_LABELS: Record<string, string> = {
-  war: 'War and conflict',
-  politics: 'Politics',
-  economy: 'Economy',
-  energy: 'Energy',
-  disasters: 'Disasters',
-  good: 'Good news',
-  press: 'Press conferences',
-};
+/** Stories shown before "Show all", so the sections below stay within reach. */
+const STORIES_SHOWN = 8;
+const MEMBERSHIPS_SHOWN = 8;
 
-const CATEGORY_ORDER = ['war', 'politics', 'economy', 'energy', 'disasters', 'good', 'press'];
+export class CountryPanel {
+  private readonly head: HTMLElement;
+  private readonly body: HTMLElement;
+  private heading: HTMLElement | null = null;
+  private stories: StoryList | null = null;
+  private showAll = false;
+  private sections = new Map<string, { key: string; node: HTMLElement }>();
+  private detail: CountryDetail | null = null;
+  private filtered = false;
 
-export interface PanelCallbacks {
-  onClose: () => void;
-  onOpenCountry: (iso2: string) => void;
-}
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly watchlist: Watchlist,
+    private readonly context: StoryContext,
+    private readonly onClose: () => void,
+  ) {
+    this.head = el('header', { class: 'pane-head panel-head' });
+    this.body = el('div', { class: 'pane-scroll' });
+    root.replaceChildren(this.head, this.body);
+  }
 
-/** Shell with a loading skeleton, shown the moment a country is clicked. */
-export function panelSkeleton(name: string, iso2: string, cb: PanelCallbacks): HTMLElement {
-  const panel = el('aside', {
-    class: 'panel panel-country',
-    role: 'dialog',
-    'aria-modal': 'false',
-    'aria-label': `${name} detail`,
-    tabindex: '-1',
-  });
+  /** Ids on screen, so the app knows whether a change concerns this panel. */
+  get storyIds(): ReadonlySet<string> {
+    return new Set(this.detail?.stories.map((s) => s.id));
+  }
 
-  panel.append(
-    el('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
-    el('header', { class: 'panel-head' }, [
-      el('div', { class: 'panel-head-top' }, [
-        flag(iso2, name),
-        el('div', { class: 'panel-title' }, [
-          el('h2', { text: name }),
-          el('span', { class: 'sub', text: 'Loading' }),
-        ]),
-        closeButton(cb.onClose),
+  /** Shows the frame at once, so a click is answered before the data is. */
+  open(iso2: string, name: string, place: string): void {
+    this.detail = null;
+    this.showAll = false;
+    this.sections.clear();
+    this.stories = new StoryList({ ...this.context, omitCountry: iso2 }, `Stories about ${name}`);
+    this.root.hidden = false;
+    this.root.setAttribute('aria-label', name);
+    this.renderHead(iso2, name, place);
+    this.body.replaceChildren(
+      ...[60, 44, 120].map((h) => el('div', { class: 'section' }, [skeleton(10, '32%'), skeleton(h)])),
+    );
+    this.body.scrollTop = 0;
+    this.heading?.focus({ preventScroll: true });
+  }
+
+  close(): void {
+    this.root.hidden = true;
+    this.detail = null;
+  }
+
+  fail(message: string, retry: () => void): void {
+    if (this.detail) return;
+    this.body.replaceChildren(
+      el('div', { class: 'section' }, [el('p', { class: 'empty', text: message }), button({ class: 'chip' }, ['Try again'], retry)]),
+    );
+  }
+
+  /** Redraws the star after the watchlist changes. */
+  refreshStar(): void {
+    const old = this.head.querySelector('.star');
+    if (!old || !this.heading) return;
+    const iso2 = this.head.dataset.iso2!;
+    const next = starButton(this.watchlist, iso2, this.heading.textContent ?? iso2, this.watchlist.has(iso2));
+    const focused = old === document.activeElement;
+    old.replaceWith(next);
+    if (focused) next.focus({ preventScroll: true });
+  }
+
+  private renderHead(iso2: string, name: string, place: string): void {
+    this.head.dataset.iso2 = iso2;
+    this.heading = el('h2', { tabindex: '-1', text: name });
+    this.head.replaceChildren(
+      flag(iso2, name, 80),
+      el('div', { class: 'panel-title' }, [this.heading, el('span', { class: 'panel-place', text: place })]),
+      starButton(this.watchlist, iso2, name, this.watchlist.has(iso2)),
+      button({ class: 'close', 'aria-label': 'Back to the latest news', title: 'Close (Esc)' }, [
+        el('span', { 'aria-hidden': 'true', text: '×' }),
+      ], this.onClose),
+    );
+  }
+
+  /** `filtered` says whether the reader's filters narrowed the stories. */
+  update(detail: CountryDetail, filtered = this.filtered): void {
+    const first = !this.detail;
+    this.detail = detail;
+    this.filtered = filtered;
+    if (first) this.body.replaceChildren();
+
+    const { status, leaders, conflicts, relations, lines, meta } = detail;
+    this.section('status', [status], () => statusSection(detail));
+    this.section('leaders', [leaders, freshness(meta.leaders)], () => leadersSection(detail));
+    this.section('news', [detail.newsTotal, this.showAll, filtered], () => this.newsSection(detail, filtered));
+    this.stories?.update(this.showAll ? detail.stories : detail.stories.slice(0, STORIES_SHOWN));
+    this.section('conflicts', [conflicts, status.basis, freshness(meta.conflicts)], () => conflictSection(detail));
+    this.section('relations', [relations, lines, freshness(meta.relations)], () => relationsSection(detail, this.context));
+    this.section('prices', [detail.benchmarkPrices, freshness(meta.prices)], () => pricesSection(detail));
+    this.section('confidence', [detail.confidence], () => confidenceSection(detail));
+  }
+
+  private section(id: string, parts: unknown[], build: () => HTMLElement): void {
+    const key = JSON.stringify(parts);
+    const was = this.sections.get(id);
+    if (was?.key === key) return;
+    const node = build();
+    if (was) was.node.replaceWith(node);
+    else this.body.append(node);
+    this.sections.set(id, { key, node });
+  }
+
+  private newsSection(detail: CountryDetail, filtered: boolean): HTMLElement {
+    const n = detail.newsTotal;
+    const more = detail.stories.length - STORIES_SHOWN;
+    return el('section', { class: 'section' }, [
+      el('div', { class: 'section-head' }, [
+        el('h3', { class: 'eyebrow', text: 'Latest news' }),
+        el('span', { class: 'detail num', text: `${n} in 7 days${filtered ? ', filtered' : ''}` }),
       ]),
-    ]),
-    el('div', { class: 'panel-body' }, [
-      el('div', { class: 'section' }, [skeleton(14, '40%'), skeleton(40), skeleton(14, '70%')]),
-      el('div', { class: 'section' }, [skeleton(14, '30%'), skeleton(60)]),
-      el('div', { class: 'section' }, [skeleton(14, '35%'), skeleton(80)]),
-    ]),
-  );
-  return panel;
+      n
+        ? this.stories!.root
+        : el('p', { class: 'empty', text: filtered ? 'No story here matches the filters on the Latest panel.' : 'No story in the last 7 days named this country.' }),
+      more > 0 && !this.showAll
+        ? button({ class: 'chip show-all' }, [`Show ${more} more`], () => {
+            this.showAll = true;
+            this.update(detail);
+          })
+        : null,
+    ]);
+  }
 }
 
-function closeButton(onClose: () => void): HTMLElement {
-  const btn = el('button', {
-    class: 'panel-close',
-    type: 'button',
-    'aria-label': 'Close panel (Escape)',
-    title: 'Close (Esc)',
-  });
-  // A real glyph rather than an icon font or emoji.
-  btn.append(el('span', { 'aria-hidden': 'true', text: '×' }));
-  btn.addEventListener('click', onClose);
-  return btn;
-}
+/** The parts of a dataset's freshness that are on screen. */
+const freshness = (m: Meta) => [m.updatedAt, m.stale, m.sources.map((s) => s.ok)];
 
-export function renderPanel(detail: CountryDetail, cb: PanelCallbacks): HTMLElement {
-  const { country } = detail;
-
-  const panel = el('aside', {
-    class: 'panel panel-country',
-    role: 'dialog',
-    'aria-modal': 'false',
-    'aria-label': `${country.name} detail`,
-    tabindex: '-1',
-  });
-
-  const body = el('div', { class: 'panel-body' });
-
-  panel.append(
-    el('div', { class: 'sheet-handle', 'aria-hidden': 'true' }),
-    el('header', { class: 'panel-head' }, [
-      el('div', { class: 'panel-head-top' }, [
-        flag(country.iso2, country.name),
-        el('div', { class: 'panel-title' }, [
-          el('h2', { text: country.name }),
-          el('span', {
-            class: 'sub',
-            text: [country.capital, country.continent].filter(Boolean).join(' · ') || country.iso3,
-          }),
-        ]),
-        closeButton(cb.onClose),
-      ]),
-      statusBanner(detail),
+function statusSection({ status }: CountryDetail): HTMLElement {
+  const basis = { dataset: 'From a dataset', 'two-outlet': 'From 2+ outlets', none: 'No evidence' }[status.basis];
+  return el('section', { class: 'section status', 'data-status': status.status }, [
+    el('div', { class: 'status-line' }, [
+      el('span', { class: 'dot' }),
+      el('span', { class: 'status-label', text: status.label }),
+      el('span', { class: 'status-basis', text: basis, title: 'What this status is based on' }),
     ]),
-    body,
-  );
-
-  body.append(
-    leadersSection(detail),
-    conflictSection(detail),
-    relationsSection(detail, cb),
-    pricesSection(detail),
-    newsSection(detail),
-    confidenceSection(detail),
-  );
-
-  // Count the headline numbers up once the panel is in the document.
-  requestAnimationFrame(() => {
-    for (const node of panel.querySelectorAll<HTMLElement>('[data-countup]')) {
-      const to = Number(node.dataset.countup);
-      if (Number.isFinite(to)) countUp(node, to, { decimals: Number(node.dataset.decimals ?? 0) });
-    }
-  });
-
-  return panel;
-}
-
-function statusBanner(detail: CountryDetail): HTMLElement {
-  const { status } = detail;
-  const basisLabel =
-    status.basis === 'dataset' ? 'Dataset' : status.basis === 'two-outlet' ? '2+ outlets' : 'No evidence';
-
-  const banner = el('div', { class: 'status-banner', 'data-status': status.status }, [
-    el('span', { class: 'dot', 'data-status': status.status }),
-    el('span', { class: 'label', text: status.label }),
-    el('span', { class: 'basis', text: basisLabel, title: 'What this status is based on' }),
+    // The rule that produced the status is always on screen, never hidden.
+    el('p', { class: 'reason', text: status.reason }),
+    status.evidence.length
+      ? el('div', { class: 'evidence' }, [el('span', { class: 'eyebrow', text: 'Evidence' }), ...status.evidence.map((e) => cite(e))])
+      : null,
   ]);
-
-  // The rule that produced the status is always on screen, never hidden.
-  const reason = el('p', { class: 'reason', text: status.reason });
-
-  const evidence = status.evidence.length
-    ? el('div', { class: 'evidence' }, [
-        el('span', { class: 'eyebrow', text: 'Evidence' }),
-        el('div', { class: 'evidence-links' }, status.evidence.map((e) => cite(e))),
-      ])
-    : null;
-
-  return el('div', {}, [banner, reason, evidence]);
 }
 
 function leadersSection(detail: CountryDetail): HTMLElement {
-  const rows = detail.leaders.length
-    ? detail.leaders.map((l) =>
-        dataRow(
-          l.role,
-          [
-            el('span', { text: l.name }),
-            l.since
-              ? el('span', { class: 'since', text: ` since ${l.since}` })
-              : el('span', { class: 'since', text: ' (start date not recorded)' }),
-          ],
-          l.source,
-        ),
-      )
-    : [
-        el('div', { class: 'row' }, [
-          el('span', { class: 'k', text: 'Leader' }),
-          el('span', { class: 'v' }, [
-            noData('Wikidata has no current head-of-state or head-of-government statement without an end date for this country.'),
-          ]),
-        ]),
-      ];
-
   return el('section', { class: 'section' }, [
     el('h3', { class: 'eyebrow', text: 'Leadership' }),
-    ...rows,
-    metaLine('Leaders', detail.meta.leaders),
+    ...(detail.leaders.length
+      ? detail.leaders.map((l) =>
+          dataRow(
+            l.role,
+            [
+              el('span', { class: 'person', text: l.name }),
+              el('span', { class: 'since', text: l.since ? `since ${l.since}` : 'start date not recorded' }),
+            ],
+            l.source,
+          ),
+        )
+      : [dataRow('Leader', [noData('Wikidata has no current head of state or government for this country.')])]),
+    metaLine(detail.meta.leaders),
   ]);
 }
 
 function conflictSection(detail: CountryDetail): HTMLElement {
+  const heading = el('h3', { class: 'eyebrow', text: 'Conflicts on record' });
   if (!detail.conflicts.length) {
     return el('section', { class: 'section' }, [
-      el('h3', { class: 'eyebrow', text: 'Conflicts' }),
-      el('div', { class: 'row' }, [
-        el('span', { class: 'k', text: 'Named conflicts' }),
-        el('span', { class: 'v' }, [
-          noData(
-            detail.status.basis === 'two-outlet'
-              ? 'No conflict dataset row. The status above rests on reporting, which is listed as evidence.'
-              : 'No conflict dataset is configured, or the dataset lists nothing for this country.',
-          ),
-        ]),
+      heading,
+      dataRow('Named conflicts', [
+        noData(
+          detail.status.basis === 'two-outlet'
+            ? 'No conflict dataset row. The status above rests on reporting, which is listed as evidence.'
+            : 'No conflict dataset is configured, or the dataset lists nothing for this country.',
+        ),
       ]),
     ]);
   }
+  const side = (label: string, parties: Array<{ name: string }>) =>
+    el('div', {}, [el('span', { class: 'eyebrow', text: label }), el('span', { text: parties.map((p) => p.name).join(', ') || 'Not recorded' })]);
 
   return el('section', { class: 'section' }, [
-    el('h3', { class: 'eyebrow', text: 'Conflicts' }),
-    ...detail.conflicts.map((c) => {
-      const sides = el('div', { class: 'conflict-sides' }, [
-        el('div', { class: 'side' }, [
-          el('span', { class: 'eyebrow', text: 'Side A' }),
-          el('span', { text: c.sideA.map((s) => s.name).join(', ') || 'Not recorded' }),
-        ]),
-        el('div', { class: 'versus', text: 'vs', 'aria-hidden': 'true' }),
-        el('div', { class: 'side' }, [
-          el('span', { class: 'eyebrow', text: 'Side B' }),
-          el('span', { text: c.sideB.map((s) => s.name).join(', ') || 'Not recorded' }),
-        ]),
-      ]);
-
-      return el('article', { class: 'conflict' }, [
-        el('h4', { class: 'conflict-name', text: c.name }),
-        sides,
-        el('div', { class: 'conflict-stats' }, [
-          c.deaths != null
-            ? el('span', {}, [
-                el('span', { class: 'num', 'data-countup': String(c.deaths), text: '0' }),
-                el('span', { text: ' recorded deaths' }),
-              ])
+    heading,
+    ...detail.conflicts.map((c) =>
+      el('article', { class: 'conflict' }, [
+        el('h4', { text: c.name }),
+        el('div', { class: 'conflict-sides' }, [side('Side A', c.sideA), side('Side B', c.sideB)]),
+        el('div', { class: 'conflict-facts' }, [
+          c.deaths !== null
+            ? el('span', { class: 'num', text: `${c.deaths.toLocaleString()} recorded deaths` })
             : noData('The dataset records no death count for this conflict.'),
           c.typeOfViolence ? el('span', { text: c.typeOfViolence }) : null,
-          c.latestEventDate
-            ? el('span', { text: `latest event ${c.latestEventDate}`, title: 'As dated by the dataset' })
-            : null,
+          c.latestEventDate ? el('span', { text: `latest event ${c.latestEventDate}` }) : null,
+          cite(c.source),
         ]),
-        el('div', {}, [cite(c.source)]),
-      ]);
-    }),
-    metaLine('Conflict data', detail.meta.news),
+      ]),
+    ),
+    metaLine(detail.meta.conflicts),
   ]);
 }
 
 /**
- * Membership chips, capped.
- *
- * Organisations arrive most-specific first, and a well-connected country
- * belongs to forty of them. Listing all of them buries the few that say
- * anything — nobody learns much from "also in the Universal Postal Union" —
- * so the specific ones show and the rest expand on request.
+ * Membership chips, capped. Bodies arrive most-specific first, and a
+ * well-connected country belongs to forty of them. Nobody learns much from
+ * "also in the Universal Postal Union", so the rest expand on request.
  */
-const MEMBERSHIPS_SHOWN = 8;
-
-function membershipChips(
-  orgs: Array<{ name: string; wikidataId: string; abbreviation: string | null }>,
-): HTMLElement {
-  const wrap = el('div', { class: 'rail-chips' });
-  const chip = (o: (typeof orgs)[number]) =>
-    el('span', {
-      class: 'chip chip-truncate',
-      text: o.abbreviation ?? o.name,
-      title: `${o.name} - from Wikidata (P463 / P527)`,
-    });
-
-  for (const o of orgs.slice(0, MEMBERSHIPS_SHOWN)) wrap.append(chip(o));
-
+function membershipChips(orgs: Organization[]): HTMLElement {
+  const chip = (o: Organization) => el('span', { class: 'chip chip-static', text: o.abbreviation ?? o.name, title: `${o.name}, from Wikidata` });
+  const wrap = el('div', { class: 'chips' }, orgs.slice(0, MEMBERSHIPS_SHOWN).map(chip));
   const rest = orgs.slice(MEMBERSHIPS_SHOWN);
-  if (!rest.length) return wrap;
-
-  const more = el('button', {
-    class: 'chip chip-more',
-    type: 'button',
-    'aria-expanded': 'false',
-    text: `+${rest.length} more`,
-  });
-  more.addEventListener('click', () => {
-    more.remove();
-    for (const o of rest) wrap.append(chip(o));
-  });
-  wrap.append(more);
+  if (rest.length) {
+    const more = button({ class: 'chip' }, [`${rest.length} more`], () => more.replaceWith(...rest.map(chip)));
+    wrap.append(more);
+  }
   return wrap;
 }
 
-function relationsSection(detail: CountryDetail, cb: PanelCallbacks): HTMLElement {
+function relationsSection(detail: CountryDetail, context: StoryContext): HTMLElement {
   const rel = detail.relations;
-  const orgs = rel?.organizations ?? [];
   const shared = detail.lines.filter((l) => l.kind === 'pact');
   const adversaries = detail.lines.filter((l) => l.kind === 'adversary');
   const anchor = rel?.anchorOrganization ?? null;
-
-  const countryButton = (iso2: string, name: string, title: string) => {
-    const btn = el('button', { class: 'chip', type: 'button', title }, [
-      flag(iso2, name, 32),
-      el('span', { text: name }),
+  const countryChips = (lines: typeof shared, most: number) =>
+    el('div', { class: 'chips' }, [
+      ...lines.slice(0, most).map((p) => button({ class: 'chip', title: p.basis }, [p.name], () => context.onOpenCountry(p.iso2))),
+      lines.length > most ? el('span', { class: 'detail', text: `and ${lines.length - most} more` }) : null,
     ]);
-    btn.addEventListener('click', () => cb.onOpenCountry(iso2));
-    return btn;
-  };
 
   return el('section', { class: 'section' }, [
     el('h3', { class: 'eyebrow', text: 'Memberships and relations' }),
-
-    el('div', { class: 'row' }, [
-      el('span', { class: 'k', text: 'Memberships' }),
-      el('span', { class: 'v' }, [
-        orgs.length ? membershipChips(orgs) : noData('Wikidata records no membership of the bodies this app tracks.'),
-        rel ? el('div', {}, [cite(rel.source)]) : null,
-      ]),
+    dataRow(
+      'Memberships',
+      [rel?.organizations.length ? membershipChips(rel.organizations) : noData('Wikidata records no membership of the bodies this app tracks.')],
+      rel?.source,
+    ),
+    dataRow(anchor ? `Also in ${anchor.abbreviation ?? anchor.name}` : 'Shares a body with', [
+      shared.length ? countryChips(shared, 12) : noData('No shared multilateral membership found in Wikidata.'),
+      // Stated plainly: shared membership is not the same as alliance.
+      anchor && shared.length ? el('p', { class: 'detail', text: 'These share a membership, which is not an alliance, and none is claimed.' }) : null,
     ]),
-
-    el('div', { class: 'row' }, [
-      el('span', {
-        class: 'k',
-        text: anchor ? `Also in ${anchor.abbreviation ?? anchor.name}` : 'Shares a body with',
-      }),
-      el('span', { class: 'v' }, [
-        shared.length
-          ? el(
-              'div',
-              { class: 'rail-chips' },
-              shared.slice(0, 12).map((p) => countryButton(p.iso2, p.name, p.basis)),
-            )
-          : noData('No shared multilateral membership found in Wikidata.'),
-        shared.length > 12
-          ? el('div', { class: 'detail', text: `and ${shared.length - 12} more` })
-          : null,
-        // Stated plainly: shared membership is not the same as alliance.
-        anchor
-          ? el('div', {
-              class: 'detail',
-              text:
-                `Countries sharing this country's most specific multilateral body. ` +
-                `A shared membership is not an alliance, and none is claimed.`,
-            })
-          : null,
-      ]),
+    dataRow('Opposing parties', [
+      adversaries.length
+        ? countryChips(adversaries, 10)
+        : noData('No conflict dataset names an opposing state. This app does not infer adversaries from reporting.'),
     ]),
-
-    el('div', { class: 'row' }, [
-      el('span', { class: 'k', text: 'Opposing parties' }),
-      el('span', { class: 'v' }, [
-        adversaries.length
-          ? el(
-              'div',
-              { class: 'rail-chips' },
-              adversaries.slice(0, 10).map((a) => countryButton(a.iso2, a.name, a.basis)),
-            )
-          : noData(
-              'No conflict dataset names an opposing state. This app does not infer adversaries from reporting.',
-            ),
-      ]),
-    ]),
-
-    metaLine('Alliances', detail.meta.relations),
+    metaLine(detail.meta.relations),
   ]);
 }
 
 function pricesSection(detail: CountryDetail): HTMLElement {
   const prices = detail.benchmarkPrices;
+  // Three series from one agency read better credited once, each still linked.
+  const agencies = new Set(prices.map((p) => p.provenance.source.replace(/ \(.*\)$/, '')));
   return el('section', { class: 'section' }, [
-    el('h3', { class: 'eyebrow', text: 'Oil and gas' }),
+    el('h3', { class: 'eyebrow', text: 'Oil and gas benchmarks' }),
     prices.length
       ? el(
           'div',
           { class: 'price-grid' },
           prices.map((p) =>
-            el('div', { class: 'price-cell' }, [
-              el('span', { class: 'eyebrow', text: p.label }),
-              el('span', { class: 'price-value num', 'data-countup': String(p.value), 'data-decimals': '2', text: '0' }),
-              el('span', { class: 'detail', text: p.unit }),
-              el('span', { class: 'detail', text: `as of ${p.asOf.slice(0, 10)}` }),
-              el('div', {}, [cite(p.provenance)]),
+            el('div', {}, [
+              el('span', { class: 'detail', text: p.label.replace(/ \(.*\)$/, ''), title: p.label }),
+              el('a', {
+                class: 'price-figure num',
+                href: p.provenance.url,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                title: p.provenance.source,
+                text: p.value.toFixed(2),
+              }),
+              el('span', { class: 'detail num', text: p.unit }),
+              el('span', { class: 'detail num', text: p.asOf.slice(0, 10) }),
             ]),
           ),
         )
-      : noData('No price source is configured. Set EIA_API_KEY on the worker.'),
-    // Stated plainly, because presenting a benchmark as a local pump price
-    // would be exactly the kind of invention this app is built to avoid.
+      : noData('No price source is configured.'),
+    prices.length ? el('p', { class: 'detail price-from', text: `From ${[...agencies].join(' and ')}. Each figure links to its series.` }) : null,
+    // Presenting a benchmark as a local pump price would be exactly the kind
+    // of invention this app is built to avoid.
     el('p', { class: 'reason', text: detail.localPrices.note }),
-    metaLine('Prices', detail.meta.prices),
+    metaLine(detail.meta.prices),
   ]);
 }
 
-function newsSection(detail: CountryDetail): HTMLElement {
-  const groups = CATEGORY_ORDER.map((cat) => ({ cat, stories: detail.newsByCategory[cat] ?? [] })).filter(
-    (g) => g.stories.length,
-  );
-
-  const section = el('section', { class: 'section' }, [
-    el('div', { class: 'section-head' }, [
-      el('h3', { class: 'eyebrow', text: 'Latest news' }),
-      el('span', { class: 'detail num', text: `${detail.newsTotal} stories` }),
-    ]),
-  ]);
-
-  if (!groups.length) {
-    section.append(
-      noData(
-        'No story in the cache matched this country for the current filters. Widen the time range or clear filters.',
-      ),
-    );
-    return section;
-  }
-
-  for (const group of groups) {
-    const list = el('div', { class: 'news-list' }, group.stories.map((s) => storyItem(s)));
-    section.append(
-      el('div', { class: 'news-group' }, [
-        el('div', { class: 'news-group-head' }, [
-          el('h4', { class: 'eyebrow', text: CATEGORY_LABELS[group.cat] ?? group.cat }),
-          el('span', { class: 'detail num', text: String(group.stories.length) }),
-        ]),
-        list,
-      ]),
-    );
-    stagger(list.children);
-  }
-
-  section.append(metaLine('News', detail.meta.news));
-  return section;
-}
-
-function confidenceSection(detail: CountryDetail): HTMLElement {
-  const c = detail.confidence;
+function confidenceSection({ confidence }: CountryDetail): HTMLElement {
   return el('section', { class: 'section' }, [
     el('h3', { class: 'eyebrow', text: 'How well evidenced is this page' }),
     el('div', { class: 'score-head' }, [
-      el('span', { class: 'score num', 'data-countup': String(c.total), text: '0' }),
-      el('span', { class: 'band', 'data-band': c.band, text: c.band }),
+      el('span', { class: 'score num', text: String(confidence.total) }),
+      el('span', { class: 'band', text: confidence.band }),
     ]),
     el(
-      'div',
-      { class: 'score-parts' },
-      c.parts.map((p) =>
-        el('div', { class: 'score-part' }, [
-          el('div', { class: 'score-part-top' }, [
-            el('span', { class: 'dot', 'data-status': p.ok ? 'peace' : 'unknown' }),
-            el('span', { text: p.label }),
-            el('span', { class: 'pts', text: p.ok ? 'present' : 'missing' }),
-          ]),
-          el('div', { class: 'detail', text: p.detail }),
+      'ul',
+      { class: 'checks' },
+      confidence.parts.map((p) =>
+        el('li', { 'data-ok': String(p.ok) }, [
+          el('span', { class: 'check-name', text: p.label }),
+          el('span', { class: 'check-state', text: p.ok ? 'Present' : 'Missing' }),
+          el('span', { class: 'detail', text: p.detail }),
         ]),
       ),
     ),
   ]);
 }
 
-/** Last-updated line, with a stale marker when the data is past its window. */
-function metaLine(label: string, meta: CountryDetail['meta']['news']): HTMLElement {
-  if (!meta.updatedAt) {
-    return el('div', { class: 'meta-line' }, [
-      el('span', { text: `${label}: never updated` }),
-    ]);
-  }
-  const down = meta.sources.filter((s) => !s.ok);
-  return el('div', { class: 'meta-line', 'data-stale': meta.stale ? 'true' : undefined }, [
-    el('span', { text: `${label} updated ` }),
-    timeEl(meta.updatedAt),
-    meta.stale
-      ? el('span', {
-          class: 'stale-flag',
-          text: 'stale',
-          title: `Older than its ${meta.ttlSeconds}s refresh window`,
-        })
-      : null,
-    down.length
-      ? el('span', {
-          class: 'stale-flag',
-          text: `${down.length} source${down.length === 1 ? '' : 's'} down`,
-          title: down.map((s) => `${s.name}: ${s.error}`).join('\n'),
-        })
-      : null,
+/** When the data was fetched, with a marker when it is older than it should be. */
+function metaLine(meta: Meta): HTMLElement {
+  if (!meta.updatedAt) return el('div', { class: 'meta-line' }, [el('span', { text: 'Not fetched yet' })]);
+  const failed = meta.sources.filter((s) => !s.ok);
+  return el('div', { class: 'meta-line' }, [
+    el('span', {}, ['Updated ', timeEl(meta.updatedAt)]),
+    meta.stale ? el('span', { class: 'flag-stale', text: 'Overdue' }) : null,
+    failed.length ? el('span', { class: 'flag-stale', text: 'Source not answering', title: failed.map((s) => `${s.name}: ${s.error}`).join('\n') }) : null,
   ]);
 }
-
-export { clear, exactTime };

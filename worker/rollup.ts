@@ -52,9 +52,10 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
     datasetByCountry: dataset,
     stories,
     datasetCoversWorld: conflicts?.coversWorld ?? false,
+    now,
     ...(conflicts?.provenance ? { datasetProvenance: conflicts.provenance } : {}),
   });
-  deriveTension(stories, statusDetail);
+  deriveTension(stories, statusDetail, now);
 
   const day = new Map<string, number>();
   const hour = new Map<string, number>();

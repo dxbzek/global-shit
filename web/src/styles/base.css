@@ -14,9 +14,8 @@
 :root {
   /* Field. True black, so the globe's limb is the brightest thing on screen. */
   --bg: #000000;
-  --bg-raised: #0b0a09;
-  --sheet: #080706;
-  --sheet-solid: #0b0a09;
+  /* Menus and cards, which sit over the map. */
+  --sheet: #0b0a09;
 
   /*
    * Hairlines, warm rather than blue. Two weights: a resting rule and a
@@ -27,15 +26,15 @@
 
   /* Type. Warm off-white, the colour of newsprint under lamplight. */
   --ink: #ede8e0;
-  --ink-dim: #9a938a;
-  --ink-faint: #6b655d;
+  --ink-dim: #aaa297;
+  /* The quietest type there is. Still 5:1 on black, so still readable. */
+  --ink-faint: #888076;
 
   /*
    * The one accent. It is also the war colour: a single red carrying a single
    * meaning. Interface emphasis uses inversion instead, never this.
    */
   --red: #c8372d;
-  --red-quiet: rgba(200, 55, 45, 0.16);
 
   /* Status, in print tones: desaturated, as ink on paper behaves. */
   --war: #c8372d;
@@ -44,38 +43,22 @@
   --peace: #4f7a54;
   --unknown: #55504a;
 
-  /* Accuracy bands. Deliberately quieter than status. */
-  --verified: #4f7a54;
-  --corroborated: #8a8378;
-  --reported: #6b655d;
-  --unconfirmed: #55504a;
-
-  /*
-   * Geometry. Square corners throughout: a rounded, blurred panel is the
-   * single strongest signal of a generated interface, and print has none.
-   */
-  --r-sm: 0px;
-  --r-md: 0px;
-  --r-lg: 0px;
-
   /* Motion. Every duration in the app comes from these. */
   --t-fast: 110ms;
   --t-base: 200ms;
   --t-slow: 380ms;
-  --t-flight: 1600ms;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* Layout */
-  --bar-h: 46px;
-  --ticker-h: 38px;
-  --panel-w: 430px;
+  --bar-h: 52px;
+  --left-w: 276px;
+  --right-w: 412px;
+  --gutter: 18px;
 
   /* Source Serif carries editorial text; Archivo carries anything measured. */
   --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --sans: 'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --mono: 'Archivo', ui-monospace, Menlo, monospace;
-  --font: var(--sans);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -83,7 +66,6 @@
     --t-fast: 1ms;
     --t-base: 1ms;
     --t-slow: 1ms;
-    --t-flight: 1ms;
   }
   *,
   *::before,
@@ -123,25 +105,39 @@ body {
 h1,
 h2,
 h3,
-h4 {
+h4,
+p,
+ul,
+dl,
+dd,
+figure {
   margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+h2,
+h3,
+h4 {
   font-weight: 600;
   letter-spacing: 0;
 }
 
-.serif,
-.news-title,
+h1,
+h2,
+.story-title,
 .panel-title h2,
-.conflict-name {
+.conflict h4 {
   font-family: var(--serif);
-  font-weight: 600;
   letter-spacing: -0.005em;
 }
 
 /* Tabular figures wherever a number can change, so digits do not jitter. */
 .num,
-.score,
-.price-value,
 time {
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
@@ -153,17 +149,24 @@ a {
 }
 
 button {
+  padding: 0;
   font: inherit;
   color: inherit;
+  text-align: inherit;
   background: none;
   border: 0;
   cursor: pointer;
 }
 
-/* One focus treatment. The red earns its place here: it means "attend to". */
+/* One focus treatment, in ink: red already means something else. */
 :focus-visible {
-  outline: 2px solid var(--red);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* Headings focused by script, so a screen reader starts there. */
+[tabindex='-1']:focus {
+  outline: none;
 }
 
 .sr-only {
@@ -199,22 +202,13 @@ button {
 /* --- shared primitives ---------------------------------------------------- */
 
 /*
- * A sheet, not a card: flat, opaque, square, separated by a rule. No blur and
- * no shadow — depth here comes from contrast and spacing.
- */
-.panel {
-  background: var(--sheet);
-  border: 1px solid var(--rule);
-}
-
-/*
  * Section labels. Small caps with wide tracking is the oldest device in news
  * typography for marking a standfirst, and it costs no colour.
  */
 .eyebrow {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-faint);
 }
@@ -223,33 +217,81 @@ button {
  * Filter tags. Resting state is a hairline outline; active state inverts to
  * black-on-paper, the way a printed tag reads. No accent fill anywhere.
  */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
+  min-height: 27px;
+  max-width: 100%;
   padding: 0 9px;
   font-size: 12px;
   color: var(--ink-dim);
-  white-space: nowrap;
-  background: transparent;
   border: 1px solid var(--rule);
   transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease),
     background-color var(--t-fast) var(--ease);
 }
 
-.chip:hover {
+button.chip:hover {
   color: var(--ink);
   border-color: var(--rule-strong);
 }
 
 .chip[aria-pressed='true'],
-.chip.is-active {
+.chip[aria-pressed='true']:hover {
   color: var(--bg);
   background: var(--ink);
   border-color: var(--ink);
-  font-weight: 600;
 }
+
+/* Text that acts. */
+.link {
+  font-size: 12px;
+  color: var(--ink-dim);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+.link:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+/* A source named beside a fact: an apparatus, so quiet until wanted. */
+.cite {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+a.cite:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+.close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink-dim);
+}
+.close:hover { color: var(--ink); }
+
+.detail {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}
+
+.empty {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+.empty + .chip { margin-top: 12px; }
 
 /* Status dot. Colour set by data-status, never inline. */
 .dot {
@@ -270,17 +312,6 @@ button {
 [data-status='unknown'] .dot,
 .dot[data-status='unknown'] { background: var(--unknown); }
 
-/* War pulses, so conflict registers before any text is read. */
-.dot[data-status='war'],
-[data-status='war'] .dot {
-  animation: dot-pulse 2.6s var(--ease) infinite;
-}
-
-@keyframes dot-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(200, 55, 45, 0.45); }
-  50% { box-shadow: 0 0 0 4px rgba(200, 55, 45, 0); }
-}
-
 /* --- loading skeletons --------------------------------------------------- */
 
 .skeleton {
@@ -299,42 +330,8 @@ button {
   100% { background-position: 0 0; }
 }
 
-/* --- entrance animations ------------------------------------------------- */
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.rise {
-  animation: rise var(--t-base) var(--ease-out) both;
-}
-
-@keyframes slide-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(18px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes slide-up-sheet {
-  from { transform: translateY(100%); }
-  to { transform: none; }
-}
-
 @keyframes fade-in {
   from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 /*
@@ -344,4 +341,13 @@ button {
  */
 [hidden] {
   display: none !important;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ink-dim: #d2cbc0;
+    --ink-faint: #bdb5a9;
+    --rule: rgba(237, 232, 224, 0.34);
+    --rule-strong: rgba(237, 232, 224, 0.6);
+  }
 }
