@@ -14,6 +14,7 @@ import {
   DynamicAtmosphereLightingType,
   EllipsoidTerrainProvider,
   GeometryInstance,
+  HeightmapTerrainData,
   HorizontalOrigin,
   Ion,
   Material,
@@ -178,6 +179,23 @@ export interface GlobeOptions {
   onImageryError: (message: string) => void;
 }
 
+/**
+ * A globe that is round from the first picture.
+ *
+ * The engine gives every tile 16 points a side, and the first two tiles are
+ * half the Earth each: a ball with corners. Where finer tiles meet them the
+ * edges miss by up to 26 km, and the light behind shows through the gap. With
+ * points at the same places on every large tile, the edges always meet.
+ */
+function smoothGlobe(): EllipsoidTerrainProvider {
+  const globe = new EllipsoidTerrainProvider();
+  globe.requestTileGeometry = (_x, _y, level) => {
+    const side = Math.max(16, 128 >> level) + 1;
+    return Promise.resolve(new HeightmapTerrainData({ buffer: new Uint8Array(side * side), width: side, height: side }));
+  };
+  return globe;
+}
+
 export class Globe {
   readonly widget: CesiumWidget;
   private readonly reducedMotion: boolean;
@@ -224,9 +242,9 @@ export class Globe {
       baseLayer: false,
       sceneMode: SceneMode.SCENE3D,
       scene3DOnly: true,
-      // Flat ellipsoid by default; real terrain needs an Ion token and costs
-      // bandwidth that buys little at the zoom levels this app uses.
-      terrainProvider: new EllipsoidTerrainProvider(),
+      // Smooth by default; real terrain needs an Ion token and costs bandwidth
+      // that buys little at the zoom levels this app uses.
+      terrainProvider: smoothGlobe(),
       creditContainer: opts.credits,
       requestRenderMode: true,
       maximumRenderTimeChange: Infinity,
