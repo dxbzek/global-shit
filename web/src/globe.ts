@@ -30,13 +30,17 @@ import {
   TileMapServiceImageryProvider,
   VerticalOrigin,
   type Billboard,
+  type ImageryLayer,
   type ImageryProvider,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Quake, StatusId } from '../../shared/live';
 import { shortName } from './names';
+import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, widthOf } from './label';
+import { type Box, Near, type PlaceRow } from './near';
+import { type Taken, Towns, TOWNS_BELOW } from './towns';
 import { Earth, Halo, sunDirection } from './earth';
-import { Land, type Look, withoutSpikes } from './land';
+import { Land, type Look, NEAR_BELOW, smooth, withoutSpikes } from './land';
 import { Rig, type View } from './rig';
 
 /**
@@ -44,7 +48,7 @@ import { Rig, type View } from './rig';
  *
  * Everything on it is a batched primitive rather than a Cesium entity: country
  * fills and borders (land.ts), and one each for pins, quakes and names. A status
- * change is then a colour attribute write, not a rebuild of 235 polygons, and
+ * change is then a colour attribute write, not a rebuild of every country, and
  * scenes are only rendered when something moved, so a page left open on a
  * second screen does not keep the GPU busy.
  *
@@ -93,11 +97,21 @@ const PIN: Record<StatusId, Color> = {
 };
 
 const EARTH_RADIUS = 6_378_137;
+/** As near as a country is framed, in metres: the Vatican, with the streets round it. */
+const CLOSEST_COUNTRY = 2500;
 /** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
-const NAME_FONT = '500 12px Archivo, sans-serif';
 /** Pixels between a country's centre and its name. */
 const NAME_DROP = 10;
+/** A name goes once its country is this many times the view: it would stand on some field. */
+const NAME_TOO_CLOSE = 3;
+/** A news dot stands for a whole country, so it goes before it could be taken for a place in it. */
+const PIN_FADES = new NearFarScalar(2.6e5, 0, 6.5e5, 1);
+/** How the satellite pictures are toned: as a backdrop from far off, as they are from close by. */
+const TONED = { brightness: 0.78, saturation: 0.62, contrast: 1.1 };
+const TONE_FADES = [3e5, 4e6] as const;
+/** Pictures that fail in a row before the reader is told. One lost now and then is nothing. */
+const FAILURES = 6;
 /** Seconds a name takes to come or go. */
 const NAME_FADE = 0.22;
 
@@ -106,13 +120,13 @@ const outlineMaterial = (): Material =>
   new Material({
     fabric: {
       type: 'WorldPulseOutline',
-      uniforms: { ink: PAPER },
+      uniforms: { ink: PAPER, shown: 1 },
       source: `
 czm_material czm_getMaterial(czm_materialInput here) {
   czm_material material = czm_getDefaultMaterial(here);
   float off = abs(here.st.t - 0.5) * 2.0;
   material.diffuse = ink.rgb;
-  material.alpha = max(1.0 - smoothstep(0.16, 0.34, off), pow(1.0 - off, 2.0) * 0.32);
+  material.alpha = max(1.0 - smoothstep(0.16, 0.34, off), pow(1.0 - off, 2.0) * 0.32) * shown;
   return material;
 }`,
     },
@@ -177,6 +191,10 @@ export interface GlobeOptions {
   onHover: (hit: { iso2?: string; quake?: string; x: number; y: number } | null) => void;
   /** Satellite tiles cannot load. The built-in map underneath still shows. */
   onImageryError: (message: string) => void;
+  /** What lies over the map and has to stay legible. No name is put under it. */
+  over: Element[];
+  /** The view has moved: what is in the middle of it, and how much ground a pixel covers. */
+  onView: (view: { lon: number; lat: number; height: number; metresPerPixel: number }) => void;
 }
 
 /**
@@ -207,6 +225,12 @@ export class Globe {
   private readonly pins: BillboardCollection;
   private readonly rings: BillboardCollection;
   private readonly names: BillboardCollection;
+  private readonly towns: Towns;
+  private readonly near: Near;
+  private cities: PlaceRow[] = [];
+  private citiesAsked = false;
+  private satellite: ImageryLayer | null = null;
+  private failures = 0;
   /** Largest country first, which is the order names are given room in. */
   private nameInfo: Array<{ text: string; mark: Billboard; drawn: number; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
   private readonly namesFrom = new Cartesian3();
@@ -285,15 +309,23 @@ export class Globe {
     scene.globe.material = this.earth.material;
 
     // In the order they lie on each other: countries, the open one's outline,
-    // arcs, pins, quakes, names.
+    // arcs, towns, pins, quakes, names.
     this.land = new Land(
       scene.primitives,
       file,
       () => this.render(),
       () => this.drawOutline(),
     );
+    this.near = new Near(file, {
+      onSquare: (square) => {
+        void this.land.addNear(square);
+        this.lookNear();
+      },
+      onDrop: (name) => this.land.dropNear(name),
+    });
     this.outlines = scene.primitives.add(new PrimitiveCollection());
     this.lines = scene.primitives.add(new PolylineCollection());
+    this.towns = new Towns(scene, scene.primitives, opts.lowDetail ? 34 : 80);
     this.pins = scene.primitives.add(new BillboardCollection({ scene }));
     this.rings = scene.primitives.add(new BillboardCollection({ scene }));
     this.names = scene.primitives.add(new BillboardCollection({ scene }));
@@ -353,6 +385,8 @@ export class Globe {
     if (this.pinned.length) this.setPins(this.pinned);
     if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
     for (const name of this.nameInfo) name.drawn = 0;
+    this.towns?.clear();
+    Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
   }
   private sharp = false;
 
@@ -372,9 +406,67 @@ export class Globe {
       this.borderStep = step;
       this.repaint();
     }
+    this.land?.setHeight(view.height, this.near.complete);
+    this.showOutline();
+    if (this.satellite) {
+      // Never quite as they are: at exactly that the engine swaps shaders, and drops a frame.
+      const toned = Math.max(0.001, smooth(TONE_FADES[0], TONE_FADES[1], view.height));
+      for (const [key, to] of Object.entries(TONED)) this.satellite[key as keyof typeof TONED] = 1 + (to - 1) * toned;
+    }
+    this.opts.onView({
+      lon: CMath.toDegrees(view.lon),
+      lat: CMath.toDegrees(view.lat),
+      height: view.height,
+      metresPerPixel: across / this.widget.canvas.clientHeight,
+    });
+  }
+
+  /** The open country's outline gives way to its finer border close to. */
+  private showOutline(): void {
+    const shown = 1 - this.land.closeUp;
+    this.outlines.show = shown > 0;
+    for (let i = 0; i < this.outlines.length; i++) {
+      const { material } = (this.outlines.get(i) as Primitive).appearance as PolylineMaterialAppearance;
+      (material.uniforms as { shown: number }).shown = shown;
+    }
+  }
+
+  /** What is in view, in degrees, or null while that is half the world. */
+  private viewBox(): Box | null {
+    const view = this.widget.camera.computeViewRectangle();
+    if (!view) return null;
+    const [west, south, east, north] = [view.west, view.south, view.east, view.north].map(CMath.toDegrees) as [number, number, number, number];
+    return { west, south, east, north };
+  }
+
+  /** Asks for what is only shown close to, for the part in view. */
+  private lookNear(): void {
+    const { height } = this.rig.view;
+    if (height < TOWNS_BELOW * 1.4 && !this.citiesAsked) {
+      this.citiesAsked = true;
+      this.near.cities().then(
+        (cities) => {
+          this.cities = cities;
+          this.placeAgain();
+        },
+        // Asked again when the globe next comes to rest.
+        () => (this.citiesAsked = false),
+      );
+    }
+    const box = height < NEAR_BELOW ? this.viewBox() : null;
+    if (box) this.near.look(box);
+    this.land.setHeight(height, box !== null && this.near.complete);
+    this.showOutline();
+    this.placeAgain();
+  }
+
+  private placeAgain(): void {
+    Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
+    this.render();
   }
 
   private ticked = 0;
+  private lookedNear = 0;
   private wasBusy = false;
   /** The view has changed since it was last looked at closely. */
   private moved = false;
@@ -387,6 +479,12 @@ export class Globe {
     this.ticked = now;
     if (this.rig.step(now)) this.render();
     if (this.fadeNames(dt)) this.render();
+    if (this.towns.fade(dt, this.density)) this.render();
+    // Squares are asked for on the way down too, a few times a second.
+    if (busy && this.rig.view.height < NEAR_BELOW && now - this.lookedNear > 350) {
+      this.lookedNear = now;
+      this.lookNear();
+    }
     // What is under the pointer is only worked out once the globe holds still:
     // doing it is a render of its own, and mid-drag it cost every other frame.
     if (busy && this.hovered !== null) this.point(null);
@@ -394,6 +492,7 @@ export class Globe {
     if (!busy && this.moved) {
       this.moved = false;
       this.earth.lookCloser(this.widget.camera);
+      this.lookNear();
     }
     this.wasBusy = busy;
     if (!busy && this.pointerStale) this.hover();
@@ -454,11 +553,14 @@ export class Globe {
         );
       }
       // Listening also stops Cesium logging every failed tile to the console.
-      provider.errorEvent.addEventListener((e: { message?: string }) => this.imageryDown(e.message ?? 'tile request failed'));
+      provider.errorEvent.addEventListener((e: { message?: string }) => {
+        this.failures += 1;
+        if (this.failures >= FAILURES) this.imageryDown(e.message ?? 'tile request failed');
+      });
       const layer = layers.addImageryProvider(provider, 1);
-      layer.brightness = 0.78;
-      layer.saturation = 0.62;
-      layer.contrast = 1.1;
+      Object.assign(layer, TONED);
+      this.satellite = layer;
+      this.aim(this.rig.view);
       if (source === 'esri') this.opts.credits.dataset['imagery'] = 'esri';
       this.render();
     } catch (err) {
@@ -524,6 +626,7 @@ export class Globe {
         border,
         // The sea already marks a coast.
         coast: status === 'unknown' ? BORDER.unknown.withAlpha(strength * 0.72) : border,
+        near: iso2 === open ? PAPER : BORDER[status].withAlpha(status === 'unknown' ? 0.8 : 0.95),
       });
     }
     return looks;
@@ -535,9 +638,7 @@ export class Globe {
 
   private async addNames(countries: GlobeCountry[]): Promise<void> {
     // Drawn before its font arrives, a name would keep the wrong one.
-    await document.fonts.load(NAME_FONT).catch(() => undefined);
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = NAME_FONT;
+    await Promise.all([COUNTRY_FONT, CITY_FONT].map((font) => document.fonts.load(font))).catch(() => undefined);
     this.nameInfo = countries
       .map((c) => {
         const [west, south, east, north] = c.bbox;
@@ -549,7 +650,7 @@ export class Globe {
           position,
           normal: Cartesian3.normalize(position, new Cartesian3()),
           metres: Math.max(wide, (north - south) * 0.8) * 111_000,
-          width: ctx.measureText(text).width,
+          width: widthOf(text, COUNTRY_FONT),
           wanted: false,
           alpha: 0,
           drawn: 0,
@@ -559,7 +660,7 @@ export class Globe {
             horizontalOrigin: HorizontalOrigin.CENTER,
             verticalOrigin: VerticalOrigin.TOP,
             // Below the centre point, which is where the country's pin sits.
-            pixelOffset: new Cartesian2(0, NAME_DROP - NAME_MARGIN),
+            pixelOffset: new Cartesian2(0, NAME_DROP - MARGIN),
             id: { iso2: c.iso2 } satisfies PickId,
           }),
         };
@@ -576,13 +677,16 @@ export class Globe {
     if (!this.names.show) return;
     const { scene, camera, canvas } = this.widget;
     const at = camera.positionWC;
-    if (Cartesian3.equalsEpsilon(at, this.namesFrom, 0, 2000) && canvas.clientWidth === this.namesWidth) return;
+    const { height } = this.rig.view;
+    if (Cartesian3.equalsEpsilon(at, this.namesFrom, 0, Math.min(2000, height * 0.004)) && canvas.clientWidth === this.namesWidth) return;
     Cartesian3.clone(at, this.namesFrom);
     this.namesWidth = canvas.clientWidth;
 
     const scale = canvas.clientHeight / (2 * Math.tan(this.fovy() / 2));
     const toCamera = new Cartesian3();
-    const taken: Array<[number, number, number]> = [];
+    const taken: Taken = this.covered();
+    const under = ({ x, y }: Cartesian2, half: number) => taken.slice(0, covers).some(([X, Y, w, h]) => Math.abs(X - x) < w + half && Math.abs(Y - y - NAME_DROP - 8) < h + 8);
+    const covers = taken.length;
     for (const name of this.nameInfo) {
       const { position, normal, metres, width, wanted } = name;
       Cartesian3.subtract(at, position, toCamera);
@@ -590,15 +694,34 @@ export class Globe {
       const facing = Cartesian3.dot(toCamera, normal) / distance;
       // A name already up is kept a little longer, so it does not flicker.
       const room = (metres * scale) / distance > width * (wanted ? 0.78 : 0.9);
-      let show = room && facing > (wanted ? 0.36 : 0.42);
+      let show = room && facing > (wanted ? 0.36 : 0.42) && (metres * scale) / distance < NAME_TOO_CLOSE * canvas.clientHeight;
       if (show) {
         const p = SceneTransforms.worldToWindowCoordinates(scene, position);
         const half = width / 2 + 5;
-        show = p !== undefined && !taken.some(([x, y, h]) => Math.abs(x - p.x) < h + half && Math.abs(y - p.y) < 17);
-        if (show) taken.push([p!.x, p!.y, half]);
+        show = p !== undefined && !under(p, half) && !taken.slice(covers).some(([x, y, h]) => Math.abs(x - p.x) < h + half && Math.abs(y - p.y) < 17);
+        // Where the words are, which is below the point the country is held by.
+        if (show) taken.push([p!.x, p!.y, half, 8.5]);
       }
       name.wanted = show;
     }
+    for (const box of taken.slice(covers)) box[1] += NAME_DROP + 8;
+    this.towns.place(height < TOWNS_BELOW ? this.viewBox() : null, height, [this.cities, ...this.near.inView().map((square) => square.places)], taken);
+  }
+
+  private coveredAt = -Infinity;
+  private coveredBy: Taken = [];
+  /** The parts of the view under buttons and the scale. Asked of the page twice a second at most. */
+  private covered(): Taken {
+    const now = performance.now();
+    if (now - this.coveredAt > 500) {
+      this.coveredAt = now;
+      const { left, top } = this.widget.canvas.getBoundingClientRect();
+      this.coveredBy = this.opts.over.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        return box.width ? [[box.left - left + box.width / 2, box.top - top + box.height / 2, box.width / 2, box.height / 2]] : [];
+      }) as Taken;
+    }
+    return [...this.coveredBy];
   }
 
   /** Brings names in and out gently. Returns whether any is still on its way. */
@@ -610,10 +733,10 @@ export class Globe {
       const step = this.reducedMotion ? 1 : dt / NAME_FADE;
       name.alpha = to ? Math.min(1, name.alpha + step) : Math.max(0, name.alpha - step);
       if (name.drawn !== this.density) {
-        const image = nameImage(name.text, name.width, this.density);
+        const { image, width, height } = draw({ text: name.text, font: COUNTRY_FONT, width: name.width }, this.density);
         name.mark.setImage(`name-${name.text}-${this.density}`, image);
-        name.mark.width = image.width / (this.density * NAME_FINER);
-        name.mark.height = image.height / (this.density * NAME_FINER);
+        name.mark.width = width;
+        name.mark.height = height;
         name.drawn = this.density;
       }
       name.mark.show = name.alpha > 0;
@@ -679,6 +802,7 @@ export class Globe {
         width: size,
         height: size,
         scaleByDistance: new NearFarScalar(2e6, 1.25, 2.6e7, 0.85),
+        translucencyByDistance: PIN_FADES,
         id: { iso2: pin.iso2 } satisfies PickId,
       }).setImage(`pin-${PIN[pin.status].toCssHexString()}-${pixels}`, pinImage(PIN[pin.status], pixels));
     }
@@ -711,7 +835,7 @@ export class Globe {
       this.earth.setNight(on);
     } else if (layer === 'quakes') this.rings.show = on;
     else if (layer === 'names') {
-      this.names.show = on;
+      this.names.show = this.towns.show = on;
       Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
     }
     else this.pins.show = on;
@@ -782,15 +906,23 @@ export class Globe {
     return EARTH_RADIUS / Math.sin(Math.atan(half * 0.88)) - EARTH_RADIUS;
   }
 
+  /** How much of the bottom of a narrow view is under a bar across it, in pixels. */
+  private coveredBelow(): number {
+    const { clientWidth: w, clientHeight: h } = this.widget.canvas;
+    const bars = this.covered().filter(([, y, half]) => half * 2 > w / 2 && y > h / 2);
+    return bars.length ? h - Math.min(...bars.map(([, y, , tall]) => y - tall!)) : 0;
+  }
+
   /** Height at which a place this many degrees across fills most of the view. */
   private heightFor(degreesWide: number, degreesHigh: number): number {
     const { clientWidth: w, clientHeight: h } = this.widget.canvas;
+    const free = h - this.coveredBelow();
     const focal = h / 2 / Math.tan(this.fovy() / 2);
     const fit = (degrees: number, pixels: number) => {
       const angle = CMath.toRadians(Math.min(100, degrees)) / 2;
       return EARTH_RADIUS * ((focal * Math.sin(angle)) / (pixels / 2) - (1 - Math.cos(angle)));
     };
-    return CMath.clamp(Math.max(fit(degreesWide, w * 0.68), fit(degreesHigh, h * 0.66)), 420_000, this.homeHeight() * 0.86);
+    return CMath.clamp(Math.max(fit(degreesWide, w * 0.68), fit(degreesHigh, free * (free < h ? 0.8 : 0.66))), CLOSEST_COUNTRY, this.homeHeight() * 0.86);
   }
 
   private frameHome(): void {
@@ -823,10 +955,14 @@ export class Globe {
     // Russia, the United States and others whose outlying parts reach most of
     // the way round are framed on the middle of the country itself.
     const spread = wide > 90;
+    const height = this.heightFor((spread ? 70 : wide) * Math.cos(CMath.toRadians(middle)), Math.min(60, north - south));
+    // In the middle of what is left above a bar, so that much further south.
+    const focal = this.widget.canvas.clientHeight / 2 / Math.tan(this.fovy() / 2);
+    const lower = ((this.coveredBelow() / 2) * height) / focal / EARTH_RADIUS;
     return {
       lon: CMath.negativePiToPi(CMath.toRadians(spread ? centroid[0] : west + wide / 2)),
-      lat: CMath.toRadians(CMath.clamp(spread ? centroid[1] : middle, -80, 80)),
-      height: this.heightFor((spread ? 70 : wide) * Math.cos(CMath.toRadians(middle)), Math.min(60, north - south)),
+      lat: CMath.clamp(CMath.toRadians(spread ? centroid[1] : middle) - lower, -1.4, 1.4),
+      height,
     };
   }
 
@@ -929,36 +1065,6 @@ function over(a: Color, b: Color): Color {
 
 /** As many as are drawn beyond two to a CSS pixel. */
 const MOST_PIXELS = 3e6;
-
-/** Times finer than the screen names are drawn, so they stay crisp between pixels. */
-const NAME_FINER = 2;
-/** Room round a name for its shadow, in CSS pixels. */
-const NAME_MARGIN = 5;
-const NAME_HEIGHT = 15;
-
-/** A country's name in paper white, with a soft shadow so it reads over desert and ice. */
-function nameImage(text: string, width: number, density: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  const scale = density * NAME_FINER;
-  canvas.width = Math.ceil((width + NAME_MARGIN * 2) * scale);
-  canvas.height = Math.ceil((NAME_HEIGHT + NAME_MARGIN * 2) * scale);
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(scale, scale);
-  ctx.font = NAME_FONT;
-  ctx.textBaseline = 'alphabetic';
-  ctx.lineJoin = 'round';
-  const at = [NAME_MARGIN, NAME_MARGIN + 12] as const;
-  // Shadows are measured in the canvas's own pixels, whatever its scale.
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 3 * scale;
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.lineWidth = 1.6;
-  ctx.strokeText(text, ...at);
-  ctx.shadowColor = 'transparent';
-  ctx.fillStyle = 'rgba(243, 239, 231, 0.96)';
-  ctx.fillText(text, ...at);
-  return canvas;
-}
 
 /** A dot with light around it, and a little shadow so it reads over desert and ice. */
 function pinImage(colour: Color, pixels: number): HTMLCanvasElement {

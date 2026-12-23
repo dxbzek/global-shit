@@ -424,10 +424,24 @@ half returns in 3–9s.
 
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
-**Map** — Natural Earth, shipped with the app, under Esri World Imagery. If the
-satellite tiles cannot load, the map underneath still shows. Borders come in
-three levels of detail, and the finest loads only when you are close enough to
-see it.
+**Map** — OpenStreetMap's borders and coasts, shipped with the app, over Esri
+World Imagery, down to 800 m above the ground. If the satellite tiles cannot
+load, the map underneath still shows. Borders come in four levels of detail; the
+finest, kept to within 12 m of OpenStreetMap's, is cut into squares of ten
+degrees and only the ones in view are loaded. Towns of 5,000 people and up are
+from GeoNames.
+
+- The borders are those of April 2022. `scripts/build-shapes.mjs` and
+  `scripts/build-borders.mjs` make the files and say where to get the sources,
+  which are too big to install with everything else.
+- Against Wikidata, which is independent of it: the points where three countries
+  meet are a median 256 m from where Wikidata has them (173 points).
+- Where two countries list the same ground, the smaller has it, with the
+  exceptions in `scripts/country-codes.mjs`. So Crimea is Ukraine's, Western
+  Sahara is apart from Morocco, and East Jerusalem is Palestine's. A line two
+  countries disagree on is dashed. Ground neither lists, such as the Ilemi
+  Triangle, is nobody's.
+- `npm run test:map` holds the result against Wikidata.
 
 **City lights** — NASA's Black Marble. The whole Earth ships with the app
 (`scripts/build-lights.py`); close up, the part in view is fetched from NASA's
@@ -475,6 +489,15 @@ Runs real headlines through the country, category and conflict rules. Most are
 there because the live site once labelled them wrongly. When you see another,
 add it to `scripts/labels-test.mjs`, fix the rule, and raise `LABELS_VERSION`
 in `worker/sources/fetchers.ts` so stories already stored are relabelled.
+
+```bash
+npm run test:map
+```
+
+Holds the map against Wikidata: where three countries meet, how long borders are
+said to be, and whose disputed places are. It also checks that every outline
+closes, that borders join up, and that capitals and markers are in their own
+country.
 
 ```bash
 npm run test:motion
@@ -571,10 +594,14 @@ web/src/
   api.ts            Typed client and the live connection
   globe.ts          Cesium: imagery, statuses, names, pins, quakes, flight
   land.ts           Countries: fills, borders and coasts, each in several details
+  near.ts           Fine borders and towns, loaded for the part in view
+  towns.ts, label.ts    Names of towns, and how names are drawn
   earth.ts          Day, night, city lights and the glow round the edge
   ui/               One module per part of the page
 scripts/
-  build-countries.mjs   Generates geometry and the country registry
+  build-shapes.mjs      Makes the shapes of countries, by hand, from OpenStreetMap
+  build-borders.mjs     The same for the fine borders and the towns
+  build-countries.mjs   Generates the country registry from those shapes
   build-lights.py       Draws the city lights from NASA's survey
   with-fixture.mjs      Runs the app, or a test, against sample news
   fixture-bridge.mjs    The sample sources

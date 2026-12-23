@@ -1,11 +1,10 @@
-// Generates country geometry + a country registry from packaged reference datasets.
-// Sources: world-atlas (Natural Earth polygons), i18n-iso-countries (ISO 3166),
-// countries-list (capital + continent). Nothing here is hand-authored except
+// Generates the country registry: names, capitals, and where each country lies.
+// Sources: the shapes scripts/build-shapes.mjs made from OpenStreetMap,
+// i18n-iso-countries (ISO 3166), countries-list (capital + continent). Nothing here is hand-authored except
 // scripts/aliases.json, which holds name variants used for article matching.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as topojson from 'topojson-client';
 import iso from 'i18n-iso-countries';
 import { countries as cl, continents } from 'countries-list';
 
@@ -38,144 +37,103 @@ const ringCentroid = (ring) => {
   return [cx / (6 * a), cy / (6 * a)];
 };
 
-// Makes a ring continuous across the antimeridian. Russia's mainland runs from
-// 27 east to 170 west; read as raw numbers it jumps from 180 to -180, which
-// put its centre in the Bering Sea and its bounding box around the world.
-const unwrap = (ring) => {
-  let shift = 0;
-  return ring.map(([lon, lat], i) => {
-    const prev = i ? ring[i - 1][0] : lon;
-    if (lon - prev > 180) shift -= 360;
-    else if (prev - lon > 180) shift += 360;
-    return [lon + shift, lat];
-  });
+/**
+ * The shapes are cut at the 180th meridian. These are the pieces of a country
+ * that go on from this one on the other side, moved next to it: without them
+ * Russia ended before Chukotka and Fiji was half an island.
+ */
+const beyond = (polygon, polygons) => {
+  const seam = (rings, sign) => rings[0].filter(([lon]) => lon * sign > 179.98).map(([, lat]) => lat);
+  for (const sign of [1, -1]) {
+    const here = seam(polygon, sign);
+    if (here.length < 2) continue;
+    const [south, north] = [Math.min(...here), Math.max(...here)];
+    return polygons
+      .filter((p) => seam(p, -sign).some((lat) => lat >= south && lat <= north))
+      .map((p) => p.map((ring) => ring.map(([lon, lat]) => [lon + sign * 360, lat])));
+  }
+  return [];
 };
 
 const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
-// Outer rings of a geometry, flattened across MultiPolygon parts.
-const outerRings = (geom) =>
-  geom.type === 'Polygon' ? [geom.coordinates[0]]
-  : geom.type === 'MultiPolygon' ? geom.coordinates.map((p) => p[0])
-  : [];
-
-/**
- * Shapes are written as the lines countries share, once each, and as which
- * lines go round which country. A border is then drawn once instead of by both
- * sides, and every detail level of it still meets its neighbours exactly.
- */
-const degreesApart = (lat) => Math.max(0.02, Math.cos((lat * Math.PI) / 180));
-
-// Douglas-Peucker: keeps the points a line would visibly miss without.
-const simplify = (pts, tolerance) => {
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  const spans = [[0, pts.length - 1]];
-  while (spans.length) {
-    const [a, b] = spans.pop();
-    const [ax, ay] = pts[a];
-    const k = degreesApart(ay);
-    const dx = (pts[b][0] - ax) * k, dy = pts[b][1] - ay, length = dx * dx + dy * dy;
-    let far = tolerance, at = -1;
-    for (let i = a + 1; i < b; i++) {
-      const px = (pts[i][0] - ax) * k, py = pts[i][1] - ay;
-      const t = length ? Math.max(0, Math.min(1, (px * dx + py * dy) / length)) : 0;
-      const off = Math.hypot(px - t * dx, py - t * dy);
-      if (off > far) { far = off; at = i; }
+/** Rings run the long way round a hole, so a point in one is outside. */
+const inside = ([x, y], rings) => {
+  let is = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, ay] = ring[i], [bx, by] = ring[j];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) is = !is;
     }
-    if (at > 0) { keep[at] = 1; spans.push([a, at], [at, b]); }
   }
-  return pts.filter((_, i) => keep[i]);
+  return is;
 };
 
-const across = (ring) => {
-  const lons = ring.map((p) => p[0]), lats = ring.map((p) => p[1]);
-  const wide = (Math.max(...lons) - Math.min(...lons)) * degreesApart(lats[0]);
-  return Math.hypot(wide, Math.max(...lats) - Math.min(...lats));
+/** How far a point is from the nearest edge. */
+const clearance = ([x, y], rings) => {
+  const k = Math.cos((y * Math.PI) / 180);
+  let best = Infinity;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const ax = (ring[i][0] - x) * k, ay = ring[i][1] - y, dx = (ring[j][0] - ring[i][0]) * k, dy = ring[j][1] - ring[i][1];
+      const length = dx * dx + dy * dy;
+      const t = length ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length)) : 0;
+      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    }
+  }
+  return best;
 };
 
 /**
- * `tolerance`: how far a line may stray, in degrees. `smallest`: islands less
- * than this across are left out, unless they are all of a country.
+ * Where a country's pin and name stand: its middle, or if that is a neighbour's
+ * land or the sea, as with Croatia, the roomiest spot it has near there.
  */
-const emitShapes = (resolution, outFile, { tolerance, smallest, precision }) => {
-  const topo = read(resolution);
-  const { scale, translate } = topo.transform;
-  const arcs = topo.arcs.map((arc) => {
-    let x = 0, y = 0;
-    return arc.map(([dx, dy]) => [(x += dx) * scale[0] + translate[0], (y += dy) * scale[1] + translate[1]]);
-  });
-  const ringOf = (refs) => refs.flatMap((r) => (r < 0 ? [...arcs[~r]].reverse() : arcs[r]));
-
-  const allowed = arcs.map(() => tolerance);
-  const countries = [];
-  for (const g of topo.objects.countries.geometries) {
-    // Places with no code of their own (Kosovo, Northern Cyprus) are kept under
-    // an empty one, so a line shared with them is not taken for a coast.
-    const iso2 = iso.numericToAlpha2(String(g.id).padStart(3, '0')) ?? '';
-    let polygons = g.type === 'Polygon' ? [g.arcs] : g.type === 'MultiPolygon' ? g.arcs : [];
-    const sizes = polygons.map(([outer]) => across(ringOf(outer)));
-    const largest = Math.max(...sizes);
-    polygons = polygons.filter((_, i) => sizes[i] >= smallest || sizes[i] === largest);
-    for (const polygon of polygons) {
-      for (const refs of polygon) {
-        // An island drawn from three points is not the shape of anything.
-        const own = across(ringOf(refs)) / 40;
-        for (const r of refs) { const i = r < 0 ? ~r : r; allowed[i] = Math.min(allowed[i], own); }
-      }
+const middle = (rings) => {
+  const centre = ringCentroid(rings[0]);
+  if (inside(centre, rings)) return centre;
+  const lons = rings[0].map((p) => p[0]), lats = rings[0].map((p) => p[1]);
+  const [west, east, south, north] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+  let best = centre, score = -Infinity;
+  for (let i = 0; i <= 60; i++) {
+    for (let j = 0; j <= 60; j++) {
+      const p = [west + ((east - west) * i) / 60, south + ((north - south) * j) / 60];
+      if (!inside(p, rings)) continue;
+      const off = Math.hypot((p[0] - centre[0]) * Math.cos((p[1] * Math.PI) / 180), p[1] - centre[1]);
+      const s = clearance(p, rings) - off * 0.15;
+      if (s > score) { score = s; best = p; }
     }
-    const known = countries.find((c) => c[0] === iso2);
-    if (known) known[1].push(...polygons);
-    else countries.push([iso2, polygons]);
   }
-
-  // Only lines something still uses, renumbered from nought.
-  const number = new Map();
-  const renumber = (r) => {
-    const i = r < 0 ? ~r : r;
-    if (!number.has(i)) number.set(i, number.size);
-    return r < 0 ? ~number.get(i) : number.get(i);
-  };
-  const shapes = countries.map(([iso2, polygons]) => [iso2, polygons.map((p) => p.map((refs) => refs.map(renumber)))]);
-  const lines = [...number.keys()].map((i) => {
-    let x = 0, y = 0;
-    return simplify(arcs[i], allowed[i]).flatMap(([lon, lat]) => {
-      const X = Math.round(lon * precision), Y = Math.round(lat * precision);
-      const step = [X - x, Y - y];
-      x = X; y = Y;
-      return step;
-    });
-  });
-  mkdirSync(dirname(outFile), { recursive: true });
-  writeFileSync(outFile, JSON.stringify({ precision, lines, shapes }));
-  const points = lines.reduce((n, l) => n + l.length / 2, 0);
-  console.log(`  ${outFile.replace(root + '/', '')}: ${shapes.length} countries, ${lines.length} lines, ${points} points, ${(readFileSync(outFile).length / 1024).toFixed(0)} KB`);
+  return best;
 };
 
-const read = (resolution) => JSON.parse(readFileSync(resolve(root, `node_modules/world-atlas/countries-${resolution}.json`), 'utf8'));
-
+/** The committed shapes, as polygons of rings by country. */
+const readShapes = () => {
+  const { precision, lines, shapes } = JSON.parse(readFileSync(resolve(root, 'web/public/data/world.json'), 'utf8'));
+  const decoded = lines.map((steps) => {
+    let x = 0, y = 0;
+    return Array.from({ length: steps.length / 2 }, (_, i) => [(x += steps[i * 2]) / precision, (y += steps[i * 2 + 1]) / precision]);
+  });
+  const ring = (refs) => refs.flatMap((r) => (r < 0 ? decoded[~r].slice(1).reverse() : decoded[r].slice(0, -1)));
+  return shapes.map(([iso2, polygons]) => [iso2, polygons.map((p) => p.map(ring))]);
+};
 
 const registry = {};
-const describe = (resolution) => {
-  const topo = read(resolution);
-  for (const f of topojson.feature(topo, topo.objects.countries).features) {
-    const isoNum = String(f.id).padStart(3, '0');
-    const a2 = iso.numericToAlpha2(isoNum);
-    if (!a2) { console.warn(`  skip (no ISO alpha-2 for numeric ${isoNum}): ${f.properties?.name}`); continue; }
+const describe = () => {
+  for (const [a2, polygons] of readShapes()) {
+    if (!a2) continue; // Kosovo, which has no ISO code.
+    const isoNum = iso.alpha2ToNumeric(a2);
     const a3 = iso.alpha2ToAlpha3(a2);
     const meta = cl[a2] || {};
-    const formalName = iso.getName(a2, 'en') || f.properties?.name || a2;
+    const formalName = iso.getName(a2, 'en') || a2;
     // Shown to readers: "Russia", not "Russian Federation". Both are matched.
     const name = meta.name || formalName;
-    const rings = outerRings(f.geometry).map(unwrap);
-    if (!rings.length) continue;
-
-    // Camera target: centroid of the largest landmass, not of all territories,
-    // so countries with distant islands still frame their mainland.
-    const biggest = rings.reduce((p, c) => (ringArea(c) > ringArea(p) ? c : p), rings[0]);
-    const [clon, clat] = ringCentroid(biggest);
+    // Camera target: the largest landmass, not all territories, so countries
+    // with distant islands still frame their mainland.
+    const main = polygons.reduce((p, c) => (ringArea(c[0]) > ringArea(p[0]) ? c : p));
+    const biggest = [main, ...(a2 === 'AQ' ? [] : beyond(main, polygons))];
+    const [clon, clat] = middle(main);
     let minLon = Infinity, minLat = 90, maxLon = -Infinity, maxLat = -90;
-    for (const [lon, lat] of biggest) {
+    for (const [lon, lat] of biggest.flatMap(([outer]) => outer)) {
       if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
       if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
     }
@@ -193,7 +151,7 @@ const describe = (resolution) => {
         bbox: [minLon < -180 ? wrapLon(minLon) : minLon, minLat, maxLon > 180 ? wrapLon(maxLon) : maxLon, maxLat].map((v) =>
           Number(v.toFixed(4)),
         ),
-        areaRank: Number(rings.reduce((s, r) => s + ringArea(r), 0).toFixed(4)),
+        areaRank: Number(polygons.reduce((s, [outer]) => s + ringArea(outer), 0).toFixed(4)),
         match: {
           names,
           demonyms: al.demonym || [],
@@ -203,11 +161,8 @@ const describe = (resolution) => {
   }
 };
 
-console.log('Building country geometry...');
-describe('50m');
-// The whole world, and the same again for looking at one country up close.
-emitShapes('50m', resolve(root, 'web/public/data/world.json'), { tolerance: 0.02, smallest: 0.06, precision: 1e3 });
-emitShapes('10m', resolve(root, 'web/public/data/world-close.json'), { tolerance: 0.007, smallest: 0.012, precision: 1e4 });
+console.log('Building the country registry...');
+describe();
 
 const out = resolve(root, 'worker/lib/countries.generated.ts');
 writeFileSync(out, `// GENERATED by scripts/build-countries.mjs - do not edit.

@@ -20,6 +20,7 @@ import { FeedView } from './ui/feed';
 import { CountryPanel } from './ui/panel';
 import { PulseStrip } from './ui/pulse';
 import { Rounds } from './ui/rounds';
+import { Scale } from './ui/scale';
 import { installSearch } from './ui/search';
 import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
@@ -117,6 +118,16 @@ async function boot(): Promise<void> {
   const sheet = new Sheet(app, $('#sheet-head'));
   const showTab = installTabs(app, sheet, feed);
 
+  // Stepping from one to the next is one visit: Back leaves it, not each stop.
+  const rounds = new Rounds((iso2) => {
+    if (iso2 !== store.get().country) store.set({ country: iso2 }, store.get().country === null);
+    else frame(iso2);
+  });
+  $('#map').append(rounds.root);
+  const scale = new Scale();
+  // Before the hint, which makes way for it.
+  $('#hint').before(scale.root);
+
   const globe = new Globe({
     container: $('#globe'),
     credits: $('#credits'),
@@ -131,13 +142,9 @@ async function boot(): Promise<void> {
     onPickQuake: showQuake,
     onHover: showHover,
     onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
+    over: [scale.root, $('.map-tools'), rounds.root],
+    onView: (view) => scale.show(view),
   });
-  // Stepping from one to the next is one visit: Back leaves it, not each stop.
-  const rounds = new Rounds((iso2) => {
-    if (iso2 !== store.get().country) store.set({ country: iso2 }, store.get().country === null);
-    else frame(iso2);
-  });
-  $('#map').append(rounds.root);
   /** Those inside the filters, as on the globe. */
   const renderRounds = () => {
     const { country, statuses, regions } = store.get();

@@ -149,7 +149,7 @@ async function atDesk(browser) {
   });
 
   await check('imagery is credited on screen', async () => {
-    must(/Natural Earth.*NASA/.test(await page.locator('#credits').evaluate((n) => getComputedStyle(n, '::before').content)), 'no credit');
+    must(/OpenStreetMap contributors.*GeoNames.*NASA/s.test(await page.locator('#credits').textContent()), 'no credit');
     // Cesium pins its credits to the corner of the page unless told otherwise.
     const stray = await page.evaluate(() => {
       const line = document.querySelector('.stage-foot').getBoundingClientRect();
@@ -287,6 +287,32 @@ async function atDesk(browser) {
     await page.locator('#layers-toggle').click();
     must(!(await page.locator('#layers-menu input[value="night"]').isChecked()), 'the choice was forgotten');
     await page.keyboard.press('Escape');
+  });
+
+  await check('coming close brings finer borders, towns and a scale', async () => {
+    must(await page.locator('.scale').isHidden(), 'there is a scale on the whole globe');
+    const square = page.waitForResponse((r) => r.url().endsWith('/data/near/100_0.json'));
+    const cities = page.waitForResponse((r) => r.url().endsWith('/data/near/cities.json'));
+    await page.goto(`${BASE}/?c=SG`);
+    for (const got of await Promise.all([square, cities])) must(got.ok(), `${got.url()} answered ${got.status()}`);
+    const reading = async () => {
+      const text = await page.locator('.scale').textContent();
+      const [, length, unit, lat, lon] = /([\d.]+) (k?m)([\d.]+)° N\s+([\d.]+)° E/.exec(text) ?? [];
+      must(length, `the scale reads "${text}"`);
+      return { metres: length * (unit === 'km' ? 1000 : 1), lat: +lat, lon: +lon };
+    };
+    await page.locator('.scale').waitFor();
+    await page.waitForTimeout(2500);
+    const far = await reading();
+    must(Math.abs(far.lat - 1.36) < 0.15 && Math.abs(far.lon - 103.82) < 0.15, `Singapore is at ${far.lat}, ${far.lon}`);
+    for (let i = 0; i < 6; i++) {
+      await page.locator('.map-tools button').first().click();
+      await page.waitForTimeout(350);
+    }
+    await page.waitForTimeout(1500);
+    const near = await reading();
+    must(near.metres < far.metres / 5, `from ${far.metres} m only to ${near.metres} m`);
+    return `${far.metres} m to ${near.metres} m`;
   });
 
   await check('a shared link restores the same view', async () => {

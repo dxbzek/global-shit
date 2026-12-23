@@ -298,5 +298,38 @@ for (const [n, to] of [
   t.run(16);
   check('reduced motion zooms at once', Math.abs(t.rig.view.height - 1e6) < 1);
 }
+{
+  // At 1.5 km a pixel is two metres, far less than what once counted as standing still.
+  const low = { lon: 55.309 / deg, lat: 25.27 / deg, height: 1500 };
+  const t = make({ ...low });
+  t.fire('pointerdown', 375, 365);
+  for (let i = 1; i <= 20; i++) {
+    t.fire('pointermove', 375 + i * 6, 365 + i * 3);
+    t.run(16);
+  }
+  t.run(300);
+  const p = screen(t.rig.view, low.lon, low.lat);
+  check('close to the ground, a drag still keeps it under the finger', Math.hypot(p[0] - 495, p[1] - 425) < 1.5, p.map((n) => n.toFixed(1)).join(',') + ' wanted 495,425');
+  t.fire('pointerup', 495, 425);
+  t.run(1500);
+  t.rig.zoomBy(0.01);
+  t.run(3000);
+  check('zooming in stops above the ground', t.rig.view.height === 800, `${t.rig.view.height} m`);
+}
+{
+  // What was left of the idle turn once carried the view kilometres past the place.
+  const place = { lon: 103.85 / deg, lat: 1.29 / deg, height: 9000 };
+  for (const [name, go] of [['a flight', (rig) => rig.fly(place)], ['a jump', (rig) => rig.jump(place)]]) {
+    const t = make({ ...start }, { idle: true });
+    t.rig.idle(true);
+    t.run(5000);
+    t.rig.idle(false);
+    go(t.rig);
+    t.run(12000);
+    const { lon, lat, height } = t.rig.view;
+    const off = Math.hypot((lon - place.lon) * Math.cos(lat), lat - place.lat) * R;
+    check(`${name} from an idling globe ends on the place`, off < 1 && Math.abs(height - 9000) < 1, `${off.toFixed(2)} m off, ${height.toFixed(0)} m up`);
+  }
+}
 console.log(`${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

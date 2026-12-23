@@ -31,8 +31,10 @@ export interface RigOptions {
 }
 
 const RADIUS = 6_371_000;
-/** Closer than this, the satellite imagery has nothing more to show. */
-const MIN_HEIGHT = 180_000;
+/** Closer than this, the satellite imagery has nothing more to show in most places. */
+const MIN_HEIGHT = 800;
+/** Below this height what counts as standing still shrinks with it: from 1 km up, 60 m is a jolt. */
+const COARSE_ABOVE = 2e6;
 const MAX_LAT = 1.45;
 /** How fast a flick dies away, in seconds. The same feel as a phone's scrolling. */
 const GLIDE = 0.34;
@@ -122,7 +124,7 @@ export class Rig {
 
   /** True while the picture is changing under the pointer for any reason but the idle turn. */
   get busy(): boolean {
-    return this.pointers.size > 0 || this.flight !== null || this.climb !== 0 || Math.hypot(...this.glide) > 1e-3 || !this.settled();
+    return this.pointers.size > 0 || this.flight !== null || this.climb !== 0 || Math.hypot(...this.glide) > 1e-3 * this.fine() || !this.settled();
   }
 
   /** Whether the globe is turning by itself. */
@@ -137,6 +139,7 @@ export class Rig {
   /** Goes there at once. */
   jump(to: View): void {
     this.halt();
+    this.turnSpeed = 0;
     Object.assign(this.goal, to);
     Object.assign(this.view, to);
     this.moved = true;
@@ -152,6 +155,8 @@ export class Rig {
   /** Flies there over a curve whose length decides how long it takes. */
   fly(to: View, pace = 1): void {
     this.halt();
+    // What was left of the idle turn would carry it kilometres past the place.
+    this.turnSpeed = 0;
     if (this.o.reducedMotion) {
       this.jump(to);
       return;
@@ -242,7 +247,7 @@ export class Rig {
         this.lag = 0.12;
       }
       const [east, north] = this.glide;
-      if (Math.hypot(east, north) > 1e-4) {
+      if (Math.hypot(east, north) > 1e-4 * this.fine()) {
         this.shift(east * dt, north * dt);
         const keep = Math.exp(-dt / GLIDE);
         this.glide = [east * keep, north * keep];
@@ -256,20 +261,26 @@ export class Rig {
       this.follow(dt);
     }
 
+    const fine = this.fine();
     const changed =
       this.moved ||
-      Math.abs(wrap(this.view.lon - was.lon)) > 1e-8 ||
-      Math.abs(this.view.lat - was.lat) > 1e-8 ||
-      Math.abs(this.view.height - was.height) > 0.5;
+      Math.abs(wrap(this.view.lon - was.lon)) > 1e-8 * fine ||
+      Math.abs(this.view.lat - was.lat) > 1e-8 * fine ||
+      Math.abs(this.view.height - was.height) > 0.5 * fine;
     this.moved = false;
     if (changed) this.o.apply(this.view);
     return changed;
   }
 
+  /** What part of the usual tolerance is right this close to the ground. */
+  private fine(): number {
+    return Math.min(1, this.view.height / COARSE_ABOVE);
+  }
+
   private settled(): boolean {
     return (
       Math.abs(Math.log(this.goal.height / this.view.height)) < 1e-3 &&
-      Math.abs(wrap(this.goal.lon - this.view.lon)) + Math.abs(this.goal.lat - this.view.lat) < 1e-5
+      Math.abs(wrap(this.goal.lon - this.view.lon)) + Math.abs(this.goal.lat - this.view.lat) < 1e-5 * this.fine()
     );
   }
 
@@ -450,7 +461,7 @@ export class Rig {
 
   /** Moving in a way the reader would want to catch, rather than just settling. */
   private busyBefore(): boolean {
-    return this.flight !== null || Math.hypot(...this.glide) > 0.04;
+    return this.flight !== null || Math.hypot(...this.glide) > 0.04 * this.fine();
   }
 
   private middle(): { x: number; y: number } {

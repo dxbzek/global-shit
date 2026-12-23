@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Check where borders and places are
+        run: npm run test:map
+
       - name: Check how real headlines are labelled
         run: npm run test:labels
 

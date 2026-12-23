@@ -1,0 +1,87 @@
+/**
+ * Names on the globe, drawn as pictures.
+ *
+ * Paper white with a soft shadow, so they read over desert and ice, and drawn
+ * finer than the screen so they stay crisp between pixels.
+ */
+
+/** Times finer than the screen names are drawn. */
+const FINER = 2;
+/** Room round a name for its shadow, in CSS pixels. */
+export const MARGIN = 5;
+const HEIGHT = 15;
+/** From a town's mark to its name, and how wide the mark is. */
+const GAP = 5;
+const MARK = 7;
+
+export const COUNTRY_FONT = '500 12px Archivo, sans-serif';
+export const TOWN_FONT = '500 11.5px Archivo, sans-serif';
+export const CITY_FONT = '600 12px Archivo, sans-serif';
+
+export interface Label {
+  text: string;
+  font: string;
+  /** How wide the words are, in CSS pixels. */
+  width: number;
+  /** A town has a mark where it stands, and its name to the right. */
+  mark?: 'town' | 'capital';
+}
+
+/** How wide the whole of it is, less the shadow. */
+export const reach = (label: Label): number => label.width + (label.mark ? MARK + GAP : 0);
+/** From the left edge of the picture to the place itself. */
+export const TOWN_AT = MARGIN + MARK / 2;
+
+let measuring: CanvasRenderingContext2D | null = null;
+export function widthOf(text: string, font: string): number {
+  measuring ??= document.createElement('canvas').getContext('2d')!;
+  measuring.font = font;
+  return measuring.measureText(text).width;
+}
+
+/** The picture, and its size in CSS pixels. */
+export function draw(label: Label, density: number): { image: HTMLCanvasElement; width: number; height: number } {
+  const image = document.createElement('canvas');
+  const scale = density * FINER;
+  image.width = Math.ceil((reach(label) + MARGIN * 2) * scale);
+  image.height = Math.ceil((HEIGHT + MARGIN * 2) * scale);
+  const ctx = image.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.font = label.font;
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  const at = [MARGIN + (label.mark ? MARK + GAP : 0), MARGIN + 12] as const;
+  // Shadows are measured in the canvas's own pixels, whatever its scale.
+  const shadow = (on: boolean) => {
+    ctx.shadowColor = on ? 'rgba(0, 0, 0, 0.9)' : 'transparent';
+    ctx.shadowBlur = 3 * scale;
+  };
+  const ink = 'rgba(243, 239, 231, 0.96)';
+  shadow(true);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.lineWidth = label.mark ? 2.2 : 1.6;
+  ctx.strokeText(label.text, ...at);
+  if (label.mark) {
+    const [x, y] = [TOWN_AT, MARGIN + HEIGHT / 2];
+    const dot = (radius: number, colour: string) => {
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    dot(label.mark === 'capital' ? 3.5 : 2.6, 'rgba(0, 0, 0, 0.75)');
+    shadow(false);
+    if (label.mark === 'capital') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.9, 0, Math.PI * 2);
+      ctx.stroke();
+      dot(1.3, ink);
+    } else dot(1.8, ink);
+  }
+  shadow(false);
+  ctx.fillStyle = ink;
+  ctx.fillText(label.text, ...at);
+  return { image, width: image.width / scale, height: image.height / scale };
+}

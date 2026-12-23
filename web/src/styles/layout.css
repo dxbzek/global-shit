@@ -225,9 +225,8 @@
 .credits .cesium-credit-logoContainer { display: none !important; }
 /* Cesium pins its own box to the corner of the page; it belongs in this line. */
 .credits .cesium-widget-credits { display: inline; position: static; padding: 0; color: inherit; font-size: inherit; text-shadow: none; }
-.credits::before { content: 'Map: Natural Earth. City lights: NASA. '; }
-.credits[data-imagery='esri']::before { content: 'Map: Natural Earth. Satellite imagery: Esri. City lights: NASA. '; }
-.credits[data-fallback]::before { content: 'Map: Natural Earth. City lights: NASA. Satellite imagery is not loading. '; }
+.credits[data-imagery='esri']::before { content: 'Satellite imagery: Esri. '; }
+.credits[data-fallback]::before { content: 'Satellite imagery is not loading. '; }
 .credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credits .cesium-credit-expand-link { margin-left: 4px; cursor: pointer; }
 
@@ -294,6 +293,31 @@
 .rounds-here strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; color: var(--ink); }
 .rounds-here:active * { color: inherit; }
 .rounds-here .count { padding-left: 4px; color: var(--ink-faint); }
+
+/* How far is how far, and where this is. Over the photograph, so in its names' ink. */
+.scale {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 3;
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #f3efe7;
+  text-shadow: 0 0 3px #000, 0 0 2px #000, 0 1px 1px #000;
+  pointer-events: none;
+}
+.scale[hidden],
+.scale:not([hidden]) ~ .hint { display: none; }
+.scale-row { display: flex; align-items: flex-end; gap: 7px; }
+.scale-bar {
+  height: 6px;
+  border: solid #f3efe7;
+  border-width: 0 1.5px 1.5px;
+  filter: drop-shadow(0 0 1px #000);
+}
+.scale-where { white-space: pre; }
 
 /* A caption in the empty corner of the frame, clear of the globe itself. */
 .hint {

@@ -88,6 +88,10 @@ czm_material czm_getMaterial(czm_materialInput here) {
   vec3 up = normalize(ground * vec3(1.0, 1.0, 1.0067395));
   vec3 eye = normalize(czm_viewerPositionWC - ground);
 
+  // Near the ground the reader came to see the place, so night is lifted.
+  float height = length(czm_viewerPositionWC) - 6.371e6;
+  float night = nightShown * smoothstep(1.4e5, 1.2e6, height);
+
   // The sine of the sun's height: 0 at sunrise, about -0.2 once truly dark.
   float sun = dot(up, sunWC);
   float dark = (1.0 - smoothstep(-0.2, 0.05, sun)) * night;
@@ -96,7 +100,6 @@ czm_material czm_getMaterial(czm_materialInput here) {
   vec2 map = vec2(atan(up.y, up.x) / czm_twoPi + 0.5, asin(clamp(up.z, -1.0, 1.0)) / czm_pi + 0.5);
   // From far off a city is smaller than a pixel and averages away to very
   // little, so faint light is lifted there.
-  float height = length(czm_viewerPositionWC) - 6.371e6;
   float back = smoothstep(2.5e6, 1.1e7, height);
   float lamps = lampsAt(map);
   float city = mix(lamps, min(1.0, pow(lamps, 0.55) * 1.2), back) * evening;
@@ -136,8 +139,9 @@ const { ContextLimits, PixelFormat, Sampler, Texture } = Cesium as unknown as {
   Texture: new (options: object) => { generateMipmap(): void };
 };
 
-/** Below this height the survey of the part in view is fetched. */
+/** Between these heights the survey of the part in view is fetched. Below, night is lifted. */
 const SURVEY_BELOW = 3e6;
+const SURVEY_ABOVE = 2.5e5;
 /** Pixels in a degree of the survey, which is where asking for more stops helping. */
 const SURVEY_DETAIL = 240;
 const SURVEY = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi';
@@ -182,7 +186,7 @@ export class Earth {
     this.material = new Material({
       fabric: {
         type: 'WorldPulseEarth',
-        uniforms: { sunWC: this.sun, night: 1, lights: blank, closeUp: blank, closeUpPlace: new Cartesian4(9, 9, 1, 1), closeUpShown: 0 },
+        uniforms: { sunWC: this.sun, nightShown: 1, lights: blank, closeUp: blank, closeUpPlace: new Cartesian4(9, 9, 1, 1), closeUpShown: 0 },
         source: SURFACE,
       },
       translucent: false,
@@ -202,7 +206,7 @@ export class Earth {
 
   setNight(on: boolean): void {
     this.night = on;
-    this.set({ night: on ? 1 : 0 });
+    this.set({ nightShown: on ? 1 : 0 });
   }
 
   private texture(source: HTMLImageElement, pixelFormat: number): object {
@@ -241,7 +245,7 @@ export class Earth {
    */
   lookCloser(camera: Camera): void {
     const height = camera.positionCartographic.height;
-    const view = this.night && height < SURVEY_BELOW ? camera.computeViewRectangle() : undefined;
+    const view = this.night && height < SURVEY_BELOW && height > SURVEY_ABOVE ? camera.computeViewRectangle() : undefined;
     if (!view || view.east <= view.west) return;
     const [west, south, east, north] = [view.west, view.south, view.east, view.north].map((r) => r / RAD) as [number, number, number, number];
     const middle = Cartesian3.fromDegrees((west + east) / 2, (south + north) / 2);
