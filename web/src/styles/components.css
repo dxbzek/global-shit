@@ -449,7 +449,8 @@
   -webkit-line-clamp: 3;
 }
 
-.story-foot { display: flex; align-items: baseline; align-self: end; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 12px; }
+/* Countries that do not fit beside the evidence take a line of their own. */
+.story-foot { display: flex; flex-wrap: wrap; align-items: baseline; align-self: end; justify-content: space-between; gap: 2px 12px; margin-top: 8px; font-size: 12px; }
 
 .evidence-toggle { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 22px; color: var(--ink-dim); }
 .evidence-toggle:hover { color: var(--ink); }

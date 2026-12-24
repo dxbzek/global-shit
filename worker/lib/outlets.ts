@@ -304,7 +304,8 @@ const arabic = (id: string, url: string, outlet: Outlet, only: FeedDef['only'] =
  *
  * Al Arabiya, Al Khaleej, Al Mayadeen, Al-Araby Al-Jadeed and others refuse
  * automated readers, and Al Bayan, Al Ittihad, Al Qabas, Youm7 and others have
- * no feed that answers. The README lists them.
+ * no feed that answers. The README lists them. Asharq Al-Awsat began to refuse
+ * everything, its English feed too, when it was asked for two more in Arabic.
  *
  * A broadcaster's Arabic service has its own name here but the same owner as
  * its English one, so the two together never confirm a story.
@@ -313,8 +314,6 @@ const ARABIC_FEEDS: FeedDef[] = [
   { ...arabic('aljazeera-ar', 'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9', O('aljazeera.net', 'Al Jazeera Arabic', 'Al Jazeera Media Network', 'QA')), every: 120 },
   { ...arabic('skynewsarabia', 'https://www.skynewsarabia.com/rss', O('skynewsarabia.com', 'Sky News Arabia', 'International Media Investments', 'AE')), every: 120 },
   { ...arabic('asharq', 'https://asharq.com/rss.xml', O('asharq.com', 'Asharq News', 'Saudi Research and Media Group', 'SA')), every: 120 },
-  arabic('aawsat-gulf', 'https://aawsat.com/feed/gulf', O('aawsat.com', 'Asharq Al-Awsat', 'Saudi Research and Media Group', 'SA')),
-  arabic('aawsat-arab', 'https://aawsat.com/feed/arab-world', O('aawsat.com', 'Asharq Al-Awsat', 'Saudi Research and Media Group', 'SA')),
   arabic('bbc-ar', 'https://feeds.bbci.co.uk/arabic/rss.xml', O('bbc.com/arabic', 'BBC News Arabic', 'BBC', 'GB')),
   arabic('cnn-ar', 'https://arabic.cnn.com/api/v1/rss/rss.xml', O('arabic.cnn.com', 'CNN Arabic', 'Warner Bros. Discovery', 'US')),
   arabic('france24-ar', 'https://www.france24.com/ar/rss', O('france24.com/ar', 'France 24 Arabic', 'France Medias Monde', 'FR')),

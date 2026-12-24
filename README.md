@@ -415,8 +415,7 @@ separately owned. The list is `worker/lib/outlets.ts`, in four parts:
   Saudi Gazette, Times of Oman, News of Bahrain, Jordan News, Naharnet, Iraqi
   News, and the same for Africa, Asia, Europe and Latin America.
 - **The Arab press in Arabic**, translated: Al Jazeera, Sky News Arabia, Asharq
-  News, Asharq Al-Awsat, An-Nahar, Al-Quds Al-Arabi, Arabi21 and the Arabic
-  services of the BBC, CNN, France 24, Deutsche Welle, Euronews, Anadolu and UN
+  News, An-Nahar, Al-Quds Al-Arabi, Arabi21 and the Arabic services of the BBC, CNN, France 24, Deutsche Welle, Euronews, Anadolu and UN
   News; Okaz, Sabq, 24.ae, Attaqa, SANA, Enab Baladi, Yemen Monitor, Sudan
   Tribune, Hespress, Echorouk and Mosaïque FM. The biggest are asked every two
   minutes. An Arabic edition has the same owner as its English one, so the two
@@ -497,6 +496,7 @@ Left out deliberately, rather than left in to fail quietly:
 | Associated Press | No public RSS feed; third-party relays were unreliable |
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
 | In Arabic: Al Arabiya, Al Khaleej, Al-Araby Al-Jadeed, Al Mayadeen, Al Ayam, Al Jarida, Rai al-Youm, Makkah, NNA, Petra, Maan | Refuse automated readers (403) |
+| Asharq Al-Awsat in Arabic | Refused every request, the English edition's too, once three feeds were asked for instead of one. The English one is read |
 | In Arabic: Al Bayan, Emarat Al Youm, Al Ittihad, Al Qabas, Al Rai, Al Anba, Al Raya, Al Sharq, Alghad, Addustour, Youm7, Shorouk, Argaam, Shafaq | No feed, or one that is empty |
 | Al Arabiya, Arab News, The New Arab, Arabian Business, Zawya, The Arab Weekly, Muscat Daily, Ahram, The Jordan Times, The Times of Israel, Morocco World News, Daily Sabah | Refuse automated readers (403) |
 | CNBC, The Telegraph, USA Today, Politico Europe | The same |

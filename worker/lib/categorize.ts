@@ -328,6 +328,12 @@ const GOOD_BLOCKERS = [
   'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls',
 ];
 
+/** Shares recover most weeks. That is the market, not good news. */
+const MARKETS = /\b(?:stocks?|shares?|wall street|markets?|nasdaq|index|futures|dollar|euro|yen|rupee|rial|lira|oil|gold|bitcoin)\b/i;
+
+/** Oils that are eaten, which is not what "Energy" is about. */
+const KITCHEN_OIL = /\b(?:olive|palm|cooking|vegetable|sunflower|edible|coconut|argan|fish|seed) oils?\b/g;
+
 /** Word-boundary term test that tolerates multi-word phrases. */
 function contains(haystack: string, term: string): boolean {
   const at = haystack.indexOf(term);
@@ -379,7 +385,7 @@ export function categorize(
   summary?: string | null,
   hints: string[] = [],
 ): Classification {
-  const text = ` ${title.toLowerCase()} ${(summary ?? '').toLowerCase().slice(0, 800)} ${hints.join(' ').toLowerCase()} `;
+  const text = ` ${title.toLowerCase()} ${(summary ?? '').toLowerCase().slice(0, 800)} ${hints.join(' ').toLowerCase()} `.replace(KITCHEN_OIL, ' ');
 
   const scores = new Map<Category, number>();
   const why: Record<string, string[]> = {};
@@ -399,7 +405,7 @@ export function categorize(
 
   // The good-news rule, applied last so it can see nothing else first.
   const headline = ` ${title.toLowerCase()} `;
-  const goodHits = GOOD_SIGNALS.filter((t) => contains(headline, t));
+  const goodHits = GOOD_SIGNALS.filter((t) => contains(headline, t) && !(t === 'recovery' && MARKETS.test(title)));
   const blocked = GOOD_BLOCKERS.some((t) => contains(text, t));
   const grim = (warlike || scores.has('disasters')) && !goodHits.some((t) => GOOD_DESPITE.includes(t));
   if (goodHits.length > 0 && !blocked && !grim) {

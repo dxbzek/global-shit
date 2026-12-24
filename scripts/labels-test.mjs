@@ -68,6 +68,9 @@ const CASES = [
 
   // Good news
   { title: 'Israeli forces intensify occupied West Bank raids, arrest dozens', summary: 'Palestinian Prisoners Club says the arrest campaign targeted released prisoners and other citizens.', not: ['good'], is: ['war'] },
+  { title: 'Wall Street closes higher supported by recovery in technology stocks', is: ['economy'], not: ['good'] },
+  { title: 'Spain complains about Moroccan olive oil', not: ['energy'] },
+  { title: 'Olive oil producers in Tunisia fear crude oil prices', is: ['energy'] },
   { title: 'Cost of living squeeze hitting foodbank donations', not: ['good'] },
   { title: 'Thailand finds 240 migrants on uninhabited islands after discovery of traffickers\' camp', not: ['good'] },
   { title: 'Christmas joy for Poundland workers after jobs are saved', is: ['good'] },
