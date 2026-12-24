@@ -62,10 +62,14 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Filters and search.** Category, status, region, source type, time range,
   minimum score, confirmed only, and words in the headline. They combine, each
   can be removed on its own, and all are in the URL, so any view can be shared.
+- **Room for the globe.** The buttons on its edges hide the column beside them,
+  and the one under the zoom hides both, and the chart below. It is remembered. Opening a country
+  brings the right one back until the country is closed.
 - **On a phone** the panels become one sheet you drag over the globe.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
-zoom, `r` whole globe, `n` `p` next and previous country, `1` to `7` categories,
+zoom, `r` whole globe, `f` only the globe, `[` `]` hide the left and right
+columns, `n` `p` next and previous country, `1` to `7` categories,
 `?` for this list.
 
 ## Quick start

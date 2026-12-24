@@ -361,6 +361,35 @@ async function atDesk(browser) {
     await page.keyboard.press('Escape');
   });
 
+  await check('the columns can be put away for a larger globe, and stay away', async () => {
+    const wide = () => page.locator('#globe').evaluate((n) => n.getBoundingClientRect().width);
+    const all = await page.evaluate(() => window.innerWidth);
+    const before = await wide();
+    await page.locator('#side-left').click();
+    must(!(await page.locator('#countries').isVisible()), 'the countries are still there');
+    must((await wide()) > before + 150, 'the globe did not grow');
+    await page.keyboard.press('f');
+    await page.keyboard.press('f');
+    must((await page.locator('#countries').isVisible()) && (await page.locator('#latest').isVisible()), 'f twice did not bring both back');
+    await page.locator('#whole-window').click();
+    must((await wide()) === all, `the globe is ${await wide()} of ${all} wide`);
+    must(!(await page.locator('#pulse').isVisible()) && (await page.locator('#credits').isVisible()), 'the chart goes and the credits stay');
+    await page.waitForTimeout(700);
+    must((await page.locator('#globe canvas').first().evaluate((n) => n.getBoundingClientRect().width)) === all, 'the globe is not drawn as wide as its frame');
+    await shot('only-globe');
+    await page.reload();
+    await page.waitForSelector('#app[data-right="off"]');
+    must((await wide()) === all, 'it was forgotten');
+    // A country brings the right column back for as long as it is open.
+    await page.keyboard.press('n');
+    await page.waitForSelector('#country:not([hidden])');
+    must(await page.locator('#country').isVisible(), 'the country does not show');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction((w) => document.querySelector('#globe').getBoundingClientRect().width === w, all);
+    await page.keyboard.press('f');
+    must((await wide()) === before, 'the columns came back at another width');
+  });
+
   await check('coming close brings finer borders, towns and a scale', async () => {
     must(await page.locator('.scale').isHidden(), 'there is a scale on the whole globe');
     const square = page.waitForResponse((r) => r.url().endsWith('/data/near/100_0.json'));

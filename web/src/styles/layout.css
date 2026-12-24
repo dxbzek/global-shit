@@ -137,6 +137,9 @@
   display: grid;
   grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
   min-height: 0;
+  /* Widths change at once. With motion reduced, every property is given a very
+     short transition, and the space of a column outlived it by a frame. */
+  transition: none;
 }
 
 .sheet-head { display: none; }
@@ -257,6 +260,37 @@
 .map-tools > button:hover,
 .map-tools > button[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
 .map-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+
+/* On the edge of the globe, each puts the column beside it away and back. */
+.side {
+  position: absolute;
+  top: 50%;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 64px;
+  margin-top: -32px;
+  color: var(--ink-dim);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.side:hover { color: var(--ink); background: var(--sheet); }
+.side:active { color: var(--bg); background: var(--ink); }
+.side svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.side[aria-expanded='false'] svg { transform: scaleX(-1); }
+.side-left { left: 0; border-left: 0; }
+.side-right { right: 0; border-right: 0; }
+
+@media (min-width: 901px) {
+  [data-left='off'] { --left-w: 0px; }
+  [data-right='off'] { --right-w: 0px; }
+  [data-left='off'] .pane-countries,
+  [data-right='off'] :is(.pane-latest, .pane-country) { display: none; }
+  /* Only the globe: the height is what limits the size of a whole Earth. */
+  [data-left='off'][data-right='off'] #pulse { display: none; }
+}
 
 /* Goes from country to country. Under the globe, where the thumb is. */
 .rounds {
@@ -475,6 +509,8 @@
 
   #pulse { display: none; }
   .stage-foot { padding: 4px 12px; border: 0; }
+  .side,
+  .map-tools > #whole-window { display: none; }
   .map-tools { top: auto; right: 10px; bottom: 6px; }
   .map-tools > button { width: 42px; height: 42px; }
   #zoom-in,

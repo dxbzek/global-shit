@@ -12,7 +12,7 @@ import { Model, type Change } from './model';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
-import { alertsOffered, introduced, layers, startVisit, Watchlist } from './prefs';
+import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist } from './prefs';
 import type { StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals } from './ui/arrivals';
@@ -187,7 +187,7 @@ async function boot(): Promise<void> {
     const row = model.countries.get(iso2);
     if (row) globe.flyTo(row.bbox, row.centroid);
   };
-  const arrivals = new Arrivals($('#arrivals'), globe, open, [rounds.root, $('.map-tools')]);
+  const arrivals = new Arrivals($('#arrivals'), globe, open, [rounds.root, $('.map-tools'), $('#side-left'), $('#side-right')]);
   installMapTools(globe);
 
   // -------------------------------------------------------------------------
@@ -299,6 +299,42 @@ async function boot(): Promise<void> {
   }
 
   // -------------------------------------------------------------------------
+  // The columns beside the globe
+  // -------------------------------------------------------------------------
+
+  const shown = sides.get();
+  /** The right column is back only for the country that was opened. */
+  let lent = false;
+
+  function setSides(next: Partial<Sides>, forCountry = false): void {
+    Object.assign(shown, next);
+    if (next.right !== undefined) lent = forCountry && next.right;
+    // One that is only lent stays hidden on the next visit.
+    sides.set({ left: shown.left, right: shown.right && !lent });
+    app.dataset.left = shown.left ? 'on' : 'off';
+    app.dataset.right = shown.right ? 'on' : 'off';
+    for (const [id, on, what, key] of [['#side-left', shown.left, 'countries', '['], ['#side-right', shown.right, 'news', ']']] as const) {
+      const text = `${on ? 'Hide' : 'Show'} the ${what}`;
+      $(id).setAttribute('aria-expanded', String(on));
+      $(id).setAttribute('aria-label', text);
+      $(id).title = `${text} (${key})`;
+    }
+    const alone = !shown.left && !shown.right;
+    $('#whole-window').setAttribute('aria-pressed', String(alone));
+    $('#whole-window').title = alone ? 'Show the columns again (f)' : 'Only the globe (f)';
+  }
+  const flipLeft = () => setSides({ left: !shown.left });
+  const flipRight = () => setSides({ right: !shown.right });
+  const flipBoth = () => {
+    const alone = !shown.left && !shown.right;
+    setSides({ left: alone, right: alone });
+  };
+  $('#side-left').addEventListener('click', flipLeft);
+  $('#side-right').addEventListener('click', flipRight);
+  $('#whole-window').addEventListener('click', flipBoth);
+  setSides({});
+
+  // -------------------------------------------------------------------------
   // The open country
   // -------------------------------------------------------------------------
 
@@ -350,6 +386,7 @@ async function boot(): Promise<void> {
     if (iso2 === null) {
       const hadFocus = $('#country').contains(document.activeElement);
       panel.close();
+      if (lent) setSides({ right: false });
       globe.goHome();
       if (hadFocus && opener?.isConnected) opener.focus({ preventScroll: true });
       opener = null;
@@ -361,6 +398,7 @@ async function boot(): Promise<void> {
     $('#hint').hidden = true;
     introduced.set();
     if (sheet.position === 'low') sheet.set('half');
+    if (!shown.right) setSides({ right: true }, true);
     const row = model.countries.get(iso2);
     topics = store.get().categories;
     panel.open(iso2, row?.name ?? iso2, [row?.capital, row?.continent].filter(Boolean).join(', '));
@@ -431,6 +469,8 @@ async function boot(): Promise<void> {
     const same = { ...was, country: next.country, statuses: next.statuses, countrySort: next.countrySort };
     const filtersChanged = (Object.keys(next) as Array<keyof AppState>).some((k) => next[k] !== same[k]);
     if (filtersChanged) {
+      // What was asked for is in the column that is hidden.
+      if (!shown.right || lent) setSides({ right: true });
       feed.renderControls();
       feed.scrollToTop();
       void model.load({ feed: true });
@@ -457,9 +497,12 @@ async function boot(): Promise<void> {
       else return;
     } else if (e.key === '/') search.focus();
     else if (e.key === '?') {
-      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, n and p next and previous country, 1 to 7 categories.', { key: 'help' });
+      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, f only the globe, [ and ] hide the left and right columns, n and p next and previous country, 1 to 7 categories.', { key: 'help' });
     } else if (e.key === 'c') store.clearFilters();
     else if (e.key === 'r') globe.goHome();
+    else if (e.key === 'f') flipBoth();
+    else if (e.key === '[') flipLeft();
+    else if (e.key === ']') flipRight();
     else if (e.key === 'n') rounds.step(1);
     else if (e.key === 'p') rounds.step(-1);
     else if (e.key === '+' || e.key === '=') globe.zoom(1, e.repeat);

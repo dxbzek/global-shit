@@ -79,6 +79,20 @@ export const introduced = {
   set: () => write('introduced', true),
 };
 
+/** Which of the two columns beside the globe are shown, on a screen wide enough for them. */
+export interface Sides {
+  left: boolean;
+  right: boolean;
+}
+
+export const sides = {
+  get: (): Sides => {
+    const was = read<Partial<Sides> | null>('sides', null);
+    return { left: was?.left !== false, right: was?.right !== false };
+  },
+  set: (value: Sides) => write('sides', value),
+};
+
 const LAYERS: Record<Layer, boolean> = { night: true, quakes: true, names: true, pins: true };
 
 export const layers = {
