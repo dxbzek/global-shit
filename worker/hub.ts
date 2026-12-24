@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } from './types';
 import type { DeltaMessage, LiveMessage, Quake, SourceSummary } from '../shared/live';
 import type { Env } from './env';
+import { Alerts } from './alerts';
 import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
@@ -185,6 +186,7 @@ export class PulseHub extends DurableObject<Env> {
   private conflicts: Cached<ConflictBlock> | null;
   private prices: Cached<PriceQuote[]> | null;
   private readonly translation: Translation;
+  private readonly alerts: Alerts;
   private translating = false;
   /** Something is held that is not stored yet. The end of the sweep stores it. */
   private heldMore = false;
@@ -210,6 +212,7 @@ export class PulseHub extends DurableObject<Env> {
     this.translation = this.store.read('translation') ?? {
       waiting: [], done: {}, day: '', neurons: 0, failures: 0, restUntil: 0, health: null,
     };
+    this.alerts = new Alerts(this.store, env, this.scale());
 
     // A feed removed from the registry must not keep reporting its last
     // failure forever, which reads as a broken app rather than a shorter list.
@@ -274,7 +277,30 @@ export class PulseHub extends DurableObject<Env> {
       // own interval, so calling this in a loop cannot hammer an upstream.
       return json({ ok: true, checkedAt: this.meta.checkedAt, counts: this.rollup.counts });
     }
+    if (path === '/api/alerts') return this.answerAlerts(request, url.origin);
     return respond(path, url, this.snapshot(), this.env);
+  }
+
+  /** A device asks for alerts, changes what it watches, or wants no more. */
+  private async answerAlerts(request: Request, site: string): Promise<Response> {
+    if (request.method === 'GET') return json({ key: await this.alerts.publicKey() });
+    // Asking for JSON by name makes another site's page ask permission first,
+    // and this app gives none.
+    if (!request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'expected JSON' }, 415);
+    const text = await readUpTo(request, 8000);
+    if (text === null) return json({ error: 'too much' }, 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return json({ error: 'that is not JSON' }, 400);
+    }
+    if (request.method === 'DELETE') {
+      this.alerts.leave(body);
+      return json({ ok: true });
+    }
+    const answer = await this.alerts.join(body, site);
+    return answer.ok ? json(answer) : json({ error: answer.error }, answer.status);
   }
 
   private async openSocket(request: Request): Promise<Response> {
@@ -385,6 +411,10 @@ export class PulseHub extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    // Alerts go out in an alarm of their own, because each is a request and an
+    // invocation may only make so many. The news goes first once it is late.
+    const late = Date.now() - Date.parse(this.meta.checkedAt ?? '') > this.pace().sweepMs * 2;
+    if (this.alerts.ready() && !late) return this.sendAlerts();
     try {
       await this.sweep();
     } catch (err) {
@@ -398,10 +428,24 @@ export class PulseHub extends DurableObject<Env> {
       // More was due than one sweep may ask: a first fill, or the first reader
       // after a quiet spell. Go straight on rather than make them wait.
       const backlog = this.due(now, pace.stretch).length >= pace.batch / 2;
-      await this.scheduleSweep(now + (backlog ? 1000 : pace.sweepMs));
+      await this.scheduleSweep(now + (backlog || this.alerts.ready() ? 1000 : pace.sweepMs));
     }
     this.ctx.waitUntil(this.refreshReference());
     this.ctx.waitUntil(this.translateWaiting());
+  }
+
+  private async sendAlerts(): Promise<void> {
+    this.sweeping = true;
+    try {
+      await this.alerts.deliver();
+    } catch (err) {
+      console.error('alerts failed:', err);
+    } finally {
+      this.sweeping = false;
+      const now = Date.now();
+      const next = Date.parse(this.meta.checkedAt ?? '') + this.pace(now).sweepMs;
+      await this.scheduleSweep(this.alerts.ready() ? now + 1000 : Math.max(now, next || 0));
+    }
   }
 
   /** Asks every source that is due, publishing arrivals as they land. */
@@ -730,6 +774,8 @@ export class PulseHub extends DurableObject<Env> {
     const now = Date.now();
     const after = (this.derived = this.derive(now));
     this.meta.derivedAt = now;
+    // During a sweep, its end sees to them.
+    if (this.alerts.consider(after.stories, now) && !this.sweeping) this.ctx.waitUntil(this.scheduleSweep(now + 1000));
     const diff = diffRollups(before, after);
     const quiet = !diff.stories.length && !diff.removed.length && !diff.countries.length;
     if (quiet && !extra.quakes && !extra.prices) return;
@@ -870,6 +916,7 @@ export class PulseHub extends DurableObject<Env> {
         neuronsToday: Math.round(this.translation.neurons),
         dailyLimit: DAILY_NEURONS,
       },
+      alerts: this.alerts.counts,
       health: this.healthLines(),
       summary: this.summary(),
       watching: this.ctx.getWebSockets().length,
@@ -880,6 +927,19 @@ export class PulseHub extends DurableObject<Env> {
       prices: this.prices,
     };
   }
+}
+
+/** A request's body, or null if there is more of it than that. The rest is not read. */
+async function readUpTo(request: Request, bytes: number): Promise<string | null> {
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > bytes) return null;
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 /** What makes prices new: a value or the period it is for, not a refetch. */

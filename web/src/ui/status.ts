@@ -1,3 +1,4 @@
+import type { DeviceAlerts } from '../alerts';
 import type { LiveState, PriceView, SourceSummary } from '../api';
 import { now } from '../clock';
 import { $, button, calendarDay, el, exactTime } from './dom';
@@ -143,26 +144,34 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
   );
 }
 
-/** Desktop notifications for watched countries. Off until asked for. */
-export function alertsToggle(wanted: { get: () => boolean; set: (on: boolean) => void }, onBlocked: () => void): HTMLButtonElement {
-  const node = button({ class: 'link' }, [], async () => {
-    const on = !wanted.get();
-    if (on && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
-      onBlocked();
-      return;
+/**
+ * Turns alerts on this device on and off. `explain` is told what stands in the
+ * way when something does.
+ */
+export function alertsToggle(alerts: DeviceAlerts, explain: (why: string) => void): { node: HTMLButtonElement; press: () => void; render: () => void } {
+  const press = () => {
+    const { state } = alerts;
+    if (state === 'install') {
+      explain('On an iPhone or iPad, first put World Pulse on your Home Screen: tap Share, then "Add to Home Screen". Open it from there, choose your countries and tap "Alert me".');
+    } else if (state === 'blocked') {
+      explain('Notifications from this site are blocked. Allow them in your browser\'s settings, then try again.');
+    } else if (state === 'on') {
+      alerts.turnOff().catch(() => explain('Alerts are off on this device.'));
+    } else if (state === 'off') {
+      alerts.turnOn().catch((err: unknown) => explain(`Alerts could not be turned on: ${(err as Error).message}.`));
     }
-    wanted.set(on);
-    render();
-  });
-  const render = () => {
-    const on = wanted.get() && Notification.permission === 'granted';
-    node.textContent = on ? 'Alerts on' : 'Alert me';
-    node.setAttribute('aria-pressed', String(on));
-    node.title = on
-      ? 'Notifying you of new stories from these countries while this page is in the background'
-      : 'Notify me of new stories from these countries while this page is in the background';
   };
-  if ('Notification' in window) render();
-  else node.hidden = true;
-  return node;
+  const node = button({ class: 'link alerts-toggle' }, [], press);
+  const render = () => {
+    const { state } = alerts;
+    node.hidden = state === 'unavailable';
+    node.disabled = state === 'busy';
+    node.textContent = state === 'on' ? 'Alerts on' : state === 'busy' ? 'Turning on' : 'Alert me';
+    node.setAttribute('aria-pressed', String(state === 'on'));
+    node.title = state === 'on'
+      ? 'This device is told when several outlets report the same story from these countries. Press to stop.'
+      : 'Tell this device when several outlets report the same story from these countries, even while World Pulse is closed';
+  };
+  render();
+  return { node, press, render };
 }

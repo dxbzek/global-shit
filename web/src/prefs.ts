@@ -2,7 +2,8 @@ import type { Layer } from './globe';
 
 /**
  * What this browser remembers between visits: watched countries, map layers
- * and when the reader was last here. It never leaves the browser.
+ * and when the reader was last here. None of it leaves the browser, except the
+ * watched countries once the reader has asked for alerts about them.
  */
 
 const read = <T>(key: string, fallback: T): T => {
@@ -58,6 +59,12 @@ export class Watchlist {
 export const alertsWanted = {
   get: () => read('alerts', false),
   set: (on: boolean) => write('alerts', on),
+};
+
+/** Whether the reader has been told that alerts exist. */
+export const alertsOffered = {
+  get: () => read('alerts-offered', false),
+  set: () => write('alerts-offered', true),
 };
 
 /** The one-line introduction, shown until the reader has opened a country. */

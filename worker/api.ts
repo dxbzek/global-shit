@@ -53,6 +53,8 @@ export interface Snapshot {
   revision: number;
   /** Reports waiting for the translator, and what it has used of its day. */
   translation: { waiting: number; neuronsToday: number; dailyLimit: number };
+  /** How many devices asked for alerts, and how many alerts are on their way. */
+  alerts: { devices: number; waiting: number };
   rollup: Rollup;
   quakes: Quake[];
   /** When the last sweep finished, or null before the first. */
@@ -253,6 +255,7 @@ function health(s: Snapshot, env: Env): Response {
     quakes: s.quakes.length,
     live: { watching: s.watching, checkedAt: s.checkedAt, nextCheckAt: s.nextCheckAt },
     translation: s.translation,
+    alerts: s.alerts,
     blocks,
     sourcesDown: down,
     keysConfigured: {

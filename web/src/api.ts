@@ -133,8 +133,8 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path, { headers: { accept: 'application/json' } });
+async function get<T>(path: string, request: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, { headers: { accept: 'application/json' }, ...request });
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -148,6 +148,9 @@ async function get<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+const send = <T>(method: 'POST' | 'DELETE', path: string, body: unknown): Promise<T> =>
+  get<T>(path, { method, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
 export const api = {
   meta: () => get<AppMeta>('/api/meta'),
   feed: (query: string) => get<FeedResponse>(`/api/feed?${query}`),
@@ -156,6 +159,9 @@ export const api = {
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
   quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
   search: (q: string) => get<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`),
+  alertsKey: () => get<{ key: string }>('/api/alerts'),
+  joinAlerts: (subscription: PushSubscription, countries: string[]) => send<{ ok: true }>('POST', '/api/alerts', { subscription, countries }),
+  leaveAlerts: (endpoint: string) => send<{ ok: true }>('DELETE', '/api/alerts', { endpoint }),
 };
 
 /** `polling` means the socket is unavailable but the API still answers. */

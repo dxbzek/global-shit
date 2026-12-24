@@ -9,9 +9,10 @@
  * just leaves it open while news arrives. Console errors and failed requests
  * fail the run too, because a globe that throws on every frame still looks
  * fine in a screenshot. Screenshots go to UI_TEST_OUT, or test-results/.
- * UI_TEST_ONLY=desk, phone or live runs one of the three.
+ * UI_TEST_ONLY=desk, phone or live runs one of the three; phone,live runs two.
  */
 
+import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { argv, env, exit } from 'node:process';
 import { chromium } from 'playwright';
@@ -59,11 +60,34 @@ function reader(who, page) {
         const why = err.message.split('\n')[0];
         results.push({ name: `${who}: ${name}`, ok: false, why });
         console.log(`FAIL  ${who}: ${name}  (${why})`);
+        // What it was waiting for, which the first line does not say.
+        for (const line of err.message.split('\n').slice(1, 16)) console.log(`        ${line}`);
         await page.screenshot({ path: `${OUT}/fail-${who}-${name.replace(/\W+/g, '-')}.png` }).catch(() => {});
       }
     },
     shot: (name) => page.screenshot({ path: `${OUT}/${who}-${name}.png` }),
   };
+}
+
+/**
+ * A browser under test has no push service to subscribe to. This gives it an
+ * address of the right kind with real keys; the server sends to a stand-in.
+ */
+async function withPushService(context) {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const device = {
+    endpoint: `https://web.push.apple.com/${randomBytes(9).toString('base64url')}`,
+    keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') },
+  };
+  await context.grantPermissions(['notifications'], { origin: BASE });
+  await context.addInitScript((d) => {
+    let held = null;
+    PushManager.prototype.getSubscription = async () => held;
+    PushManager.prototype.subscribe = async (options) =>
+      (held = { endpoint: d.endpoint, options, toJSON: () => d, unsubscribe: async () => Boolean((held = null)) || true });
+  }, device);
+  return device;
 }
 
 const must = (ok, message) => {
@@ -339,6 +363,7 @@ async function atDesk(browser) {
 async function onPhone(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   if (FIXTURE) await servePhotos(context);
+  const device = await withPushService(context);
   const page = await context.newPage();
   const { check, shot } = reader('phone', page);
   const top = async () => (await page.locator('#sheet-head').boundingBox()).y;
@@ -408,6 +433,50 @@ async function onPhone(browser) {
     await page.locator('#country .close').tap();
   });
 
+  if (FIXTURE) await check('alerts can be turned on, arrive while it is closed, open the country, and stop', async () => {
+    await page.goto(`${BASE}/?c=PE`);
+    await page.locator('#country .star').click();
+    await page.locator('.toast', { hasText: 'Watching Peru' }).locator('.toast-action').click();
+    const sent = async () => (await (await fetch(`${FIXTURE}/pushes`)).json()).filter((x) => x.to === device.endpoint);
+    await page.waitForFunction(() => document.querySelector('.alerts-toggle')?.textContent === 'Alerts on');
+    must((await sent()).length === 1, 'the server did not greet the phone');
+
+    // The browser's half: a message from the push service, shown and tapped.
+    const cdp = await context.newCDPSession(page);
+    const registered = new Promise((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => e.registrations[0] && resolve(e.registrations[0].registrationId)));
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.deliverPushMessage', {
+      origin: BASE, registrationId: await registered,
+      data: JSON.stringify({ title: 'Kenya', body: 'Floods in Kenya\nBBC News and 2 more outlets', url: '/?c=KE', tag: 'x', at: new Date().toISOString() }),
+    });
+    const [worker] = context.serviceWorkers();
+    const shown = await worker.evaluate(async () => {
+      for (let i = 0; i < 40; i += 1) {
+        const [n] = await self.registration.getNotifications();
+        if (n) return `${n.title}: ${n.body}`;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return null;
+    });
+    must(shown?.startsWith('Kenya: Floods'), `the notification says "${shown}"`);
+    await worker.evaluate(async () => {
+      const [notification] = await self.registration.getNotifications();
+      self.dispatchEvent(Object.assign(new Event('notificationclick'), { notification, waitUntil: (p) => p.catch(() => {}) }));
+    });
+    await has(page, 'c=KE');
+
+    await page.locator('#country .close').click();
+    await page.locator('[role=tab]', { hasText: 'Countries' }).click();
+    await page.locator('.alerts-toggle').click();
+    await page.waitForFunction(() => document.querySelector('.alerts-toggle').textContent === 'Alert me');
+    let left = 1;
+    for (let i = 0; i < 20 && left; i += 1) {
+      left = (await (await fetch(`${BASE}/api/health`)).json()).alerts.devices;
+      await page.waitForTimeout(100);
+    }
+    must(left === 0, 'the server still has the phone');
+    await shot('alerts');
+  });
   await check('everything is large enough to tap', async () => {
     await page.locator('[role=tab][data-tab=latest]').tap();
     const small = await page.evaluate(() => {
@@ -522,7 +591,7 @@ async function leftOpen(browser) {
     must(Math.abs(after - y) < 4, `the page jumped ${Math.round(after - y)}px`);
     await page.locator('.new-pill').click();
     await page.waitForFunction(() => document.querySelector('#latest .pane-scroll').scrollTop < 10);
-    must(await page.locator('.new-pill').isHidden(), 'the notice stayed');
+    await page.locator('.new-pill').waitFor({ state: 'hidden', timeout: 3000 });
   });
 
   await check('a strong earthquake is announced and can be shown', async () => {
@@ -556,11 +625,11 @@ const browser = await chromium.launch(options).catch((err) => {
 
 console.log(`World Pulse in a browser, ${BASE}\n`);
 const started = Date.now();
-const only = env.UI_TEST_ONLY;
+const wanted = (who) => !env.UI_TEST_ONLY || env.UI_TEST_ONLY.split(',').includes(who);
 const readers = [];
-if (!only || only === 'desk') readers.push(atDesk(browser));
-if (!only || only === 'phone') readers.push(onPhone(browser));
-if (FIXTURE && (!only || only === 'live')) readers.push(leftOpen(browser));
+if (wanted('desk')) readers.push(atDesk(browser));
+if (wanted('phone')) readers.push(onPhone(browser));
+if (FIXTURE && wanted('live')) readers.push(leftOpen(browser));
 if (!FIXTURE) console.log('SKIP  live: no fixture to publish news from. Use `npm run test:ui`.');
 for (const end of await Promise.allSettled(readers)) {
   if (end.status === 'rejected') results.push({ name: 'a reader could not finish', ok: false, why: end.reason.message.split('\n')[0] });

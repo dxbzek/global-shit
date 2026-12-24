@@ -66,14 +66,25 @@ export class HubStore {
     this.sql.exec('DELETE FROM chunks WHERE name = ? AND part >= ?', name, part);
   }
 
-  readItems(): NewsItem[] {
+  remove(name: string): void {
+    this.sql.exec('DELETE FROM chunks WHERE name = ?', name);
+  }
+
+  /** Everything stored under names that start so, by the rest of its name. `prefix` ends in ':'. */
+  readAll<T>(prefix: `${string}:`): Map<string, T> {
     const byName = new Map<string, string>();
-    // ';' is the character after ':', so this range is exactly the 'items:' keys.
+    // ';' is the character after ':', so this range is exactly the names with the prefix.
     const rows = this.sql.exec<{ name: string; data: string }>(
-      "SELECT name, data FROM chunks WHERE name >= 'items:' AND name < 'items;' ORDER BY name, part",
+      'SELECT name, data FROM chunks WHERE name >= ? AND name < ? ORDER BY name, part',
+      prefix,
+      `${prefix.slice(0, -1)};`,
     );
     for (const row of rows) byName.set(row.name, (byName.get(row.name) ?? '') + row.data);
-    return [...byName.values()].flatMap((text) => JSON.parse(text) as NewsItem[]);
+    return new Map([...byName].map(([name, text]) => [name.slice(prefix.length), JSON.parse(text) as T]));
+  }
+
+  readItems(): NewsItem[] {
+    return [...this.readAll<NewsItem[]>('items:').values()].flat();
   }
 
   /** Rewrites the given hours from the current item set. */
@@ -90,7 +101,7 @@ export class HubStore {
     for (const hour of hours) {
       const list = byHour.get(hour);
       if (list) this.write(itemsKey(hour), list);
-      else this.sql.exec('DELETE FROM chunks WHERE name = ?', itemsKey(hour));
+      else this.remove(itemsKey(hour));
     }
   }
 }

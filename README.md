@@ -17,6 +17,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - [Deploying to Cloudflare](#deploying-to-cloudflare)
 - [Keys](#keys)
 - [How accuracy works](#how-accuracy-works)
+- [Alerts](#alerts)
 - [How good news is labelled](#how-good-news-is-labelled)
 - [Data sources](#data-sources)
 - [Testing](#testing)
@@ -47,8 +48,9 @@ written from memory, and anything a source does not provide reads **No data**.
   country marked at war, in active conflict or in tension, gravest first, and the
   globe turns to each. `n` and `p` do the same from the keyboard.
 - **Countries.** Every country in one list, by status, by news or by name. Star
-  the ones you care about to pin them, filter the feed to them, and optionally
-  be notified while the page is in the background.
+  the ones you care about to pin them and filter the feed to them.
+- **Alerts.** "Alert me" sends big news from the countries you watch to your phone
+  or computer, even while World Pulse is closed. See [Alerts](#alerts).
 - **Country panel.** Conflict status with the rule that produced it, head of
   state and of government, the latest news, conflicts on record, memberships,
   and lines on the globe to co-members and any opposing party.
@@ -378,6 +380,29 @@ price, the panel says so.
 
 ---
 
+## Alerts
+
+An alert goes out when three separately owned outlets report the same story from
+a country you watch, or two if it is war or a disaster. It goes by the country a
+story is mainly about. Each story is told once, a story that took more than
+twelve hours to spread is not told at all, and a device gets 20 a day at most.
+On an ordinary day that is about five for Ukraine, sixteen for the United States
+and one or two for most countries.
+
+**On an iPhone or iPad** the site has to be on the Home Screen first: tap Share,
+then "Add to Home Screen", and open it from there. That is Apple's rule, from iOS
+16.4. The app on the Home Screen keeps its own list of countries. Android and
+computers need nothing first.
+
+**What is kept.** The address the browser was given for alerts and the countries
+it watches, and nothing about who you are. Turning alerts off deletes both, and so does
+a push service that says the address is gone. Messages are encrypted for the
+device, so the push service that carries them cannot read them.
+
+**Nothing to set up.** The hub makes its own signing key the first time it is
+asked, keeps it in its own storage and never sends it anywhere. Push services
+charge nothing. At most 2,000 devices are kept.
+
 ## How good news is labelled
 
 Good news is the narrowest rule in the app, because a loose one produces grim
@@ -570,6 +595,15 @@ sweep, storage and push are the real ones. Only the upstream is sample data,
 and sources are asked ten times as often so it finishes in under a minute.
 
 ```bash
+npm run test:alerts
+```
+
+Checks the encryption against the worked example in RFC 8291, then plays three
+phones: they ask for alerts, read what they are sent, change their countries and
+leave. Only the push services are a stand-in. It also checks that an address
+which is not a push service is refused.
+
+```bash
 npm run test:ui
 ```
 
@@ -598,7 +632,7 @@ worker cannot hide behind itself.
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:
 
 - **Typecheck and build**, then the build is handed to the two test jobs.
-- **Live updates** and **Browser test**, both against sample news, so a slow or
+- **Live updates**, **Alerts** and **Browser test**, all against sample news, so a slow or
   blocked upstream never fails a pull request. Screenshots are uploaded whether
   the browser test passes or fails.
 - **Source health** runs `verify-sources` on `main` and on demand, never on a
@@ -625,6 +659,7 @@ worker/
   index.ts          Front door: static files, and everything else to the hub
   hub.ts            The Durable Object: asks sources, keeps news, pushes changes
   store.ts          Its SQLite storage
+  alerts.ts         Who hears about which story, and when
   rollup.ts         Items to stories, statuses and counts; what changed between two
   api.ts            The read endpoints
   sources/          One module per upstream, each returning data and health
@@ -638,12 +673,14 @@ worker/
     score.ts        Accuracy scoring and band gating
     outlets.ts      Feeds, outlet names and who owns whom
     translate.ts    Arabic reports into English, and the checks on the result
+    push.ts         Web Push: signing and encrypting an alert
     where.ts        Which country a headline puts the fighting in
 web/src/
   main.ts           Wires the reader, the news and the views together
   model.ts          The news on this page, kept current by the live connection
   state.ts          What the reader chose, mirrored to the URL
   prefs.ts          Watchlist, layers and last visit, kept in the browser
+  alerts.ts         Asks for alerts on this device. public/sw.js shows them
   api.ts            Typed client and the live connection
   globe.ts          Cesium: imagery, statuses, names, pins, quakes, flight
   land.ts           Countries: fills, borders and coasts, each in several details
@@ -707,5 +744,6 @@ hand-authored.
   attribution, which must hold, and reports headline drift separately.
 - **Cesium is a large bundle** (~1.1 MB gzipped). It is split into its own
   chunk so app changes do not force a re-download.
-- **Notifications need the page open**, in a background tab at least. There is
-  no push while it is closed.
+- **Alerts depend on the phone.** They are sent within a minute or so of the
+  outlet that makes a story large, up to a few minutes when nobody has the page
+  open. A phone that is saving power can hold them longer.

@@ -68,6 +68,7 @@ jobs:
       matrix:
         include:
           - { name: Live updates, script: 'test:live', browser: false }
+          - { name: Alerts, script: 'test:alerts', browser: false }
           - { name: Browser test, script: 'test:ui', browser: true }
     steps:
       - uses: actions/checkout@v4

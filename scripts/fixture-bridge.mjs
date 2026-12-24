@@ -355,6 +355,9 @@ function answer(target) {
   return null;
 }
 
+/** Every notification sent, oldest first. */
+const pushes = [];
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
   try {
@@ -381,6 +384,17 @@ createServer(async (req, res) => {
       if (failure) return json(res, { error: 'sample failure' }, failure);
       return json(res, translation(input));
     }
+    // The push services. What arrives is kept as it came, for the test to read.
+    if (req.method === 'POST' && url.pathname === '/push') {
+      const to = new URL(url.searchParams.get('to'));
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const status = failing.get(to.host) ?? 201;
+      pushes.push({ to: to.href, status, at: Date.now(), headers: req.headers, body: Buffer.concat(chunks).toString('base64url') });
+      res.writeHead(status).end();
+      return;
+    }
+    if (url.pathname === '/pushes') return json(res, pushes);
     if (url.pathname === '/asked') return json(res, asked);
     if (url.pathname === '/hits') return json(res, Object.fromEntries(hits));
 

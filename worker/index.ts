@@ -3,6 +3,12 @@ import { appMeta, json, notFound, searchCountries } from './api';
 
 export { PulseHub } from './hub';
 
+/** The only paths that take anything other than a question. */
+const ALLOWED: Record<string, string[]> = {
+  '/api/refresh': ['GET', 'POST'],
+  '/api/alerts': ['GET', 'POST', 'DELETE'],
+};
+
 /**
  * The Worker is a thin front door. Static reference is answered here; anything
  * that depends on the news goes to the hub, the one object that holds it.
@@ -16,14 +22,15 @@ export default {
       // Everything else is the single-page app, served from Workers Assets.
       return env.ASSETS.fetch(request);
     }
-    if (request.method !== 'GET' && !(request.method === 'POST' && path === '/api/refresh')) {
-      return json({ error: 'method not allowed' }, 405, { allow: 'GET' });
+    const allowed = ALLOWED[path] ?? ['GET'];
+    if (!allowed.includes(request.method)) {
+      return json({ error: 'method not allowed' }, 405, { allow: allowed.join(', ') });
     }
 
     try {
       if (path === '/api/meta') return appMeta(env);
       if (path === '/api/search') return searchCountries(url);
-      if (!/^\/api\/(live|feed|countries|country\/[A-Za-z]{2,3}|prices|quakes|outlets|health|refresh)$/.test(path)) {
+      if (!/^\/api\/(live|feed|countries|country\/[A-Za-z]{2,3}|prices|quakes|outlets|health|refresh|alerts)$/.test(path)) {
         return notFound();
       }
       return await env.HUB.get(env.HUB.idFromName('world')).fetch(request);

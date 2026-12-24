@@ -11,7 +11,8 @@ import { api, subscribeLive, ApiError, type AppMeta, type Quake, type StoryView 
 import { Model, type Change } from './model';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
-import { alertsWanted, introduced, layers, startVisit, Watchlist } from './prefs';
+import { DeviceAlerts } from './alerts';
+import { alertsOffered, introduced, layers, startVisit, Watchlist } from './prefs';
 import type { StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals } from './ui/arrivals';
@@ -81,7 +82,20 @@ async function boot(): Promise<void> {
     countriesView.render(model.countries);
     panel.refreshStar();
     if (store.get().watching) void model.load({ feed: true });
+    alerts.sync();
+    offerAlerts();
   });
+  const alerts = new DeviceAlerts(() => watchlist.all, () => alertsSwitch.render());
+  const alertsSwitch = alertsToggle(alerts, (why) => toast(why, { key: 'alerts', ms: 20_000 }));
+  /** Said once, with the first country watched: that is when it can mean something. */
+  const offerAlerts = () => {
+    const [first] = watchlist.all;
+    if (!first || document.hidden || alertsOffered.get() || !['off', 'install'].includes(alerts.state)) return;
+    alertsOffered.set();
+    toast(`Watching ${nameOf(first)}. This device can tell you about big news there.`, {
+      key: 'alerts', ms: 12_000, action: { label: 'Alert me', run: alertsSwitch.press },
+    });
+  };
   const model = new Model(() => store.get(), () => watchlist.all, onNews);
 
   const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
@@ -108,7 +122,7 @@ async function boot(): Promise<void> {
     meta,
     watchlist,
     open,
-    alertsToggle(alertsWanted, () => toast('Notifications are blocked for this site in your browser settings.')),
+    alertsSwitch.node,
   );
   const panel = new CountryPanel($('#country'), watchlist, context, close);
   $('#today').textContent = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -235,15 +249,8 @@ async function boot(): Promise<void> {
     const iso2 = first.countries.find((c) => watchlist.has(c))!;
     const text = watched.length === 1 ? `${nameOf(iso2)}: ${first.title}` : `${watched.length} new stories from countries you watch`;
     const show = () => (watched.length === 1 ? open(iso2) : store.set({ watching: true, country: null }));
-    if (document.hidden) {
-      if (!alertsWanted.get() || !('Notification' in window) || Notification.permission !== 'granted') return;
-      const note = new Notification('World Pulse', { body: text, tag: 'world-pulse' });
-      note.onclick = () => {
-        window.focus();
-        show();
-        note.close();
-      };
-    } else if (store.get().country !== iso2) {
+    // While the page is out of sight, the server's alerts speak for it.
+    if (!document.hidden && store.get().country !== iso2) {
       toast(text, { kind: 'alert', key: 'watched', action: { label: 'Open', run: show } });
     }
   }
@@ -454,6 +461,14 @@ async function boot(): Promise<void> {
     refreshTimes();
   });
 
+  // An alert was tapped while the app was already open.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event: MessageEvent<{ open?: string }>) => {
+      const iso2 = event.data.open && new URL(event.data.open, window.location.href).searchParams.get('c');
+      if (iso2) open(iso2);
+    });
+  }
+
   // -------------------------------------------------------------------------
   // Start
   // -------------------------------------------------------------------------
@@ -466,6 +481,8 @@ async function boot(): Promise<void> {
       renderMarkets([], (err as Error).message);
     }
   }
+
+  alerts.sync();
 
   feed.renderControls();
   await model.load();
