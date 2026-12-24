@@ -30,6 +30,8 @@ export interface FeedDef {
   home?: true | string;
   /** Set where it is not in English, so that its reports are translated first. */
   language?: Language;
+  /** How many days old a report may be and still be translated, where the usual one or four is too few. */
+  days?: number;
   /** Feeds that only ever carry one topic pre-tag their items. */
   forceCategory?: string;
   /**
@@ -591,14 +593,22 @@ const ownPlaces: typeof own = (...feed) => ({ ...own(...feed), only: 'place' });
 const la1ere = (place: string, name: string, path: string, keep = own): FeedDef =>
   keep(place, `la1ere-${place.toLowerCase()}`, `https://la1ere.franceinfo.fr/${path}/actu/rss`, O(`la1ere.franceinfo.fr/${path}`, name, 'France Télévisions', place), 'fr');
 
+/** Everything a paper from elsewhere has filed about one place, going back months. */
+const about = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...more(id, url, outlet), every: 3600 });
+const guardianOn = (place: string): FeedDef =>
+  about(`guardian-${place}`, `https://www.theguardian.com/world/${place}/rss`, O('theguardian.com', 'The Guardian', 'Guardian Media Group', 'GB'));
+const islandsBusinessOn = (place: string): FeedDef =>
+  about(`islandsbusiness-${place}`, `https://islandsbusiness.com/tag/${place}/feed/`, O('islandsbusiness.com', 'Islands Business', 'Islands Business', 'FJ'));
+
 /**
  * The papers of places the world's press can go a year without naming. Many
  * have none in English, so what they write is translated.
  *
- * Tuvalu, Nauru, Kiribati, Pitcairn and Norfolk Island have no paper with a
- * feed that answers. They are read about in the Pacific press above and looked
- * for by name in GDELT (see `gdeltPlaces`). Aruba's and Curaçao's papers in
- * Papiamento are not read: no translator tried could be trusted with it.
+ * Some have no paper with a feed that answers. What others write about those is
+ * read from their pages on them (`about`), and they are looked for by name in
+ * GDELT (see `gdeltPlaces`), which is all there is for Pitcairn and
+ * Saint-Barthélemy. Aruba's and Curaçao's papers in Papiamento are not read: no
+ * translator tried could be trusted with it.
  */
 const SMALL_PLACE_FEEDS: FeedDef[] = [
   // Europe
@@ -681,6 +691,14 @@ const SMALL_PLACE_FEEDS: FeedDef[] = [
   la1ere('WF', 'Wallis et Futuna La 1ère', 'wallisfutuna'),
   la1ere('PF', 'Polynésie La 1ère', 'polynesie', ownPlaces),
   la1ere('NC', 'Nouvelle-Calédonie La 1ère', 'nouvellecaledonie', ownPlaces),
+  ...['tuvalu', 'kiribati', 'nauru'].map(islandsBusinessOn),
+  ...['tuvalu', 'kiribati', 'nauru', 'norfolk-island', 'chagos-islands', 'western-sahara', 'antarctica'].map(guardianOn),
+  // The French Southern Territories have scientists and no paper.
+  {
+    ...about('institutpolaire', 'https://institut-polaire.fr/fr/feed/', O('institut-polaire.fr', 'French Polar Institute', 'French Polar Institute', 'FR')),
+    language: 'fr',
+    days: 120,
+  },
 ];
 
 export const NEWS_FEEDS: readonly FeedDef[] = [

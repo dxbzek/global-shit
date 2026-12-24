@@ -452,6 +452,19 @@ for (const group of SAME_WITH_SUMMARIES) {
   const ends = (summary) => read('iomtoday', 'Ramsey harbour bridge reopens', summary)?.summary;
   check(ends('The bridge is open again after […] The post Ramsey harbour bridge reopens appeared first on Paper.') === 'The bridge is open again after…', 'a summary loses its signature', ends('The bridge is open again after […] The post Ramsey harbour bridge reopens appeared first on Paper.'));
   check(ends('The bridge is open again. [...]') === 'The bridge is open again.', 'and dots after a whole sentence');
+  const LEFTOVERS = [
+    ['aip', 'Côte d’Ivoire-AIP/ Divo honore ses agents', 'Divo, 24 déc 2026 (AIP) – Une soirée a eu lieu à Divo.', 'Divo honore ses agents', 'Une soirée a eu lieu à Divo.'],
+    ['infosgabon', 'Un barrage de 35 MW', 'Libreville, Jeudi 24 Décembre 2026 (Infos Gabon) – La centrale est inaugurée.', 'Un barrage de 35 MW', 'La centrale est inaugurée.'],
+    ['gabonmediatime', 'Un audit complet', 'Administration Gabon I Un audit est lancé.', 'Un audit complet', 'Un audit est lancé.'],
+    ['gabonmediatime', 'Un audit complet', 'Justice au Gabon : un audit est lancé.', 'Un audit complet', 'Justice au Gabon : un audit est lancé.'],
+    ['nyan', 'Tomteloppet', 'Se bilderna här! TEXT: Namn Namnsson namn@paper.example Hittat ett fel i texten? Hör av dig här.', 'Tomteloppet', 'Se bilderna här!'],
+    ['diariandorra', 'Avís groc per vent', 'S’espera fins a les 21 h wf_cms.rss.read_more', 'Avís groc per vent', 'S’espera fins a les 21 h'],
+    ['diariandorra', 'Haurem de seure a parlar', 'Haurem de seure a parlar wf_cms.rss.read_more', 'Haurem de seure a parlar', null],
+  ];
+  for (const [id, title, summary, wantTitle, wantSummary] of LEFTOVERS) {
+    const got = read(id, title, summary);
+    check(got?.title === wantTitle && got.summary === wantSummary, `${id}: only the news of "${wantTitle}" is kept`, JSON.stringify([got?.title, got?.summary]));
+  }
 
   const FIGURES = [
     ['it', 'Banche: aumenti fino al 3,2%', 'Banks: increases up to 3.2%', true], ['it', 'Banche: aumenti fino al 3,2%', 'Banks: increases up to 32%', false],

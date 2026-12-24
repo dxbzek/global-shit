@@ -92,15 +92,20 @@ function toNewsItem(
   // judged for staleness, so it is dropped rather than stamped with "now".
   if (!entry.publishedAt) return null;
 
-  const summary = entry.summary ? clipped(unsigned(cleanText(entry.summary))) || null : null;
+  const title = entry.title.replace(AGENCY_LABEL, '');
+  const home = homeOf(feed);
+  const told = entry.summary ? unsigned(cleanText(entry.summary)) : '';
+  // Where a paper covers little but its own country, the town and date it was
+  // filed from say nothing. From others they may be all that says where.
+  const text = clipped(home ? told.replace(DATELINE, '') : told);
+  const summary = text && text !== title ? text : null;
   // The words of another language are not read as English ones: the German for
   // "was" is "war". Its topics come from the translation, and until then from
   // the section it was filed in.
   const { categories } = feed.language && feed.language !== 'ar'
     ? categorize('', null, [...sectionsOf(entry), ...entry.categories].map(inEnglish))
-    : categorize(entry.title, summary, [...entry.categories, feed.forceCategory ?? '']);
-  const home = homeOf(feed);
-  const { countries, primary, matchedBy } = atHome(matchCountries(entry.title, summary, home), home);
+    : categorize(title, summary, [...entry.categories, feed.forceCategory ?? '']);
+  const { countries, primary, matchedBy } = atHome(matchCountries(title, summary, home), home);
 
   const sourceType: SourceType = feed.sourceType === 'tv'
     // A broadcaster video whose title reads as a briefing is filed as a press
@@ -114,7 +119,7 @@ function toNewsItem(
 
   return {
     id: hash(entry.link),
-    title: entry.title,
+    title,
     url: entry.link,
     publishedAt: entry.publishedAt,
     outlet: feed.outlet,
@@ -138,10 +143,20 @@ const SIGNATURE = new RegExp(
     '(?:appeared first on|first appeared on|est apparu en premier sur|proviene da|verscheen eerst op|aparece primeiro em|' +
     'apareceu primeiro em|se publicó primero en|aparece primero en|erschien zuerst auf).*$',
 );
+/** What a news agency puts before each of its headlines: "Côte d’Ivoire-AIP/ ". */
+const AGENCY_LABEL = /^Côte d.Ivoire\s*[-–]\s*AIP\s*\/\s*/;
+/** "Abidjan, 24 déc 2026 (AIP) – ", "Libreville, Jeudi 24 Décembre 2026 (Infos Gabon) – ". */
+const DATELINE = /^\p{Lu}[\p{L}’' -]{1,40},\s+(?:(?:le )?\p{L}+ )?\d{1,2}(?:er)?\s+\p{L}+\.?\s+\d{4}\s*\([^)]{2,30}\)\s*[-–—]\s*/u;
+/** "Justice Gabon I ", "Société Gabon | ", "Faits Divers I ": the section, run into the text. */
+const SECTION_LABEL =
+  /^(?:Administration|Communiqué|Culture|[EÉ]conomie|[EÉ]ducation|Environnement|Faits Divers|Justice|Politique|Santé|Société|Sport) (?:Gabon (?:[I|] )?|[I|] )(?=\p{Lu})/u;
 const unsigned = (summary: string): string =>
   summary
     .replace(SIGNATURE, '')
     .replace(/^Reading Time: (?:< )?\d+ minutes?\s*/, '')
+    .replace(SECTION_LABEL, '')
+    .replace(/\s*(?:TEXT: |Hittat ett fel i texten\?).*$/, '')
+    .replace(/\s*wf_cms\.rss\.read_more$/, '')
     .replace(/\s*© \d{4}\b.*$/, '')
     .replace(/\s*(?:Leggi tutto|Read all|Lire la suite|Lees verder|Lees meer|Read more|\sSource|Cliquez ici pour .*)\s*(?:\.\.\.|…|»)?$/, '')
     // How it says there is more, in the one way we do.
@@ -171,12 +186,14 @@ const feedSource = (feed: FeedDef): LiveSource => ({
     ? {
         language: feed.language,
         // A small country's news is worth having days later, and there is little of it.
-        translateWithin: (feed.home ? 4 : 1) * 24 * 3_600_000,
+        translateWithin: (feed.days ?? (feed.home ? 4 : 1)) * 24 * 3_600_000,
         keeps: (item: NewsItem) => travels(item, feed.only) || seldomTold(item, feed.only, homeOf(feed)),
       }
     : {}),
   parse: (xml) => ({
     items: parseFeed(xml).flatMap((entry) => {
+      // Where the Guardian keeps its columnists and cartoons.
+      if (sectionsOf(entry)[0] === 'commentisfree') return [];
       const small = feed.only === 'any' || (feed.language !== undefined && feed.home !== undefined);
       if (small ? notNews(entry) : feed.language && feed.forceCategory === undefined && offSubject(entry)) return [];
       const item = toNewsItem(entry, feed);
@@ -361,7 +378,7 @@ const gdeltSource: LiveSource = {
  */
 const GDELT_PLACES: ReadonlyArray<[names: string, timespan: string]> = [
   [
-    '(Tuvalu OR Nauru OR Naoero OR Kiribati OR "Pitcairn Islands" OR "Norfolk Island" OR "Chagos Islands" OR "Diego Garcia" OR "Heard Island" OR Kerguelen)',
+    '("Pitcairn Islands" OR "Norfolk Island" OR "Heard Island" OR Kerguelen OR "Saint Barthelemy" OR "St Barts" OR Tuvalu OR Nauru OR Kiribati OR "Chagos Islands")',
     '3months',
   ],
   ['("Western Sahara" OR Comoros OR "Sao Tome" OR "Cape Verde" OR "Guinea-Bissau" OR "Equatorial Guinea" OR Niue OR Greenland OR "Faroe Islands")', '1week'],

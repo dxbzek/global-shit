@@ -489,6 +489,10 @@ seven parts:
   Martin, Saint Pierre and Miquelon, San Marino, São Tomé, Slovenia, the US Virgin
   Islands, Wallis and Futuna, Western Sahara and others. Where there is no paper,
   the government's own news page is read: St Helena, Ascension, South Georgia.
+  For a few with neither, it is what others file about them: Islands Business and
+  the Guardian on Tuvalu, Kiribati and Nauru, the Guardian on Norfolk Island, the
+  Chagos, Western Sahara and Antarctica with its islands, and the French Polar
+  Institute on the French Southern Lands. Those are asked once an hour.
 
 All but the main ones run a good deal of sport, celebrity and local news, so only what is
 about one of the app's subjects is kept, and from national papers only what also
@@ -507,8 +511,8 @@ Man is news there and nowhere else, so that is where it is shown. The country
 list counts it apart ("14 local"), because two papers in San Marino write more in
 a day than the world does about most countries.
 
-A place that is hardly in the news keeps its last few reports from the past six
-months. Its page lists them under "Before this week", each with its whole date.
+A place that is hardly in the news keeps its last few reports from the past
+year. Its page lists them under "Before this week", each with its whole date.
 They are never counted, mapped or sent as alerts.
 
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
@@ -518,7 +522,7 @@ rather than breaking a refresh.
 GDELT gives the time it found a report, not when it was published, so what it
 finds never counts towards the activity chart or towards a country "rising".
 Once an hour it is also asked, by name, about places with no paper to read:
-Tuvalu, Nauru, Kiribati, Pitcairn, Norfolk Island and a few more. If
+Pitcairn, Saint-Barthélemy, Norfolk Island, Tuvalu and a few more. If
 the outlet's own feed lists the same article, that copy takes over, with its
 own time, summary and picture.
 
@@ -801,8 +805,9 @@ hand-authored.
   used, until midnight UTC.
 - **Some places have no news.** Nobody lives on Heard Island, the French Southern
   Lands or, but for a few staff, South Georgia and the Chagos. Tuvalu, Nauru,
-  Kiribati, Pitcairn, Norfolk Island and Tokelau have no paper with a feed, so
-  their pages fill only when somebody else writes about them.
+  Kiribati, Norfolk Island and Tokelau have no paper with a feed, so their pages
+  fill only when somebody else writes about them. Pitcairn and Saint-Barthélemy
+  have only the search by name, which GDELT often refuses to answer.
 - **Confirmation needs breadth.** A story that one outlet carries, or only sites
   whose owner is not known, reads "Reported".
 - **Country tagging is keyword-based.** It matches names, capitals and

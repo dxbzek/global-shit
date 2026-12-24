@@ -64,7 +64,7 @@ const LOCAL_SOONER_MS = 3 * 24 * 3_600_000;
  */
 const EARLIER_BELOW = 5;
 const EARLIER_MOST = 6;
-const EARLIER_MS = 180 * 24 * 3_600_000;
+const EARLIER_MS = 365 * 24 * 3_600_000;
 
 /** Reports older than this are not worth translating any more, unless their source says otherwise. */
 const TRANSLATE_WITHIN_MS = 24 * 3_600_000;
