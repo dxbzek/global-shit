@@ -117,7 +117,8 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
   };
 
   const places = story.countries.filter((c) => c !== context.omitCountry);
-  const category = story.categories.map((c) => CATEGORY_LABEL[c]).find(Boolean);
+  // There is room for one. Good news goes by the headline, the others by any report of it.
+  const about = story.categories.includes('good') ? 'good' : story.categories.find((c) => CATEGORY_LABEL[c]);
 
   const node = el('article', { class: 'story', 'data-id': story.id, 'data-weight': String(weight), 'data-new': isNew ? '' : null }, [
     photo(story, weight > 1),
@@ -125,7 +126,7 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
       isNew ? el('span', { class: 'tag-new', text: 'New' }) : null,
       el('span', { class: 'story-outlet', text: story.outlet.name }),
       timeEl(story.latestAt),
-      category ? el('span', { class: 'story-category', 'data-cat': story.categories[0], text: category }) : null,
+      about ? el('span', { class: 'story-category', 'data-cat': about, text: CATEGORY_LABEL[about]! }) : null,
     ]),
     el('h3', {}, [
       el('a', {

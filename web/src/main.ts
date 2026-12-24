@@ -97,6 +97,9 @@ async function boot(): Promise<void> {
     });
   };
   const model = new Model(() => store.get(), () => watchlist.all, onNews);
+  // Asked now, so that the news travels while the globe is built. Nothing is
+  // done with the answers before `loaded` is awaited, when all of this exists.
+  const loaded = model.load();
 
   const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
   const open = (iso2: string) => store.set({ country: iso2 }, true);
@@ -486,7 +489,7 @@ async function boot(): Promise<void> {
   alerts.sync();
 
   feed.renderControls();
-  await model.load();
+  await loaded;
   globe
     .loadCountries([...model.countries.values()], statusMap(store.get()))
     .catch((err: Error) => toast(`Country borders could not be loaded: ${err.message}`, { kind: 'error' }));

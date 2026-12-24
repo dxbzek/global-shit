@@ -435,6 +435,9 @@ async function onPhone(browser) {
 
   if (FIXTURE) await check('alerts can be turned on, arrive while it is closed, open the country, and stop', async () => {
     await page.goto(`${BASE}/?c=PE`);
+    // Beside two other browsers, all drawing a globe without a graphics chip,
+    // the page can be busy with that for longer than the usual limit.
+    await page.locator('#country .star').waitFor({ timeout: 60_000 });
     await page.locator('#country .star').click();
     await page.locator('.toast', { hasText: 'Watching Peru' }).locator('.toast-action').click();
     const sent = async () => (await (await fetch(`${FIXTURE}/pushes`)).json()).filter((x) => x.to === device.endpoint);
@@ -572,9 +575,10 @@ async function leftOpen(browser) {
   });
 
   await check('good news has a place among the top stories', async () => {
-    await publish('/inject', { title: 'Fiji declared free of measles after a decade', hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
-    const story = page.locator('.top-stories .story', { hasText: 'Fiji declared free of measles' });
+    await publish('/inject', { title: 'Fiji declared free of Ebola after an outbreak', hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
+    const story = page.locator('.top-stories .story', { hasText: 'Fiji declared free of Ebola' });
     await story.waitFor({ timeout: 30_000 });
+    must((await story.locator('.story-category').innerText()) === 'Good news', 'it is tagged as something else');
     return `${await page.locator('.top-stories .story').count()} top stories`;
   });
 
