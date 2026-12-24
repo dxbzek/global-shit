@@ -516,7 +516,10 @@ function toStory(cluster: Cluster): Story {
   const primaryCountries = [
     ...new Set(members.map((m) => m.primaryCountry).filter((c): c is string => c !== null)),
   ];
-  const categories = [...new Set(members.flatMap((m) => m.categories))];
+  // A story is about whatever its reports are about, but it is good news only by
+  // the headline it is shown under: one report in forty said the truce had begun,
+  // and "missile attacks kill at least 20" was filed as good news for it.
+  const categories = [...new Set(members.flatMap((m) => m.categories.filter((c) => c !== 'good' || m === primary)))];
 
   /*
    * Relevance blends breadth with recency: how many independent owners carried

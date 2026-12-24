@@ -268,6 +268,14 @@ for (const group of SAME_WITH_SUMMARIES) {
   ];
   const all = clusterStories(RUSSIAN_BARRAGE.map(([t, summary, at], n) => ({ ...report(t, `outlet-${n}`, n), summary, publishedAt: `2026-12-23T${at}:00.000Z` })));
   check(all.length === 1, 'a report left out early joins its story once the story is known');
+
+  // One of its reports is good news by itself. The story is not.
+  const truce = 'Christmas ceasefire takes effect in Ukraine';
+  const labelled = [...RUSSIAN_BARRAGE, [truce, RUSSIAN_BARRAGE[0][1], '22:05']]
+    .map(([t, summary, at], n) => ({ ...report(t, `outlet-${n}`, n), summary, categories: categorize(t, summary).categories, publishedAt: `2026-12-23T${at}:00.000Z` }));
+  const story = clusterStories(labelled).find((s) => s.items.some((i) => i.title === truce));
+  check(labelled.at(-1).categories.includes('good') && story.items.length > 5 && !story.categories.includes('good') && story.categories.includes('war'),
+    'a story is good news only by the headline it is shown under', `${story.items.length} reports, "${story.title}": ${story.categories.join(', ')}`);
 }
 
 // Who counts as a separate voice, and when something happened.
