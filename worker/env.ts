@@ -1,8 +1,11 @@
 import type { PulseHub } from './hub';
+import type { WeatherHub } from './weather';
 
 export interface Env {
   /** The one Durable Object that holds the news and pushes it to readers. */
   HUB: DurableObjectNamespace<PulseHub>;
+  /** Another, which keeps the last day of the world's weather. */
+  WEATHER: DurableObjectNamespace<WeatherHub>;
   ASSETS: Fetcher;
   /**
    * Workers AI, which puts reports in other languages into English. Without it

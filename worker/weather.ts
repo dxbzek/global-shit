@@ -1,0 +1,343 @@
+import { DurableObject } from 'cloudflare:workers';
+import {
+  within,
+  type Check,
+  type Detail,
+  type PictureHead,
+  type RainFrame,
+  type Storm,
+  type WeatherIndex,
+} from '../shared/weather';
+import type { Env } from './env';
+import { json, notFound } from './api';
+import { deflate } from './lib/hdf5';
+import { errorMessage } from './lib/http';
+import { readClouds, readRain, type Pictures } from './lib/sky';
+import { cycleOf, fetchPicture, fetchReports, fetchStorms, listClouds, listRain, stormKind, type StormReport } from './sources/sky';
+
+/**
+ * Keeps the last day of the world's weather.
+ *
+ * It is an object of its own, apart from the news: reading one of NOAA's grids
+ * takes a few seconds of work, and no headline should wait for that. Each file
+ * is fetched once, made into two small pictures, checked against what airports
+ * reported at the time, and then served to everybody from here.
+ *
+ * One file is read per alarm, so that no single one takes long. On its first
+ * day, and after a gap, the alarms follow each other until the day is full.
+ */
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+/** Rain is kept for every half hour, and the newest whatever its time. */
+const EVERY = 30 * MIN;
+/** With somebody watching, how often NOAA is asked for a newer picture. */
+const WATCHED = 5 * MIN;
+/** Between one picture of the past and the next. */
+const BETWEEN = 1500;
+/** Since weather was last asked for, for somebody to count as watching. */
+const LEFT = 15 * MIN;
+/** Rain is published some 20 minutes after its time, so just after that is when to look. */
+const PUBLISHED = 25 * MIN;
+/** Airports report every half hour or hour. Further off than this is other weather. */
+const SAME_TIME_MIN = 20;
+/** A picture lacking more of the world than this is not one of the world. */
+const MOST_MISSING = 0.1;
+/** Times a picture missing from the past is looked for before it is given up. */
+const TRIES = 2;
+
+type Kind = 'rain' | 'clouds';
+type What = WeatherIndex['late'][number]['what'];
+
+interface State {
+  rain: RainFrame[];
+  clouds: number[];
+  /** Every storm of each six-hourly bulletin of the day. */
+  storms: Array<{ cycle: number; reports: StormReport[] }>;
+  stormsAsked: number;
+  world: Check | null;
+  late: Partial<Record<What, { since: number; why: string }>>;
+  /** Past pictures looked for in vain, by kind and time. */
+  tried: Record<string, number>;
+  asked: number;
+}
+
+const FIRST: State = { rain: [], clouds: [], storms: [], stormsAsked: 0, world: null, late: {}, tried: {}, asked: 0 };
+
+export class WeatherHub extends DurableObject<Env> {
+  private readonly sql: SqlStorage;
+  private state: State;
+  private readonly scale: number;
+  private working = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS pictures (kind TEXT NOT NULL, at INTEGER NOT NULL, detail TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (kind, at, detail))');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const [saved] = this.sql.exec<{ value: string }>("SELECT value FROM notes WHERE name = 'state'").toArray();
+    this.state = { ...structuredClone(FIRST), ...(saved ? (JSON.parse(saved.value) as Partial<State>) : {}) };
+    this.scale = env.FETCH_BRIDGE ? Number(env.PACE_SCALE) || 1 : 1;
+  }
+
+  private get options() {
+    return { bridge: this.env.FETCH_BRIDGE };
+  }
+
+  private save(): void {
+    this.sql.exec("INSERT OR REPLACE INTO notes (name, value) VALUES ('state', ?)", JSON.stringify(this.state));
+  }
+
+  // -------------------------------------------------------------------------
+  // Asking
+  // -------------------------------------------------------------------------
+
+  override async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname.replace(/\/+$/, '');
+    if (path === '/api/weather') {
+      const now = Date.now();
+      // Somebody is watching. Written now and then, since every write counts.
+      if (now - this.state.asked > LEFT / 3) {
+        this.state.asked = now;
+        this.save();
+      }
+      await this.wake();
+      return json(this.index(now), 200, { 'cache-control': 'no-store' });
+    }
+    const m = /^\/api\/weather\/(rain|clouds)\/(\d{12,14})\/(near|far)$/.exec(path);
+    return m ? this.picture(m[1] as Kind, Number(m[2]), m[3] as Detail) : notFound();
+  }
+
+  private picture(kind: Kind, at: number, detail: Detail): Response {
+    const [row] = this.sql.exec<{ data: ArrayBuffer }>('SELECT data FROM pictures WHERE kind = ? AND at = ? AND detail = ?', kind, at, detail).toArray();
+    if (!row) return notFound();
+    return new Response(row.data, {
+      headers: {
+        'content-type': 'application/octet-stream',
+        // What the sky looked like at a time in the past does not change.
+        'cache-control': 'public, max-age=86400, immutable',
+      },
+    });
+  }
+
+  private index(now: number): WeatherIndex {
+    const { rain, clouds, world, late } = this.state;
+    return {
+      now,
+      rain,
+      clouds,
+      storms: this.storms(),
+      world,
+      late: (Object.keys(late) as What[]).map((what) => ({ what, ...late[what]! })),
+    };
+  }
+
+  /** The bulletins turned about: each storm with where it has been. */
+  private storms(): Storm[] {
+    const newest = this.state.storms.at(-1);
+    const storms = new Map<string, Storm>();
+    for (const { reports } of this.state.storms) {
+      for (const { id, name, point } of reports) {
+        const storm = storms.get(id) ?? { id, name, kind: '', track: [] };
+        // It may have been named since. The same report can be in two bulletins.
+        storm.name = name;
+        storm.kind = stormKind(id, point.wind);
+        storm.track = [...storm.track.filter((p) => p.at !== point.at), point];
+        storms.set(id, storm);
+      }
+    }
+    // One that is not in the last bulletin is over, but was there earlier in the day.
+    return [...storms.values()].map((s) => (newest?.reports.some((r) => r.id === s.id) ? s : { ...s, over: true }));
+  }
+
+  // -------------------------------------------------------------------------
+  // The loop
+  // -------------------------------------------------------------------------
+
+  /** Makes sure the next look is on its way, sooner if somebody is watching. */
+  async wake(): Promise<void> {
+    if (this.working) return;
+    const now = Date.now();
+    const alarm = await this.ctx.storage.getAlarm();
+    const wanted = this.next(now);
+    // One well past its time was lost. See PulseHub.wake.
+    if (alarm === null || alarm < now - 10_000 || alarm > wanted + 1000) await this.ctx.storage.setAlarm(wanted);
+  }
+
+  private lookedAt = 0;
+  /** What is still to be asked for in this look round. */
+  private errands: Array<[What, () => Promise<boolean>]> = [];
+  /** When to look again: at once on a first start, every few minutes for a reader, or when the next half hour is out. */
+  private next(now: number): number {
+    if (!this.state.rain.length && !this.lookedAt) return now;
+    if (this.errands.length || this.gaps(now).length) return now + BETWEEN * this.scale;
+    if (now - this.state.asked < LEFT || this.state.late.rain) return Math.max(now, this.lookedAt + WATCHED * this.scale);
+    const next = Math.ceil((now + 1 - PUBLISHED) / EVERY) * EVERY + PUBLISHED;
+    return now + (next - now) * this.scale;
+  }
+
+  override async alarm(): Promise<void> {
+    this.working = true;
+    try {
+      await this.look();
+    } catch (err) {
+      // Not rethrown: the runtime would then set the pace, and give up in the end.
+      console.error('weather failed:', err);
+    } finally {
+      this.working = false;
+      const now = Date.now();
+      await this.ctx.storage.setAlarm(this.next(now));
+    }
+  }
+
+  /** Fetches one new picture, or if there is none one of the past. */
+  private async look(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lookedAt >= WATCHED * this.scale * 0.9) {
+      this.lookedAt = now;
+      this.errands = [
+        ['rain', () => this.newRain(now)],
+        ['clouds', () => this.newClouds(now)],
+        ['storms', () => this.newStorms(now)],
+      ];
+    }
+    // Until one of them brings a picture. The rest have an alarm of their own.
+    let fetched = false;
+    while (this.errands.length && !fetched) {
+      const [what, run] = this.errands.shift()!;
+      fetched = (await this.attempt(what, run)) ?? false;
+    }
+    if (!fetched) await this.fillGap(now);
+    this.prune();
+    this.save();
+  }
+
+  /** Runs one errand, and notes what went wrong for the page to say. */
+  private async attempt<T>(what: What, run: () => Promise<T>): Promise<T | null> {
+    try {
+      const result = await run();
+      delete this.state.late[what];
+      return result;
+    } catch (err) {
+      const why = errorMessage(err);
+      console.warn(`weather, ${what}: ${why}`);
+      this.state.late[what] = { since: this.state.late[what]?.since ?? Date.now(), why };
+      return null;
+    }
+  }
+
+  private async newRain(now: number): Promise<boolean> {
+    const newest = (await listRain([now - HOUR, now], this.options)).at(-1);
+    if (!newest || newest.at <= (this.state.rain.at(-1)?.at ?? 0)) return false;
+    await this.takeRain(newest.at, newest.url, now);
+    return true;
+  }
+
+  private async takeRain(at: number, url: string, now: number): Promise<void> {
+    // Airports only keep their latest report here, so an old picture has none to go by.
+    const checked = now - at < 60 * MIN;
+    const [bytes, reports] = await Promise.all([
+      fetchPicture(url, this.options),
+      checked ? this.attempt('airports', () => fetchReports(at, SAME_TIME_MIN, this.options)) : null,
+    ]);
+    const { pictures, cells, missing } = await readRain(bytes, reports ?? []);
+    if (missing > MOST_MISSING) throw new Error(`${Math.round(missing * 100)}% of the rain picture is missing`);
+    await this.keep('rain', { at, cells }, pictures);
+    const check = reports?.length ? within(cells, null).check : null;
+    if (check && at >= (this.state.rain.at(-1)?.at ?? 0)) this.state.world = check;
+    this.state.rain = [...this.state.rain.filter((f) => f.at !== at), { at, check }].sort((a, b) => a.at - b.at);
+  }
+
+  private async newClouds(now: number): Promise<boolean> {
+    const newest = (await listClouds([now - 2 * HOUR, now - HOUR, now], this.options)).at(-1);
+    if (!newest || newest.at <= (this.state.clouds.at(-1) ?? 0)) return false;
+    await this.takeClouds(newest.at, newest.url);
+    return true;
+  }
+
+  private async takeClouds(at: number, url: string): Promise<void> {
+    await this.keep('clouds', { at }, await readClouds(await fetchPicture(url, this.options)));
+    this.state.clouds = [...new Set([...this.state.clouds, at])].sort((a, b) => a - b);
+  }
+
+  /** These come as a few lines of text, so there is no picture to make and nothing to wait for. */
+  private async newStorms(now: number): Promise<false> {
+    if (now - this.state.stormsAsked < 30 * MIN * this.scale) return false;
+    for (let cycle = cycleOf(now) - DAY; cycle <= now; cycle += 6 * HOUR) {
+      if (this.state.storms.some((s) => s.cycle === cycle)) continue;
+      const reports = await fetchStorms(cycle, this.options);
+      if (reports) this.state.storms = [...this.state.storms, { cycle, reports }].sort((a, b) => a.cycle - b.cycle);
+    }
+    this.state.stormsAsked = now;
+    return false;
+  }
+
+  // -------------------------------------------------------------------------
+  // The past
+  // -------------------------------------------------------------------------
+
+  /** Pictures of the last day that are not here and may still be had, newest first. */
+  private gaps(now: number): Array<{ kind: Kind; at: number }> {
+    const missing = (kind: Kind, every: number, late: number, have: number[]) => {
+      const there = new Set(have);
+      const gaps: Array<{ kind: Kind; at: number }> = [];
+      const newest = Math.min(have.at(-1) ?? 0, now - late);
+      for (let at = Math.floor(newest / every) * every; at > now - DAY; at -= every) {
+        if (!there.has(at) && (this.state.tried[`${kind}:${at}`] ?? 0) < TRIES) gaps.push({ kind, at });
+      }
+      return gaps;
+    };
+    return [
+      ...missing('rain', EVERY, PUBLISHED, this.state.rain.map((f) => f.at)),
+      ...missing('clouds', HOUR, 45 * MIN, this.state.clouds),
+    ].sort((a, b) => b.at - a.at);
+  }
+
+  private async fillGap(now: number): Promise<void> {
+    const [gap] = this.gaps(now);
+    if (!gap) return;
+    const { kind, at } = gap;
+    const key = `${kind}:${at}`;
+    this.state.tried[key] = (this.state.tried[key] ?? 0) + 1;
+    try {
+      const listed = (await (kind === 'rain' ? listRain : listClouds)([at], this.options)).find((l) => l.at === at);
+      if (!listed) return;
+      if (kind === 'rain') await this.takeRain(at, listed.url, now);
+      else await this.takeClouds(at, listed.url);
+      delete this.state.tried[key];
+    } catch (err) {
+      console.warn(`weather, ${kind} of ${new Date(at).toISOString()}: ${errorMessage(err)}`);
+    }
+  }
+
+  private async keep(kind: Kind, head: PictureHead, pictures: Pictures): Promise<void> {
+    const title = new TextEncoder().encode(JSON.stringify(head));
+    for (const detail of ['near', 'far'] as const) {
+      const body = await deflate(pictures[detail]);
+      const file = new Uint8Array(4 + title.length + body.length);
+      new DataView(file.buffer).setUint32(0, title.length, true);
+      file.set(title, 4);
+      file.set(body, 4 + title.length);
+      this.sql.exec('INSERT OR REPLACE INTO pictures (kind, at, detail, data) VALUES (?, ?, ?, ?)', kind, head.at, detail, file.buffer);
+    }
+  }
+
+  /** Lets go of what is more than a day old, and of rain between the half hours once there is newer. */
+  private prune(): void {
+    const newest = this.state.rain.at(-1)?.at ?? 0;
+    const from = newest - DAY;
+    const stays = (f: RainFrame) => f.at >= from && (f.at % EVERY === 0 || f.at === newest);
+    for (const { at } of this.state.rain.filter((f) => !stays(f))) this.drop('rain', at);
+    this.state.rain = this.state.rain.filter(stays);
+    // An hour more of cloud, so that the first rain picture has some on both sides.
+    for (const at of this.state.clouds.filter((c) => c < from - HOUR)) this.drop('clouds', at);
+    this.state.clouds = this.state.clouds.filter((c) => c >= from - HOUR);
+    this.state.storms = this.state.storms.filter((s) => s.cycle >= cycleOf(Date.now()) - DAY);
+    for (const key of Object.keys(this.state.tried)) if (Number(key.split(':')[1]) < from) delete this.state.tried[key];
+  }
+
+  private drop(kind: Kind, at: number): void {
+    this.sql.exec('DELETE FROM pictures WHERE kind = ? AND at = ?', kind, at);
+  }
+}

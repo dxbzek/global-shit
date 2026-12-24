@@ -259,6 +259,8 @@
 .map-tools > button:active { color: var(--bg); background: var(--ink); }
 .map-tools > button:hover,
 .map-tools > button[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
+.map-tools > #weather-toggle { margin-top: 10px; border-top: 1px solid var(--rule); }
+.map-tools > #weather-toggle[aria-pressed='true'] { color: var(--bg); background: var(--ink); }
 .map-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
 /* On the edge of the globe, each puts the column beside it away and back. */
@@ -290,6 +292,10 @@
   [data-right='off'] :is(.pane-latest, .pane-country) { display: none; }
   /* Only the globe: the height is what limits the size of a whole Earth. */
   [data-left='off'][data-right='off'] #pulse { display: none; }
+}
+/* With the whole width there is room beside the control rather than over it. */
+@media (min-width: 1300px) {
+  [data-left='off'][data-right='off'] .weather-slot { bottom: 14px; }
 }
 
 /* Goes from country to country. Under the globe, where the thumb is. */
@@ -345,6 +351,13 @@
 .rounds-menu button[aria-pressed='true'] { font-weight: 600; color: var(--ink); }
 .rounds-menu button:disabled { opacity: 0.45; }
 .rounds-menu .num { font-weight: 400; color: var(--ink-faint); }
+
+/* The last day's weather, over the control that goes round the world. */
+.weather-slot { position: absolute; right: 14px; bottom: 60px; left: 14px; z-index: 3; max-width: 640px; margin: 0 auto; pointer-events: none; }
+.weather-slot > * { pointer-events: auto; }
+/* What it opens lies over the buttons beside it. */
+.weather-slot:has(.weather-panel:not([hidden])) { z-index: 9; }
+[data-weather] > .toasts { bottom: 186px; }
 
 /* How far is how far, and where this is. Over the photograph, so in its names' ink. */
 .scale {
@@ -515,7 +528,14 @@
   .map-tools > button { width: 42px; height: 42px; }
   #zoom-in,
   #zoom-out { display: none; }
-  .map-tools > #zoom-home { margin-top: 0; }
+  .map-tools > #zoom-home,
+  .map-tools > #weather-toggle { margin-top: 0; }
+  .map-tools > #weather-toggle { border-top: 0; }
+  .weather-slot { right: 62px; bottom: 56px; left: 10px; }
+  /* With the news half way up there is only room for one of the two, and little of that. */
+  :not([data-sheet='low']) > .desk [data-weather] > .rounds,
+  :not([data-sheet='low']) > .desk :is(.weather-foot, .weather-marks) { display: none; }
+  :not([data-sheet='low']) > .desk .weather-slot { bottom: 6px; }
   .rounds { bottom: 6px; left: 10px; max-width: calc(100% - 72px); }
   .rounds > button { height: 44px; }
   .rounds-step { width: 44px; }
@@ -524,7 +544,8 @@
   .rounds-menu button { min-height: 40px; }
   /* No room for it, and tapping a globe needs no introduction. */
   .hint { display: none; }
-  .toasts { inset: 10px 10px auto; }
+  .toasts,
+  [data-weather] > .toasts { inset: 10px 10px auto; }
   .toasts .toast { padding: 0 0 0 14px; }
   .toasts .toast-action, .toasts .toast-x { min-height: 44px; }
   .toasts .toast-x { width: 44px; }

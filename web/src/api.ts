@@ -14,6 +14,7 @@ import type {
   SourceSummary,
   StoryView,
 } from '../../shared/live';
+import type { WeatherIndex } from '../../shared/weather';
 
 export type { Band, Citation, CountryLive, Counts, DeltaMessage, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
 
@@ -169,6 +170,13 @@ export const api = {
   country: (iso2: string, query = '') => get<CountryDetail>(`/api/country/${iso2}?${query}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
   quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
+  weather: () => get<WeatherIndex>('/api/weather'),
+  /** `rain/<time>/near` or the like. Kept by the browser: the past does not change. */
+  weatherPicture: async (which: string): Promise<ArrayBuffer> => {
+    const res = await fetch(`/api/weather/${which}`);
+    if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
+    return res.arrayBuffer();
+  },
   search: (q: string) => get<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`),
   alertsKey: () => get<{ key: string }>('/api/alerts'),
   joinAlerts: (subscription: PushSubscription, countries: string[]) => send<{ ok: true }>('POST', '/api/alerts', { subscription, countries }),

@@ -42,6 +42,7 @@ import { type Taken, Towns, TOWNS_BELOW } from './towns';
 import { Earth, Halo, sunDirection } from './earth';
 import { Land, type Look, NEAR_BELOW, smooth, withoutSpikes } from './land';
 import { Rig, type View } from './rig';
+import { SkyLayer } from './sky';
 
 /**
  * The globe.
@@ -83,6 +84,8 @@ const BORDER: Record<StatusId, Color> = {
 };
 /** Two countries share a line, which takes the colour of the graver of them. */
 const RANK: Record<StatusId, number> = { unknown: 0, peace: 1, tension: 2, conflict: 3, war: 4 };
+/** With the weather on, how much of a country's colour is left. It has to show through to the rain. */
+const FILL_UNDER_WEATHER = 0.3;
 /** Laid over every other country while one is open, so the eye goes to it. */
 const VEIL = Color.BLACK.withAlpha(0.46);
 
@@ -252,6 +255,11 @@ export class Globe {
   private readonly lines: PolylineCollection;
   private readonly earth: Earth;
   private readonly halo: Halo;
+  /** Rain and cloud, for sky.ts to fill. */
+  readonly sky: SkyLayer;
+  private weather = false;
+  /** The time the sun is shown for, when that is not now. */
+  private time: number | null = null;
   private sun = sunDirection(new Date());
   private readonly rig: Rig;
   private tileset: Cesium3DTileset | null = null;
@@ -324,6 +332,7 @@ export class Globe {
     const file = (name: string) => new URL(`data/${name}`, document.baseURI).href;
     this.earth = new Earth(scene, { density: this.density, small: opts.lowDetail, at: file, render: () => this.render() });
     scene.globe.material = this.earth.material;
+    this.sky = new SkyLayer(scene, this.earth.material, () => this.render());
 
     // In the order they lie on each other: countries, the open one's outline,
     // arcs, towns, pins, the pins of cities, quakes, names.
@@ -600,12 +609,32 @@ export class Globe {
 
   /** Light comes from where the sun is now. It moves a degree every four minutes. */
   private moveSun(): void {
-    const sun = sunDirection(new Date());
+    const sun = sunDirection(new Date(this.time ?? Date.now()));
     this.sun = sun;
     this.halo.update(this.widget.camera, sun);
     this.earth.setSun(sun);
     this.widget.scene.light = new DirectionalLight({ direction: Cartesian3.negate(sun, new Cartesian3()) });
     this.render();
+  }
+
+  /** Turns the sun back to a time gone by, or with null to now. */
+  setTime(time: number | null): void {
+    if (time === this.time) return;
+    this.time = time;
+    this.moveSun();
+  }
+
+  /** The colours of the countries stand back while there is weather to see. */
+  setWeather(on: boolean): void {
+    if (this.weather === on) return;
+    this.weather = on;
+    this.repaint();
+  }
+
+  /** What is in view in degrees, or null where that is most of the world. */
+  inView(): Box | null {
+    const box = this.viewBox();
+    return box && ((box.east - box.west + 360) % 360) < 130 && box.north - box.south < 100 ? box : null;
   }
 
   // -------------------------------------------------------------------------
@@ -638,11 +667,12 @@ export class Globe {
       const hovered = iso2 === this.hovered;
       let fill = FILL[status];
       if (veiled) fill = over(VEIL, fill);
+      if (this.weather && fill.alpha > 0.02) fill = fill.withAlpha(Math.max(0.02, fill.alpha * FILL_UNDER_WEATHER));
       if (hovered) fill = over(PAPER.withAlpha(0.17), fill);
       const strength = (status === 'unknown' ? faint : BORDER[status].alpha) * (veiled ? 0.6 : 1);
       const border = BORDER[status].withAlpha(strength);
       looks.set(iso2, {
-        key: `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}`,
+        key: `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}${this.weather ? '+weather' : ''}`,
         // The open country's own lines are never veiled by a neighbour's.
         rank: RANK[status] + (iso2 === open ? 10 : 0),
         fill,
@@ -742,7 +772,7 @@ export class Globe {
       const { left, top } = this.widget.canvas.getBoundingClientRect();
       this.coveredBy = this.opts.over.flatMap((element) => {
         const box = element.getBoundingClientRect();
-        return box.width ? [[box.left - left + box.width / 2, box.top - top + box.height / 2, box.width / 2, box.height / 2]] : [];
+        return box.width && box.height ? [[box.left - left + box.width / 2, box.top - top + box.height / 2, box.width / 2, box.height / 2]] : [];
       }) as Taken;
     }
     return [...this.coveredBy];

@@ -44,6 +44,24 @@ const { countries } = await capture('countries', 'countries');
 const feed = await capture('feed?limit=300&since=168', 'feed');
 for (const name of ['meta', 'cities', 'prices', 'quakes', 'outlets', 'health']) await capture(name, name);
 for (const { iso2 } of countries) await capture(`country/${iso2}?since=168`, `country/${iso2}`);
+// Of the weather only the last moment. The whole day would be forty megabytes.
+const weather = await capture('weather', 'weather');
+const rain = weather.rain.slice(-1);
+const clouds = weather.clouds.filter((at) => rain[0] && Math.abs(at - rain[0].at) < 3 * 3_600_000).slice(-1);
+writeFileSync(resolve(OUT, 'snapshot/weather.json'), JSON.stringify({ ...weather, rain, clouds }));
+for (const [kind, times] of [['rain', rain.map((f) => f.at)], ['clouds', clouds]]) {
+  for (const at of times) {
+    for (const detail of ['near', 'far']) {
+      const res = await fetch(`${APP}/api/weather/${kind}/${at}/${detail}`);
+      if (!res.ok) throw new Error(`the weather of ${at} answered ${res.status}`);
+      const file = resolve(OUT, 'snapshot/weather', kind, String(at), detail);
+      mkdirSync(dirname(file), { recursive: true });
+      const picture = Buffer.from(await res.arrayBuffer());
+      bytes += picture.length;
+      writeFileSync(file, picture);
+    }
+  }
+}
 writeFileSync(resolve(OUT, 'snapshot/index.json'), JSON.stringify({ capturedAt }));
 
 await bundle({

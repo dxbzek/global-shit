@@ -31,7 +31,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Live.** One Durable Object asks the sources around the clock and pushes
   each new story to every open page over a WebSocket. While somebody is
   looking, the wires are asked once a minute, the main outlets every three to
-  five and national papers every fifteen to thirty. Nothing on the page is polled or reloaded.
+  five and national papers every fifteen to thirty. No news is polled or reloaded.
 - **Latest.** A readable feed that updates in place, with each outlet's own
   photo. It opens on what the most separately owned outlets are carrying, with
   a place kept for good news, then the newest. If you scroll down, arrivals wait behind a "3 new
@@ -46,6 +46,11 @@ written from memory, and anything a source does not provide reads **No data**.
   headline; open it for that city's news alone, with a way back to the whole
   country. A headline in the list that names a city leads there too. A story that
   names none stays on its country. See [Which city](#which-city).
+- **Weather.** The cloud button lays rain and cloud over the globe as satellites
+  saw them some twenty minutes ago, and tropical storms by name. A slider goes back
+  through the last 24 hours, or it plays, and night falls where it had. A score
+  from 0 to 100 says how far to trust the part in view, and why. See
+  [the weather's score](#the-weathers-score).
 - **Controls.** Drag and the ground stays under your finger; let go while moving
   and it glides. The wheel and a pinch zoom towards what you point at, and
   opening a country flies there. Any of it can be caught mid-way.
@@ -73,7 +78,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - **On a phone** the panels become one sheet you drag over the globe.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
-zoom, `r` whole globe, `f` only the globe, `[` `]` hide the left and right
+zoom, `r` whole globe, `f` only the globe, `w` weather, `[` `]` hide the left and right
 columns, `n` `p` next and previous country, `1` to `7` categories,
 `?` for this list.
 
@@ -169,7 +174,13 @@ A page open all day is estimated to use about a third of the free plan's
 100,000 daily row writes. If you go past a free limit Cloudflare stops the
 object until midnight UTC rather than charging you.
 
-There is no cron trigger. The object wakes itself with an alarm, and a request
+The weather has an object of its own. It reads one satellite file of about 6 MB
+for each new picture, which takes it two to four seconds: every half hour when
+nobody is looking and up to every ten minutes when somebody is. A day of
+pictures is about 45 MB of the free plan's 5 GB. A reader who plays the whole
+day downloads about 10 MB.
+
+There is no cron trigger. Each object wakes itself with an alarm, and a request
 restarts it if it ever stops.
 
 ### Deploying on push
@@ -326,6 +337,39 @@ The **band** is then gated on corroboration, not on points:
 The gate matters. Without it a single-source story reaches 55 on freshness and
 attribution alone and gets labelled "Corroborated", which is a claim the word
 must not make. Freshness is not corroboration.
+
+### The weather's score
+
+The rain on the globe is an estimate, and it is wrong in places. So each new
+picture is checked against what the world's airports, about 5,000 of them,
+reported within 20 minutes of it, and the result is on the bar beside the time:
+
+| Component | Max | What it measures |
+|---|---|---|
+| Checked against airports | 50 | The share of airports with rain or snow that have it on the map, plus the share of dry ones that are dry on it, less one |
+| How fresh it is | 20 | In full up to 20 minutes old, and nothing from four hours |
+| Seen from above | 15 | How much of the area satellites see from well above |
+| Measured or estimated | 15 | 5 for satellites. Gauges and radar would get all of it |
+
+**Good** is 70 and up, **Fair** 45 and up, **Low** below that.
+
+- The first part is counted that way because most airports are dry at any moment.
+  A map with no rain on it at all would agree with four in five of them. Counted
+  like this a blank map gets nothing, and so does one with rain everywhere.
+- It is for the part of the world in view, or the whole of it from far off. Where
+  few airports are near, as at sea, how the map does worldwide counts for half.
+- Worldwide it comes to about 60. When it was built the map had 70% of the rain
+  that airports reported, 20% of the snow and 90% of the dry places. Snow is
+  often missed, since a satellite tells rain by how cold the top of a cloud is.
+- Beyond about 60 degrees north and south, satellites look along the ground. NOAA
+  gives a figure there too, and marks it. Held against airports it found one in
+  six, so that rain is left out rather than drawn.
+- Cloud is seen and not estimated, so it is not scored. It is measured against the
+  ground round about, or a frozen Siberia would show as one great cloud.
+- Pictures from before the server first looked have no airport reports to be
+  checked against. They say so, and count at half.
+
+`shared/weather.ts` has the rule, and `npm run test:weather` checks it.
 
 ### Leaders
 
@@ -606,6 +650,22 @@ where they are and how many live there, are from
   Triangle, is nobody's.
 - `npm run test:map` holds the result against Wikidata.
 
+**Weather** — all from NOAA, which gives it to the public to use as desired:
+
+- Rain: [Enterprise Rain Rate](https://registry.opendata.aws/noaa-ghe/), made from
+  five weather satellites every ten minutes and published about twenty later.
+- Cloud: the [Global Mosaic of Geostationary Satellite
+  Imagery](https://registry.opendata.aws/noaa-gmgsi/), every hour.
+- Tropical storms: the bulletins of the American hurricane and typhoon centres, from
+  the [Global Forecast System's files](https://registry.opendata.aws/noaa-gfs-bdp-pds/),
+  every six hours. In between, a storm is moved on the way it was going, for up to
+  twelve hours.
+- Airport reports, for the score: the [Aviation Weather
+  Center](https://aviationweather.gov/data/api/).
+
+What is on the globe is averaged over squares of a tenth of a degree, so it is not
+NOAA's own data any more, and NOAA has nothing to do with this site.
+
 **City lights** — NASA's Black Marble. The whole Earth ships with the app
 (`scripts/build-lights.py`); close up, the part in view is fetched from NASA's
 Global Imagery Browse Services at the size of your screen.
@@ -671,6 +731,14 @@ add it to `scripts/labels-test.mjs`, fix the rule, and raise `LABELS_VERSION`
 in `worker/sources/fetchers.ts` so stories already stored are relabelled.
 
 ```bash
+npm run test:weather
+```
+
+Reads a small made-up sky in NOAA's own file format: that rain and cloud land where
+the file has them, that airports are read and counted rightly, that storms are, and
+that the score cannot be won by a blank map.
+
+```bash
 npm run test:map
 ```
 
@@ -695,7 +763,8 @@ Publishes a story to a stand-in source and checks that it is fetched, clustered,
 scored, matched to its country and pushed over the socket; that a second outlet
 confirms the same story in place; that a report in Arabic arrives in English
 with its original, that a translation with a changed number does not, and that
-nothing is lost while translation is down; that a small island's French paper
+nothing is lost while translation is down; that a few hours of weather fill by
+themselves, checked against airports, and say so when they stop coming; that a small island's French paper
 shows on its own page only, and an older report where there is nothing newer; and
 that unchanged feeds cost a 304.
 The translator is a stand-in, so the test costs nothing. The
@@ -763,10 +832,12 @@ carries a notice with the time it was captured. Needs the app running on
 ```
 shared/live.ts      What the worker and the browser agree on: story shape,
                     filter rules, live messages
+shared/weather.ts   The same for the weather, and its score
 worker/
   index.ts          Front door: static files, and everything else to the hub
   hub.ts            The Durable Object: asks sources, keeps news, pushes changes
   store.ts          Its SQLite storage
+  weather.ts        Another Durable Object: keeps the last day of weather
   alerts.ts         Who hears about which story, and when
   pace.ts           How often to look for news, by who is waiting for it
   rollup.ts         Items to stories, statuses and counts; what changed between two
@@ -785,6 +856,8 @@ worker/
     push.ts         Web Push: signing and encrypting an alert
     where.ts        Which country a headline puts the fighting in
     city.ts         Which city a story happened in
+    hdf5.ts         Reads the format NOAA's grids come in
+    sky.ts          From those grids to the pictures on the globe
 web/src/
   main.ts           Wires the reader, the news and the views together
   model.ts          The news on this page, kept current by the live connection
@@ -797,6 +870,7 @@ web/src/
   near.ts           Fine borders and towns, loaded for the part in view
   towns.ts, label.ts    Names of towns, and how names are drawn
   earth.ts          Day, night, city lights and the glow round the edge
+  sky.ts            Rain and cloud: drawing them, and going through the day
   ui/               One module per part of the page
 scripts/
   build-shapes.mjs      Makes the shapes of countries, by hand, from OpenStreetMap
@@ -855,6 +929,9 @@ hand-authored.
 - **Cities are found by rules, and only where it is said plainly.** A story about a
   city that says so in other words stays on its country, and now and then one is put
   on a city it only mentions. A city is one point: which street or district is not known.
+- **The weather is what was seen, not what is coming.** It is about twenty minutes
+  old when it arrives and there is no forecast. Light rain, snow and drizzle are
+  often missed. Nobody should go to sea by it.
 - **Wikidata completeness varies.** The African Union returns 54 of 55 members.
   The app shows what the source holds and links to it rather than patching
   gaps from memory.

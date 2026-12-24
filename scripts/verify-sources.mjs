@@ -16,6 +16,7 @@
 
 import { argv, env, exit } from 'node:process';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 
 /**
  * Node's global fetch ignores HTTPS_PROXY and the system CA store. Sandboxed
@@ -542,6 +543,63 @@ const SOURCES = [
   // ---- Markets -----------------------------------------------------------
   // EIA is the price source: official US government spot prices, documented
   // for programmatic use, with an explicit unit and period on every row.
+  // ---- Weather -----------------------------------------------------------
+  ...[
+    ['weather-rain', 'NOAA rain rate, every satellite together', 'noaa-enterprise-rainrate-pds', 'BLEND/RainRate-Blend-INST', /RRQPE-INST-GLB-5_[^<]*_s(\d{12})[^<]*\.nc/g, 60],
+    ['weather-clouds', 'NOAA cloud mosaic', 'noaa-gmgsi-pds', 'GMGSI_LW', /GLOBCOMPLIR_[^<]*_s(\d{12})[^<]*\.nc/g, 150],
+  ].map(([id, name, host, folder, file, oldest]) => ({
+    id,
+    name,
+    required: false,
+    async run() {
+      const found = [];
+      for (const back of [2, 1, 0]) {
+        const hour = new Date(Date.now() - back * 3_600_000).toISOString().slice(0, 13).replace(/[-T]/g, '/');
+        const res = await fetchThrottled(`https://${host}.s3.amazonaws.com/?list-type=2&prefix=${folder}/${hour}/`);
+        expect(res.ok, `HTTP ${res.status}`);
+        found.push(...(await res.text()).matchAll(file));
+      }
+      expect(found.length, 'nothing in the last three hours');
+      const [name_, at] = found.at(-1);
+      const when = Date.UTC(at.slice(0, 4), at.slice(4, 6) - 1, at.slice(6, 8), at.slice(8, 10), at.slice(10, 12));
+      const minutes = Math.round((Date.now() - when) / 60_000);
+      expect(minutes < oldest, `the newest is ${minutes} minutes old`);
+      return { count: found.length, sample: { file: name_, minutesOld: minutes } };
+    },
+  })),
+  {
+    id: 'weather-airports',
+    name: 'Aviation Weather Center, airport reports',
+    required: false,
+    async run() {
+      const res = await fetchThrottled('https://aviationweather.gov/data/cache/metars.cache.csv.gz');
+      expect(res.ok, `HTTP ${res.status}`);
+      let bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes[0] === 0x1f) bytes = gunzipSync(bytes);
+      const lines = bytes.toString().split('\n');
+      const head = lines.findIndex((l) => l.startsWith('raw_text,'));
+      expect(head >= 0, 'no heading');
+      for (const f of ['observation_time', 'latitude', 'longitude', 'present_weather_sensor_off', 'wx_string']) expect(lines[head].split(',').includes(f), `no "${f}" column`);
+      return { count: lines.length - head - 1, sample: { report: lines[head + 1].slice(0, 120) } };
+    },
+  },
+  {
+    id: 'weather-storms',
+    name: 'Tropical cyclones, from the hurricane and typhoon centres',
+    required: false,
+    async run() {
+      // Published up to four hours after its time.
+      const at = new Date(Math.floor((Date.now() - 5 * 3_600_000) / 21_600_000) * 21_600_000).toISOString();
+      const [day, hour] = [at.slice(0, 10).replaceAll('-', ''), at.slice(11, 13)];
+      const res = await fetchThrottled(`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${day}/${hour}/atmos/gfs.t${hour}z.syndata.tcvitals.tm00`);
+      expect(res.ok, `HTTP ${res.status}`);
+      const rows = (await res.text()).split('\n').filter(Boolean);
+      // There may be none anywhere, so an empty list is not a failure.
+      if (rows[0]) expect(/^\w+\s+\d\d\w\s+\S+\s+\d{8} \d{4} \d+[NS] \d+[EW]/.test(rows[0]), `a line reads "${rows[0].slice(0, 60)}"`);
+      return { count: rows.length, sample: rows[0] ? { storm: rows[0].slice(0, 60) } : null };
+    },
+  },
+
   // ---- Earthquakes -------------------------------------------------------
   {
     id: 'usgs-quakes',

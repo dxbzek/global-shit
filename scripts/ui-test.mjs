@@ -10,6 +10,8 @@
  * fail the run too, because a globe that throws on every frame still looks
  * fine in a screenshot. Screenshots go to UI_TEST_OUT, or test-results/.
  * UI_TEST_ONLY=desk, phone or live runs one of the three; phone,live runs two.
+ * UI_TEST_MATCH=weather runs only the first check, which opens the page, and
+ * those with that word in their name.
  */
 
 import { createECDH, randomBytes } from 'node:crypto';
@@ -50,8 +52,11 @@ function reader(who, page) {
     if (EXTERNAL.test(req.url()) || req.failure()?.errorText === 'net::ERR_ABORTED' || UNPLUGGED.test(req.failure()?.errorText)) return;
     problems.push(`${who}: ${req.url()} ${req.failure()?.errorText}`);
   });
+  let opened = false;
   return {
     async check(name, fn) {
+      if (opened && env.UI_TEST_MATCH && !name.includes(env.UI_TEST_MATCH)) return;
+      opened = true;
       try {
         const detail = await fn();
         results.push({ name: `${who}: ${name}`, ok: true });
@@ -361,6 +366,64 @@ async function atDesk(browser) {
     await page.keyboard.press('Escape');
   });
 
+  if (FIXTURE) await check('the weather goes over the globe, storms by name, and says how far to trust it', async () => {
+    await page.goto(`${BASE}/?c=PH`);
+    await page.locator('#country .status .reason').waitFor();
+    await page.keyboard.press('w');
+    await page.locator('.weather-score').waitFor({ timeout: 60_000 });
+    must((await page.locator('#weather-toggle').getAttribute('aria-pressed')) === 'true', 'the button does not show it is on');
+    const score = Number(await page.locator('.weather-score strong').innerText());
+    must(score > 20 && score < 90, `the score is ${score}`);
+    await page.locator('.weather-score').click();
+    const points = await page.locator('.weather-panel .pts').allInnerTexts();
+    must(points.length === 4 && points.reduce((n, p) => n + parseInt(p, 10), 0) === Number(await page.locator('.weather-panel .score').innerText()), `the parts are ${points.join()}`);
+    must(/NOAA rain/.test(await page.locator('.weather-panel').innerText()), 'it does not say where it comes from');
+    await shot('weather-score');
+    await page.keyboard.press('Escape');
+    must(await page.locator('.weather-panel').isHidden() && (await page.locator('#country').isVisible()), 'Escape did not close the score alone');
+    // It is out at sea, east of the country.
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('#zoom-out').click();
+      await page.waitForTimeout(300);
+    }
+    const storm = page.locator('.storm-name', { hasText: 'Sample' });
+    await storm.click();
+    const card = await page.locator('.storm-card').innerText();
+    must(/Typhoon Sample/.test(card) && /162 km\/h/.test(card) && /west/.test(card), `the storm says "${card}"`);
+    await shot('weather');
+    return `${score} out of 100`;
+  });
+
+  if (FIXTURE) await check('the weather goes back in time and forward again', async () => {
+    const age = page.locator('.weather-age');
+    must(/^latest/.test(await age.innerText()), `it starts at "${await age.innerText()}"`);
+    await page.locator('.weather-slider').focus();
+    await page.keyboard.press('Home');
+    await page.waitForFunction(() => /ago$/.test(document.querySelector('.weather-age').textContent) && !/latest/.test(document.querySelector('.weather-age').textContent));
+    const first = await page.locator('.weather-when').innerText();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction((was) => document.querySelector('.weather-when').textContent !== was, first);
+    // Pressed where it is and let go again, it must still move by itself after.
+    const track = await page.locator('.weather-slider').boundingBox();
+    await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+    await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+    const middle = Number(await page.locator('.weather-slider').inputValue());
+    must(middle > 0 && middle < Number(await page.locator('.weather-slider').getAttribute('max')), `half way along is ${middle}`);
+    await page.locator('.weather-play').click();
+    await page.locator('.weather-play[aria-label="Pause"]').waitFor();
+    await page.waitForFunction((was) => Number(document.querySelector('.weather-slider').value) > was, middle, { timeout: 15_000 });
+    await page.waitForFunction(() => /^latest/.test(document.querySelector('.weather-age').textContent), null, { timeout: 30_000 });
+    await page.locator('.weather-play[aria-label="Pause"]').click();
+    if (await page.locator('.weather-latest').isVisible()) await page.locator('.weather-latest').click();
+    await page.reload();
+    await page.locator('.weather-score').waitFor({ timeout: 30_000 });
+    await page.locator('#weather-toggle').click();
+    must(await page.locator('.weather').isHidden() && !(await page.locator('.storm-name').count()), 'it did not go away');
+    // As the ones after this expect to find it.
+    await page.goto(BASE);
+    await page.locator('#latest .story-title').first().waitFor();
+  });
+
   await check('the columns can be put away for a larger globe, and stay away', async () => {
     const wide = () => page.locator('#globe').evaluate((n) => n.getBoundingClientRect().width);
     const all = await page.evaluate(() => window.innerWidth);
@@ -623,6 +686,25 @@ async function onPhone(browser) {
     must(left === 0, 'the server still has the phone');
     await shot('alerts');
   });
+  if (FIXTURE) await check('asking for the weather makes room for it', async () => {
+    const before = await top();
+    await page.locator('#weather-toggle').tap();
+    await page.locator('.weather-score').waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(500);
+    must((await top()) > before + 200, 'the news is still in the way');
+    const [bar, rounds, globe] = [await page.locator('.weather').boundingBox(), await page.locator('.rounds').boundingBox(), await page.locator('#globe').boundingBox()];
+    must(bar.y + bar.height <= rounds.y && bar.y > globe.y + globe.height / 2, `the bar is at ${JSON.stringify(bar)}`);
+    await shot('weather');
+    await page.locator('.sheet-grip').tap();
+    await page.waitForFunction(() => document.querySelector('#app').dataset.sheet === 'half');
+    await page.waitForTimeout(400);
+    const small = await page.locator('.weather').boundingBox();
+    must(small.height < 100 && (await page.locator('.rounds').isHidden()), `with the news up the bar takes ${small.height}px`);
+    await shot('weather-small');
+    await page.locator('#weather-toggle').tap();
+    must(await page.locator('.rounds').isVisible(), 'the bar below did not come back');
+  });
+
   await check('everything is large enough to tap', async () => {
     await page.locator('[role=tab][data-tab=latest]').tap();
     const small = await page.evaluate(() => {
@@ -631,7 +713,7 @@ async function onPhone(browser) {
       toast.className = 'toast';
       toast.innerHTML = '<span class="toast-text">Sample</span><button class="toast-action">Show</button><button class="toast-x">×</button>';
       document.querySelector('.toasts').append(toast);
-      const found = [...document.querySelectorAll('button, #latest a.story-title, .chip:not(.chip-static)')]
+      const found = [...document.querySelectorAll('button, .weather-slider, #latest a.story-title, .chip:not(.chip-static)')]
         .map((n) => ({ n, r: n.getBoundingClientRect() }))
         .filter(({ n, r }) => r.width && r.top < innerHeight && r.height < (n.matches('.story-title') ? 20 : 32))
         .map(({ n, r }) => `${n.className} ${Math.round(r.height)}px`);

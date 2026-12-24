@@ -100,6 +100,12 @@ export const layers = {
   set: (value: Record<Layer, boolean>) => write('layers', value),
 };
 
+/** Whether rain and cloud were on the globe when the reader left. */
+export const weatherOn = {
+  get: () => read('weather', false),
+  set: (on: boolean) => write('weather', on),
+};
+
 /** Shorter absences than this are a reload, not a visit. */
 const AWAY_MS = 10 * 60_000;
 

@@ -68,6 +68,8 @@ async function answer(url: URL): Promise<Response> {
     const stories = pick(detail.stories);
     return reply({ ...detail, stories, newsTotal: stories.length, place: (filter.place && stories[0]?.place) || null });
   }
+  // The weather comes as pictures, which are handed on as they are.
+  if (/^\/api\/weather\/./.test(url.pathname)) return realFetch(new URL(url.pathname.replace('/api/', ''), base));
   return reply(await load(`${url.pathname.replace('/api/', '')}.json`));
 }
 

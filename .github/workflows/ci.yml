@@ -43,6 +43,9 @@ jobs:
       - name: Check how real headlines are labelled
         run: npm run test:labels
 
+      - name: Check how the weather is read and scored
+        run: npm run test:weather
+
       - name: Check how the globe moves
         run: npm run test:motion
 

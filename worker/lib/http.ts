@@ -45,9 +45,9 @@ export interface Validators {
   lastModified?: string;
 }
 
-export type Conditional =
+export type Conditional<T = string> =
   | { changed: false }
-  | { changed: true; body: string; validators: Validators };
+  | { changed: true; body: T; validators: Validators };
 
 /** Network errors and timeouts arrive as status 0 and are always transient. */
 const DEFAULT_RETRY_STATUSES: readonly number[] = [0, 500, 502, 503, 504];
@@ -84,12 +84,16 @@ export async function fetchIfChanged(
   options: FetchOptions,
   validators: Validators,
 ): Promise<Conditional> {
-  const { retries = 0, retryStatuses = DEFAULT_RETRY_STATUSES } = options;
+  return persist(options, () => fetchOnce(url, options, validators, asText));
+}
+
+/** Tries again after a failure that may pass, as often as the source allows. */
+async function persist<T>({ retries = 0, retryStatuses = DEFAULT_RETRY_STATUSES }: FetchOptions, once: () => Promise<T>): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 300 * 3 ** (attempt - 1)));
     try {
-      return await fetchOnce(url, options, validators);
+      return await once();
     } catch (err) {
       lastErr = err;
       const status = err instanceof HttpError ? err.status : 0;
@@ -99,11 +103,21 @@ export async function fetchIfChanged(
   throw lastErr;
 }
 
-async function fetchOnce(
+/** Fetches a file as it is, for pictures and grids. */
+export async function fetchBytes(url: string, options: FetchOptions = {}): Promise<Uint8Array> {
+  const result = await persist(options, () => fetchOnce(url, options, {}, async (res) => new Uint8Array(await res.arrayBuffer())));
+  if (!result.changed) throw new HttpError('HTTP 304 to an unconditional request', 304);
+  return result.body;
+}
+
+const asText = (res: Response): Promise<string> => res.text();
+
+async function fetchOnce<T>(
   url: string,
   options: FetchOptions,
   validators: Validators,
-): Promise<Conditional> {
+  read: (res: Response) => Promise<T>,
+): Promise<Conditional<T>> {
   const { timeoutMs = 12_000, cacheTtl = 0, headers = {}, bridge } = options;
 
   const target = bridge ? `${bridge}?url=${encodeURIComponent(url)}` : url;
@@ -127,10 +141,10 @@ async function fetchOnce(
       await res.body?.cancel();
       return { changed: false };
     }
-    const body = await res.text();
     if (!res.ok) {
-      throw new HttpError(`HTTP ${res.status}: ${excerpt(body)}`, res.status);
+      throw new HttpError(`HTTP ${res.status}: ${excerpt(await res.text())}`, res.status);
     }
+    const body = await read(res);
     const etag = res.headers.get('etag');
     const lastModified = res.headers.get('last-modified');
     return {

@@ -11,6 +11,7 @@ import {
   TextureMagnificationFilter,
   TextureMinificationFilter,
 } from 'cesium';
+import { SKY_GLSL, SKY_UNIFORMS } from './sky';
 
 /**
  * How the Earth is lit.
@@ -51,7 +52,7 @@ export function sunDirection(date: Date): Cartesian3 {
   );
 }
 
-const SURFACE = `
+const SURFACE = `${SKY_GLSL}
 // The lamps in one of NASA's pictures: they are warm or white, where moonlit
 // land, ice and sea are blue. scripts/build-lights.py does the same.
 float lampsIn(vec3 picture) {
@@ -123,6 +124,7 @@ czm_material czm_getMaterial(czm_materialInput here) {
   vec3 lamp = mix(vec3(0.98, 0.62, 0.30), vec3(1.0, 0.92, 0.78), city);
   color = lamp * glow + color * (1.0 - glow);
   alpha = glow + alpha * (1.0 - glow);
+  addSky(color, alpha, map, sun, night, height);
   color = vec3(0.50, 0.70, 0.98) * air + color * (1.0 - air);
   alpha = air + alpha * (1.0 - air);
 
@@ -186,7 +188,7 @@ export class Earth {
     this.material = new Material({
       fabric: {
         type: 'WorldPulseEarth',
-        uniforms: { sunWC: this.sun, nightShown: 1, lights: blank, closeUp: blank, closeUpPlace: new Cartesian4(9, 9, 1, 1), closeUpShown: 0 },
+        uniforms: { sunWC: this.sun, nightShown: 1, lights: blank, closeUp: blank, closeUpPlace: new Cartesian4(9, 9, 1, 1), closeUpShown: 0, ...SKY_UNIFORMS(blank) },
         source: SURFACE,
       },
       translucent: false,

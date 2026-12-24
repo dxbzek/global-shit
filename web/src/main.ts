@@ -12,7 +12,8 @@ import { Model, type Change, type City } from './model';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
-import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist } from './prefs';
+import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist, weatherOn } from './prefs';
+import { skySupported } from './sky';
 import { PLACE_HOURS, placeKey, type StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals, type Scene } from './ui/arrivals';
@@ -27,6 +28,7 @@ import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
 import { announce, toast } from './ui/toast';
 import type { StoryContext } from './ui/story';
+import { Weather } from './ui/weather';
 
 declare global {
   interface Window {
@@ -188,6 +190,10 @@ async function boot(): Promise<void> {
   // Before the hint, which makes way for it.
   $('#hint').before(scale.root);
 
+  let weather: Weather | null = null;
+  /** The weather's bar goes in here once there is a globe for it. */
+  const weatherSlot = el('div', { class: 'weather-slot' });
+  $('#map').append(weatherSlot);
   const globe = new Globe({
     container: $('#globe'),
     credits: $('#credits'),
@@ -210,9 +216,10 @@ async function boot(): Promise<void> {
     onPickQuake: showQuake,
     onHover: showHover,
     onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
-    over: [scale.root, $('.map-tools'), rounds.root],
+    over: [scale.root, $('.map-tools'), rounds.root, weatherSlot],
     onView: (view) => {
       scale.show(view);
+      weather?.look(view);
       if (view.height < CITIES_FROM) model.approach();
     },
   });
@@ -230,8 +237,24 @@ async function boot(): Promise<void> {
     const row = model.countries.get(iso2);
     if (row) globe.flyTo(row.bbox, row.centroid);
   };
-  const arrivals = new Arrivals($('#arrivals'), globe, [rounds.root, $('.map-tools'), $('#side-left'), $('#side-right')]);
+  const arrivals = new Arrivals($('#arrivals'), globe, [rounds.root, weatherSlot, $('.map-tools'), $('#side-left'), $('#side-right')]);
   installMapTools(globe);
+  const cloudButton = $('#weather-toggle');
+  if (skySupported()) {
+    const makeRoom = () => {
+      if (small.matches && sheet.position !== 'low') sheet.set('low');
+    };
+    weather = new Weather({
+      globe, map: $('#map'), slot: weatherSlot, toggle: cloudButton, reducedMotion, makeRoom,
+      onTurned: (on) => {
+        weatherOn.set(on);
+        // On a phone the news takes half the screen, and this is asking for the globe.
+        if (on) makeRoom();
+        else if (small.matches && sheet.position === 'low') sheet.set('half');
+      },
+    });
+    weather.set(weatherOn.get(), false);
+  } else cloudButton.hidden = true;
 
   // -------------------------------------------------------------------------
   // News arriving
@@ -580,12 +603,13 @@ async function boot(): Promise<void> {
       else return;
     } else if (e.key === '/') search.focus();
     else if (e.key === '?') {
-      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, f only the globe, [ and ] hide the left and right columns, n and p next and previous country, 1 to 7 categories.', { key: 'help' });
+      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, f only the globe, w weather, [ and ] hide the left and right columns, n and p next and previous country, 1 to 7 categories.', { key: 'help' });
     } else if (e.key === 'c') store.clearFilters();
     else if (e.key === 'r') globe.goHome();
     else if (e.key === 'f') flipBoth();
     else if (e.key === '[') flipLeft();
     else if (e.key === ']') flipRight();
+    else if (e.key === 'w') weather?.set(!weather.shown);
     else if (e.key === 'n') rounds.step(1);
     else if (e.key === 'p') rounds.step(-1);
     else if (e.key === '+' || e.key === '=') globe.zoom(1, e.repeat);

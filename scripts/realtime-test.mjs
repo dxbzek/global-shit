@@ -11,6 +11,7 @@
  */
 
 import { env, exit } from 'node:process';
+import { inflateSync } from 'node:zlib';
 
 const APP = env.APP_URL ?? 'http://127.0.0.1:8787';
 const FIXTURE = env.FIXTURE_URL ?? 'http://127.0.0.1:8899';
@@ -56,6 +57,30 @@ check('stories carry an arrival time and outlet domains',
 check('the activity strip covers 24 hours', feed.pulse.length === 48 && feed.pulse.some((p) => p.reports > 0));
 const cacheHeader = (await fetch(`${APP}/api/feed`)).headers.get('cache-control');
 check('live data is never cached', cacheHeader === 'no-store', cacheHeader);
+
+// --- the weather --------------------------------------------------------------
+
+const RAIN = 'noaa-enterprise-rainrate-pds.s3.amazonaws.com';
+const weather = await until(async () => {
+  const w = await get('/api/weather');
+  return w.rain.length >= 4 && w.clouds.length >= 2 && w.storms.length ? w : null;
+}, 60_000, 500);
+check('the last hours of weather are fetched without being asked for', Boolean(weather), `${weather?.rain.length} of rain, ${weather?.clouds.length} of cloud`);
+const newest = weather?.rain.at(-1);
+check('the newest rain is checked against airports, and older rain is not',
+  JSON.stringify(newest?.check) === JSON.stringify({ rain: 8, rainSeen: 6, snow: 4, snowSeen: 1, dry: 40, drySeen: 36 }) && weather.rain[0].check === null,
+  JSON.stringify(newest?.check));
+check('a storm comes with the way it has come, and one only being watched does not come at all',
+  weather?.storms.length === 1 && weather.storms[0].name === 'Sample' && weather.storms[0].kind === 'Typhoon' && weather.storms[0].track.length >= 3);
+const picture = await fetch(`${APP}/api/weather/rain/${newest?.at}/far`);
+const packed = Buffer.from(await picture.arrayBuffer());
+const cells = picture.ok ? inflateSync(packed.subarray(4 + packed.readUInt32LE(0))) : [];
+check('a picture has the rain where the sample has it', cells.length === 1800 * 650 && cells[117 * 1800 + 912] > 15 && cells[150 * 1800 + 912] === 0,
+  `${cells[117 * 1800 + 912]}, ${packed.length} bytes`);
+check('and may be kept, as the past does not change', picture.headers.get('cache-control')?.includes('immutable'), picture.headers.get('cache-control'));
+check('a time there is no picture of is not found', (await fetch(`${APP}/api/weather/rain/${newest?.at + 1}/far`)).status === 404);
+// Seen again at the end.
+await post('/fail', { host: RAIN, status: 503 });
 
 // --- the socket -------------------------------------------------------------
 
@@ -197,6 +222,17 @@ at = Date.now();
 await post('/quake', { mag: 6.6, place: 'sample location, Tonga', lon: -175.2, lat: -21.1 });
 const shook = await waitFor((m) => m.type === 'delta' && m.quakes?.some((q) => q.place.includes('Tonga')), 20_000);
 check('an earthquake is pushed', Boolean(shook), `${shook ? shook.receivedAt - at : '-'} ms`);
+
+// --- weather that stops coming ------------------------------------------------
+
+const lost = await until(async () => {
+  const w = await get('/api/weather');
+  return w.late.some((l) => l.what === 'rain') ? w : null;
+}, 45_000, 500);
+check('rain that stops arriving is said to be missing, and what there was stays', Boolean(lost && lost.rain.length >= 4), lost?.late[0]?.why);
+await post('/fail', { host: RAIN, status: 0 });
+const again = await until(async () => ((await get('/api/weather')).late.length ? null : true), 45_000, 500);
+check('and it is no longer said once it is back', Boolean(again));
 
 // --- good manners upstream ---------------------------------------------------
 

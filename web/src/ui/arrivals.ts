@@ -86,7 +86,7 @@ export class Arrivals {
     const map = this.root.getBoundingClientRect();
     this.barred = this.over
       .map((n) => n.getBoundingClientRect())
-      .filter((r) => r.width > 0)
+      .filter((r) => r.width > 0 && r.height > 0)
       .map((r) => [r.left - map.left, r.top - map.top, r.right - map.left, r.bottom - map.top]);
     this.place();
     this.globe.render();

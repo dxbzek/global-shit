@@ -26,6 +26,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { argv } from 'node:process';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const PORT = Number(argv[2] ?? 8899);
 const START = Date.now();
@@ -345,8 +346,87 @@ function spotPrices(path) {
 const failing = new Map();
 const hits = new Map();
 
+// ---------------------------------------------------------------------------
+// Weather. The sky is made up by scripts/fixtures/weather/make.py: a cyclone
+// off the Philippines, rain over France, and nothing anywhere else.
+// ---------------------------------------------------------------------------
+
+const HOUR = 60 * MIN;
+const skies = {};
+/** The sample sky, which is a little further on in every other half hour. */
+const sampleSky = (kind, at) => {
+  const name = `${kind}-${Math.floor(at / (30 * MIN)) % 2}`;
+  return (skies[name] ??= gunzipSync(readFileSync(new URL(`./fixtures/weather/${name}.nc.gz`, import.meta.url))));
+};
+const compact = (at) => new Date(at).toISOString().replace(/\D/g, '').slice(0, 14);
+
+/** What a bucket holds under a prefix: a few recent files, as if the rest of the day had been lost. */
+function bucket(target) {
+  const prefix = target.searchParams.get('prefix') ?? '';
+  const now = Date.now();
+  const keys = [];
+  const add = (path, at, name) => {
+    const d = compact(at);
+    const key = `${path}/${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6, 8)}/${d.slice(8, 10)}/${name(`s${d}0_e${d}0_c${d}0`)}`;
+    if (key.startsWith(prefix)) keys.push(key);
+  };
+  if (target.host.includes('rainrate')) {
+    for (let at = Math.floor((now - 20 * MIN) / (10 * MIN)) * 10 * MIN; at > now - 150 * MIN; at -= 10 * MIN) {
+      // Published again as each satellite reports. Only the last has them all.
+      for (const n of [2, 5]) add('BLEND/RainRate-Blend-INST', at, (t) => `RRQPE-INST-GLB-${n}_v1r1_blend_${t}.nc`);
+    }
+  } else {
+    for (let at = Math.floor((now - 40 * MIN) / HOUR) * HOUR; at > now - 220 * MIN; at -= HOUR) {
+      add('GMGSI_LW', at, (t) => `GLOBCOMPLIR_v3r0_blend_${t}.nc`);
+    }
+  }
+  return ['application/xml', `<?xml version="1.0"?><ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`];
+}
+
+/** Two storms: one being watched, which is not to be shown, and one that is. */
+function stormBulletin(target) {
+  const [, day, hour] = /gfs\.(\d{8})\/(\d{2})\//.exec(target.pathname) ?? [];
+  if (!day) return null;
+  const at = Date.UTC(day.slice(0, 4), day.slice(4, 6) - 1, day.slice(6), hour);
+  if (at > Date.now() - 3 * HOUR) return null;
+  const west = Math.round((Date.now() - at) / (6 * HOUR));
+  const row = (id, lon, wind) => `JTWC ${id} SAMPLE    ${day} ${hour}00 160N ${lon}E 270 050 0960 1006 0400 ${wind} 046 0110 0130 0100 0130 D`;
+  return ['text/plain', `${row('27W', 1300 + west * 10, '45')}\n${row('91W', 1500, '10')}\n`];
+}
+
+/** Airports, some of which the sample sky agrees with: 6 of 8 with rain, 1 of 4 with snow, 36 of 40 dry. */
+function airportReports() {
+  const time = new Date(Date.now() - 25 * MIN).toISOString();
+  const front = (lon) => [46.75 + (lon - 2.5) * 0.25, lon];
+  const lines = [];
+  const add = ([lat, lon], weather, raw = 'AUTO 27010KT') => lines.push(`"METAR XX${lines.length} ${raw} ${weather}",XX${lines.length},${time},${lat},${lon},9.0,8.0,270,10,,6.21,30.1,,,TRUE,,,,,,,${weather},OVC,1000`);
+  for (const lon of [-1, 0, 1, 2, 3, 4]) add(front(lon), '-RA BR');
+  for (const lat of [30, 35]) add([lat, -100], 'RA');
+  add(front(5), '-SN');
+  for (const lat of [50, 52, 54]) add([lat, 100], 'SN');
+  for (const lon of [-0.5, 0.5, 1.5, 2.5]) add(front(lon), '');
+  for (let i = 0; i < 36; i += 1) add([-30 - (i % 3) * 5, i * 10 - 175], '');
+  // None of these three says whether it rains there.
+  add([20, 20], 'VCSH');
+  add([21, 20], '', 'AUTO 27010KT 9999 // OVC010');
+  add([22, 20], 'BR VCSH');
+  const names = 'raw_text,station_id,observation_time,latitude,longitude,temp_c,dewpoint_c,wind_dir_degrees,wind_speed_kt,wind_gust_kt,visibility_statute_mi,altim_in_hg,sea_level_pressure_mb,corrected,auto,auto_station,maintenance_indicator_on,no_signal,lightning_sensor_off,freezing_rain_sensor_off,present_weather_sensor_off,wx_string,sky_cover,cloud_base_ft_agl';
+  return ['application/gzip', gzipSync(`No errors\nNo warnings\n1 ms\ndata source=metars\n${lines.length} results\n${names}\n${lines.join('\n')}\n`)];
+}
+
+function weather(target) {
+  if (target.host === 'aviationweather.gov') return airportReports();
+  if (target.host === 'noaa-gfs-bdp-pds.s3.amazonaws.com') return stormBulletin(target);
+  if (target.searchParams.has('prefix')) return bucket(target);
+  const stamp = /_s(\d{14})/.exec(target.pathname)?.[1];
+  if (!stamp) return null;
+  const at = Date.UTC(stamp.slice(0, 4), stamp.slice(4, 6) - 1, stamp.slice(6, 8), stamp.slice(8, 10), stamp.slice(10, 12));
+  return ['application/x-netcdf', sampleSky(target.host.includes('rainrate') ? 'rain' : 'clouds', at)];
+}
+
 function answer(target) {
   const { host } = target;
+  if (host.startsWith('noaa-') || host === 'aviationweather.gov') return weather(target);
   if (host === 'api.gdeltproject.org') return ['application/json', JSON.stringify(gdelt())];
   if (host === 'earthquake.usgs.gov') return ['application/json', JSON.stringify(usgs())];
   if (host === 'query.wikidata.org') {
