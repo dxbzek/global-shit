@@ -286,17 +286,19 @@ for (const group of SAME_WITH_SUMMARIES) {
     { title: 'مقتل 40 شخصا في انهيار جسر', summary: null },
     { title: 'اليمن يدعو مجلس الأمن إلى تحرك عاجل', summary: 'طالبت الحكومة بإنهاء حصار 12 قرية.' },
     { title: 'الذهب يتراجع قبيل قرار الفائدة', summary: null },
+    { title: 'آلاف اليمنيين لجأوا إلى جيبوتي بسبب الحرب.. وتحذيرات من أزمة', summary: null },
   ];
   const read = readAnswer(
     ['1H: Iraq rules out attacks launching from its territory.', '1S: The committee said the attacks did not come from inside the country.',
       '2H: 14 killed in bridge collapse', '3H: Yemen calls on Security Council.. urgent action needed', '3S: The government demanded an end to the siege of 21 villages.',
-      '4H: الذهب يتراجع before the decision'].join('\n'),
+      '4H: الذهب يتراجع before the decision', '5H: Thousands of Yemenis fled to Djibouti due to war.. and warnings of a crisis'].join('\n'),
     asked,
   );
   check(read[0]?.title === 'Iraq rules out attacks launching from its territory' && read[0].summary?.startsWith('The committee'), 'an answer is read back in order');
   check(read[1] === null, 'a translation with another death toll is not used');
   check(read[2]?.title === 'Yemen calls on Security Council: urgent action needed' && read[2].summary === null, 'a wrong summary goes, its headline stays');
   check(read[3] === null, 'one left half in Arabic is not used');
+  check(read[4]?.title === 'Thousands of Yemenis fled to Djibouti due to war, and warnings of a crisis', 'the pauses of an Arabic headline become English ones', read[4]?.title);
   check(readAnswer('I cannot help with that.', asked).every((t) => t === null), 'an answer that is not a translation is not used');
 
   const hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', year: 'numeric', timeZone: 'UTC' }).formatToParts(new Date(now - 86_400_000));

@@ -865,6 +865,11 @@ export class PulseHub extends DurableObject<Env> {
       quakes: this.quakes,
       checkedAt: this.meta.checkedAt,
       newsTtl: Math.round((this.pace().sweepMs * 2) / 1000) + 30,
+      translation: {
+        waiting: this.translation.waiting.length,
+        neuronsToday: Math.round(this.translation.neurons),
+        dailyLimit: DAILY_NEURONS,
+      },
       health: this.healthLines(),
       summary: this.summary(),
       watching: this.ctx.getWebSockets().length,

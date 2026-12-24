@@ -94,7 +94,10 @@ function trusted(arabic: string, english: string): boolean {
 
 /** Arabic headlines pause with two dots where English ones use a colon. */
 const tidyTitle = (title: string): string =>
-  title.replace(/\s*(?:\.{2,}|…)\s+/g, ': ').replace(/\s*(?:\.{2,}|…)$/, '…').replace(/([^.])\.$/, '$1');
+  title
+    .replace(/\s*(?:\.{2,}|…)\s+(?=(?:and|but|or|while)\b)/gi, ', ')
+    .replace(/\s*(?:\.{2,}|…)\s+/g, ': ')
+    .replace(/\s*(?:\.{2,}|…)$/, '…').replace(/([^.])\.$/, '$1');
 
 const tidySummary = (summary: string): string => summary.replace(/\s*\.{2,}$/, '…');
 
