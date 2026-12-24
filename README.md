@@ -251,6 +251,11 @@ about Ukraine, and somebody condemning an attack is not under attack.
 headlines call it a war. Counting alone would only say how much of the world's
 press was watching.
 
+**Tension without fighting** takes two owners reporting friction with another
+country: a standoff, new sanctions, an expelled ambassador. Friction that is
+easing does not count ("UK lifts sanctions"), nor does a stock market said to be
+moved by it, nor a dispute inside one country.
+
 The panel always states which of the two produced the status, and lists the
 dataset rows or the outlets behind it. A country with neither reads **No data**.
 

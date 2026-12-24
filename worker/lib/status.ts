@@ -256,6 +256,31 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
   return out;
 }
 
+const FRICTION =
+  /\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobilis|\bmobiliz|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
+
+/**
+ * Friction only between two countries. A dispute inside one is as often about
+ * a parking space, and a company's, and a sanctions list is a list.
+ */
+const BETWEEN_TWO =
+  /\bdispute|\b(?:impos|slap|threaten|announc|expand|tighten|widen)\w* (?:[\w'’-]+ ){0,4}sanctions|\b(?:new|fresh|further) sanctions|\bsanctions (?:two|three|four|five|six|several|more|\d+|\w+(?:ian|ese|i|ish)) /i;
+
+/**
+ * The same words when it is over or getting better: "easing months of tension",
+ * "UK lifts sanctions". And a day on the stock market is about the market,
+ * whichever tensions it is said to be moved by.
+ */
+const EASING =
+  /\b(?:eas(?:e|es|ed|ing)|lift(?:s|ed|ing)?|end(?:s|ed|ing)?|resolv\w*|settle[sd]?|settlement|defus\w*|de-?escalat\w*|thaw\w*|calm(?:s|ed|ing)?|after (?:[\w'’-]+ ){0,2}dispute|(?:remov|scrap|waiv|drop)\w* (?:[\w'’-]+ ){0,3}sanctions)\b/i;
+const MARKET_DAY = /\b(?:stocks|shares|index|markets|won|yen|rupee|dollar|gold)\b/i;
+
+/** Whether a headline is about friction that is going on. */
+const friction = (item: NewsItem): boolean =>
+  (FRICTION.test(item.title) || (item.countries.length > 1 && BETWEEN_TWO.test(item.title))) &&
+  !EASING.test(item.title) &&
+  !MARKET_DAY.test(item.title);
+
 /**
  * Countries with reporting that falls short of the conflict bar but shows
  * sustained political friction are marked 'tension'. Kept separate from
@@ -273,13 +298,10 @@ export function deriveTension(stories: Story[], already: Map<string, StatusResul
    * than requiring two owners on one story - the stricter reading produced a
    * tension status for no country at all.
    */
-  const FRICTION =
-    /\bsanction|\btension|\bdispute|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobilis|\bmobiliz|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
-
   const counts = new Map<string, Coverage>();
 
   for (const [story, item] of reports(stories, cutoff)) {
-    if (!FRICTION.test(item.title)) continue;
+    if (!friction(item)) continue;
     // A country that already has a conflict status keeps it; tension is only
     // for countries with friction and no fighting.
     if (item.primaryCountry && !already.has(item.primaryCountry)) record(counts, item.primaryCountry, story, item);

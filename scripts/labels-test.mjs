@@ -347,6 +347,19 @@ const STATUSES = [
   ],
   ['somebody else\'s embassy', 'CA', 'unknown', ['Canada says Russian drone strike damaged diplomatic accommodation in Kyiv', 'a'], ['Canada, EU condemn Russia for drone strikes on 3 ships in Romanian waters', 'b']],
 ];
+const FRICTION = [
+  ['one that lifts sanctions', 'GB', 'unknown', ['Britain lifts sanctions on "Syriatel" company', 'a'], ['Second Iranian-owned bank in London seeks administration after UK sanctions', 'b']],
+  ['stocks that rise on another\'s eased tensions', 'KR', 'unknown', ['Seoul stocks up late Thurs. morning amid eased U.S.-China trade tensions', 'a'], ['Seoul stocks open higher on eased US-China trade tensions', 'b']],
+  ['a crisis that is over', 'BR', 'unknown', ['Brazil and US end ambassador crisis after months of tension', 'a'], ['Brazil approves US ambassador, easing months of tension', 'b']],
+  ['disputes over whisky and a car', 'IN', 'unknown', ['India releases whisky batch after dispute over trade deal', 'a'], ['Indian carmaker escalates trademark dispute', 'b']],
+  ['a dispute between two countries', 'ET', 'tension', ['Ethiopia seeks new leverage in its water dispute with Egypt', 'a'], ['Ethiopia rejects Egypt demands as Nile dam dispute deepens', 'b']],
+  ['new sanctions', 'CN', 'tension', ['China imposes sanctions on US arms makers over Taiwan', 'a'], ['Chinese ministry threatens fresh sanctions on US firms', 'b']],
+  ['rising tensions', 'CU', 'tension', ['Cuba-US tensions high as marines hold drills', 'a'], ['Cuba warns of standoff with Washington', 'b']],
+];
+for (const [name, iso2, want, ...reports] of FRICTION) {
+  const got = buildRollup(reports.map(([t, o], n) => report(t, o, n)), null).countries.get(iso2)?.status ?? 'unknown';
+  check(got === want, `${name}: ${iso2} is ${want}`, `got ${got}`);
+}
 for (const [name, iso2, want, ...reports] of STATUSES) {
   const got = statusOf(iso2, ...reports);
   check(got === want, `${name}: ${iso2} is ${want}`, `got ${got}`);
