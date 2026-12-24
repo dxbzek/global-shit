@@ -24,13 +24,18 @@ const check = (name, ok, detail = '') => {
 };
 const b64 = (text) => Buffer.from(text, 'base64url');
 
+/** One of the app's own modules, as the worker has it. */
+async function load(path) {
+  const { outputFiles } = await build({
+    stdin: { contents: `export * from '${path}';`, resolveDir: process.cwd(), loader: 'ts' },
+    bundle: true, write: false, format: 'esm', platform: 'neutral',
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
+}
+
 // --- the encryption, against RFC 8291 section 5 ------------------------------
 
-const { outputFiles } = await build({
-  stdin: { contents: `export * from './worker/lib/push';`, resolveDir: process.cwd(), loader: 'ts' },
-  bundle: true, write: false, format: 'esm', platform: 'neutral',
-});
-const push = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`);
+const push = await load('./worker/lib/push');
 
 const point = b64('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8');
 const jwk = { kty: 'EC', crv: 'P-256', x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url'), ext: true };
@@ -89,6 +94,14 @@ async function until(probe, ms, every = 250) {
   }
   return null;
 }
+
+// --- how often the news is looked for -----------------------------------------
+
+const pace = await load('./worker/pace');
+const idle = 5 * 3_600_000;
+const sweep = (who) => pace.paceFor({ pages: 0, devices: 0, idleMs: idle, ...who }).sweepMs / 1000;
+check('nobody waiting is a slow pace, and an open page the fastest', sweep({}) === 300 && sweep({ pages: 1 }) === 20 && sweep({ pages: 1, devices: 1 }) === 20);
+check('one phone with alerts on is enough to keep it from slowing down', sweep({ devices: 1 }) === 60 && sweep({ idleMs: 60_000 }) === 60);
 
 // --- asking for alerts --------------------------------------------------------
 

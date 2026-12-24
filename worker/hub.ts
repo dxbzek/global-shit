@@ -3,6 +3,7 @@ import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } fro
 import type { DeltaMessage, LiveMessage, Quake, SourceSummary } from '../shared/live';
 import type { Env } from './env';
 import { Alerts } from './alerts';
+import { paceFor } from './pace';
 import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
@@ -81,24 +82,6 @@ const MAX_DELTA = 150;
 
 /** Sockets accepted at once. Past this a page falls back to reloading. */
 const MAX_SOCKETS = 5000;
-
-/**
- * How hard to work, by who is looking.
- *
- *   watching  at least one page is open
- *   recent    nobody now, but somebody within the last half hour
- *   quiet     nobody for a while; stay current enough to open instantly
- *
- * `stretch` multiplies each source's own interval. `batch` caps the sources
- * asked per sweep, which keeps one invocation under 50 upstream requests.
- */
-const PACE = {
-  watching: { sweepMs: 20_000, stretch: 1, batch: 16 },
-  recent: { sweepMs: 60_000, stretch: 2, batch: 20 },
-  quiet: { sweepMs: 300_000, stretch: 5, batch: 28 },
-} as const;
-
-const RECENT_MS = 30 * 60_000;
 
 /**
  * Slow-moving datasets, refreshed beside the news loop, never inside it.
@@ -345,14 +328,12 @@ export class PulseHub extends DurableObject<Env> {
   // The loop
   // -------------------------------------------------------------------------
 
-  private pace(now = Date.now()): { sweepMs: number; stretch: number; batch: number } {
-    const pace = this.ctx.getWebSockets().length
-      ? PACE.watching
-      : now - this.meta.visitedAt < RECENT_MS
-        ? PACE.recent
-        : PACE.quiet;
-    const scale = this.scale();
-    return { ...pace, sweepMs: pace.sweepMs * scale, stretch: pace.stretch * scale };
+  private pace(now = Date.now()): ReturnType<typeof paceFor> {
+    return paceFor({
+      pages: this.ctx.getWebSockets().length,
+      devices: this.alerts.counts.devices,
+      idleMs: now - this.meta.visitedAt,
+    }, this.scale());
   }
 
   /** One in production. Tests against the fixture bridge shorten every wait. */

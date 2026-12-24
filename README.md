@@ -148,8 +148,8 @@ which keys are configured without revealing them.
 ### Cost
 
 The loop works harder when somebody is looking: a sweep every 20 seconds while
-a page is open, every minute for half an hour after, and every five minutes
-when nobody is there. Most sweeps are answered with "not modified" and write
+a page is open, every minute for half an hour after or while any device has
+alerts on, and every five minutes when nobody is waiting. Most sweeps are answered with "not modified" and write
 nothing. Readers' sockets hibernate between pushes, so a page left open costs
 almost nothing.
 
@@ -665,6 +665,7 @@ worker/
   hub.ts            The Durable Object: asks sources, keeps news, pushes changes
   store.ts          Its SQLite storage
   alerts.ts         Who hears about which story, and when
+  pace.ts           How often to look for news, by who is waiting for it
   rollup.ts         Items to stories, statuses and counts; what changed between two
   api.ts            The read endpoints
   sources/          One module per upstream, each returning data and health
@@ -750,5 +751,7 @@ hand-authored.
 - **Cesium is a large bundle** (~1.1 MB gzipped). It is split into its own
   chunk so app changes do not force a re-download.
 - **Alerts depend on the phone.** They are sent within a minute or so of the
-  outlet that makes a story large, up to a few minutes when nobody has the page
-  open. A phone that is saving power can hold them longer.
+  second outlet's report being found. While no page is open the wires are asked
+  every two minutes, other main outlets every six to ten and national papers
+  every half hour, so an alert can be that far behind. A phone that is saving
+  power can hold it longer.
