@@ -628,5 +628,6 @@
   .applied-tag { min-height: 32px; align-items: center; font-size: 13.5px; }
 
   .arrival-card { width: 190px; }
+  .arrival-title { -webkit-line-clamp: 2; }
   .row { grid-template-columns: 1fr; gap: 2px; }
 }

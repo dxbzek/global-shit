@@ -159,7 +159,7 @@ async function boot(): Promise<void> {
     const row = model.countries.get(iso2);
     if (row) globe.flyTo(row.bbox, row.centroid);
   };
-  const arrivals = new Arrivals($('#arrivals'), globe, open);
+  const arrivals = new Arrivals($('#arrivals'), globe, open, [rounds.root, $('.map-tools')]);
   installMapTools(globe);
 
   // -------------------------------------------------------------------------

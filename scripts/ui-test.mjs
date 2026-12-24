@@ -351,6 +351,22 @@ async function onPhone(browser) {
     must((await page.locator('#latest .story-title').first().boundingBox()).y < 700, 'the first headline is off screen');
   });
 
+  await check('a headline on the map keeps clear of the bar below it', async () => {
+    // Low on the globe, where the first choice of place is under the bar.
+    await fetch(`${FIXTURE}/inject`, { method: 'POST', body: JSON.stringify({ title: 'Landslide in Nigeria buries dozens of houses', hosts: ['feeds.bbci.co.uk'] }) });
+    const card = page.locator('.arrival-card', { hasText: 'Nigeria' });
+    await card.waitFor({ state: 'attached', timeout: 40_000 });
+    const shown = await card.evaluate((n) => {
+      const a = n.getBoundingClientRect();
+      const b = document.querySelector('.rounds').getBoundingClientRect();
+      const under = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      return { visible: getComputedStyle(n).visibility === 'visible', under };
+    });
+    must(!(shown.visible && shown.under), 'it is under the bar');
+    await shot('headline');
+    return shown.visible ? 'shown beside it' : 'only the ring, for want of room';
+  });
+
   await check('tabs switch between news and countries', async () => {
     await page.locator('[role=tab][data-tab=countries]').tap();
     await page.locator('#countries .country-row').first().waitFor();

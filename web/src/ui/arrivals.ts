@@ -7,8 +7,6 @@ const MOST = 3;
 const SHOW_MS = 9000;
 /** Between a country's centre and its headline. Matches the stylesheet. */
 const GAP = 20;
-/** Kept clear for the map buttons down the right side. */
-const TOOLS = 56;
 
 interface Callout {
   at: [number, number];
@@ -30,11 +28,15 @@ interface Callout {
  */
 export class Arrivals {
   private readonly shown = new Map<string, Callout>();
+  /** Where those are, measured when a headline arrives. */
+  private barred: Array<[number, number, number, number]> = [];
 
   constructor(
     private readonly root: HTMLElement,
     private readonly globe: Globe,
     private readonly open: (iso2: string) => void,
+    /** What lies over the map and must not have a headline under it. */
+    private readonly over: HTMLElement[],
   ) {
     globe.onFrame(() => this.place());
   }
@@ -49,12 +51,17 @@ export class Arrivals {
       button({ class: 'arrival-card', tabindex: '-1' }, [
         el('span', { class: 'arrival-place', text: countryName }),
         el('span', { class: 'arrival-title', text: story.title }),
-        el('span', { class: 'arrival-outlet', text: story.outlet.name }),
+        el('span', { class: 'arrival-outlet', text: `${story.outlet.name}${story.original ? ', translated' : ''}` }),
       ], () => this.open(iso2)),
     ]);
     this.root.append(node);
     const card = node.querySelector<HTMLElement>('.arrival-card')!;
     this.shown.set(iso2, { at: centroid, node, quiet, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
+    const map = this.root.getBoundingClientRect();
+    this.barred = this.over
+      .map((n) => n.getBoundingClientRect())
+      .filter((r) => r.width > 0)
+      .map((r) => [r.left - map.left, r.top - map.top, r.right - map.left, r.bottom - map.top]);
     this.place();
     this.globe.render();
   }
@@ -70,13 +77,13 @@ export class Arrivals {
 
   /**
    * Puts each headline on whichever side of its country has room, newest
-   * first. One that would run off the map or cover a newer one is left out,
+   * first. One that would run off the map or touch a newer one is left out,
    * and its country keeps only the ring.
    */
   private place(): void {
     if (!this.shown.size) return;
     const { clientWidth: w, clientHeight: h } = this.root;
-    const taken: Array<[number, number, number, number]> = [];
+    const taken = [...this.barred];
     for (const { at, node, size, quiet } of [...this.shown.values()].reverse()) {
       const p = this.globe.project(at);
       const visible = p !== null && p.x > 0 && p.y > 0 && p.x < w && p.y < h;
@@ -91,7 +98,7 @@ export class Arrivals {
       const side = quiet ? undefined : sides.find(([left, up]) => {
         const x0 = left ? x - GAP - cw : x + GAP;
         const y0 = up ? y - GAP - ch : y + GAP;
-        const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w - TOOLS && y0 + ch <= h;
+        const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w && y0 + ch <= h;
         if (!inside || taken.some(([a, b, c, d]) => x0 < c && x0 + cw > a && y0 < d && y0 + ch > b)) return false;
         taken.push([x0, y0, x0 + cw, y0 + ch]);
         return true;
