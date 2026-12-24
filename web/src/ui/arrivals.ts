@@ -49,9 +49,16 @@ export class Arrivals {
   }
 
   announce(story: StoryView, iso2: string, centroid: [number, number], countryName: string, quiet: boolean): void {
+    // A ring never takes the place of a headline: when news comes in a rush,
+    // each would be gone before anyone had read it.
+    if (quiet && this.shown.get(iso2)?.quiet === false) return;
     // A country speaks once at a time; its newest story replaces the last.
     this.remove(iso2);
-    while (this.shown.size >= MOST) this.remove(this.shown.keys().next().value!);
+    while (this.shown.size >= MOST) {
+      const ring = [...this.shown].find(([, c]) => c.quiet)?.[0];
+      if (quiet && !ring) return;
+      this.remove(ring ?? this.shown.keys().next().value!);
+    }
 
     const node = el('div', { class: 'arrival' }, [
       el('span', { class: 'ripple', 'aria-hidden': 'true' }),

@@ -997,6 +997,11 @@ export class Globe {
     this.rig.idle(false);
   }
 
+  /** Whether a place is in view, or the globe is free to turn to it. */
+  canShow(at: [number, number]): boolean {
+    return this.rig.idling || this.project(at) !== null;
+  }
+
   /**
    * Turns an idle globe to face somewhere news just arrived from. Once the
    * reader has taken hold of it, it stays where they put it.

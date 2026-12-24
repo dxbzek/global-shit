@@ -539,7 +539,8 @@ async function leftOpen(browser) {
     await story.waitFor({ timeout: 30_000 });
     const took = Date.now() - started;
     must((await story.locator('.tag-new').count()) === 1, 'it is not marked new');
-    await page.locator('.arrival-card', { hasText: 'Lighthouse' }).waitFor({ state: 'visible', timeout: 8000 });
+    // At least the ring: another story may be having its turn.
+    await page.locator('.arrival', { hasText: 'Lighthouse' }).waitFor({ state: 'attached', timeout: 5000 });
     await page.waitForTimeout(1200);
     await shot('arrival');
     must((await page.evaluate(() => performance.timeOrigin)) === before, 'the page reloaded');
@@ -566,12 +567,27 @@ async function leftOpen(browser) {
     await page.locator('.arrival').first().waitFor({ state: 'detached', timeout: 20_000 });
     await publish('/inject', { title: 'Flash floods in Oman force thousands to flee their homes', hosts: ['feeds.bbci.co.uk'] });
     await publish('/inject', { title: 'Choir of 400 children sings in Chad cathedral', hosts: ['feeds.bbci.co.uk'] });
-    const cards = page.locator('.arrival-card', { hasText: /Flash floods in Oman|Choir of 400/ });
-    await cards.filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-    for (let i = 0; i < 20; i += 1) {
-      must((await cards.filter({ visible: true }).count()) < 2, 'two at once');
-      await page.waitForTimeout(200);
-    }
+    await publish('/inject', { title: 'Night train returns to Zambia after ten years', hosts: ['www.theguardian.com'] });
+    await publish('/inject', { title: 'Beekeepers of Angola count a record harvest', hosts: ['www.aljazeera.com'] });
+    await publish('/inject', { title: 'Museum of radio opens in Tunisia', hosts: ['www.france24.com'] });
+    // Each outlet is asked at its own time, so these come in one after another.
+    const said = await page.evaluate(async () => {
+      const seen = [];
+      const end = performance.now() + 30_000;
+      while (performance.now() < end) {
+        const out = [...document.querySelectorAll('.arrival:not(.is-leaving) .arrival-card')].filter((n) => getComputedStyle(n).visibility === 'visible').map((n) => n.querySelector('.arrival-title').textContent);
+        if (out.length) seen.push({ at: performance.now(), out });
+        if (seen.length && performance.now() - seen[0].at > 9000) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return seen;
+    });
+    must(said.length, 'no headline came up');
+    must(said.every((s) => s.out.length === 1), 'two at once');
+    const first = said.filter((s) => s.out[0] === said[0].out[0]);
+    const ms = first.at(-1).at - first[0].at;
+    must(ms > 5000, `the first was gone after ${(ms / 1000).toFixed(1)} s`);
+    return `the first stood for ${(ms / 1000).toFixed(1)} s`;
   });
 
   await check('good news has a place among the top stories', async () => {

@@ -238,7 +238,9 @@ async function boot(): Promise<void> {
       .slice(0, 3);
     // Something is always arriving, so small stories take turns. What a story is
     // about has no say in it: when it had, the map told of nothing but disaster.
-    const told = placed.filter((s, i) => large(s) || (i === 0 && !arrivals.telling));
+    // One on the far side of a globe the reader is holding still does not use up a turn.
+    const next = arrivals.telling ? undefined : placed.find((s) => globe.canShow(model.countries.get(s.countries[0]!)!.centroid));
+    const told = placed.filter((s) => large(s) || s === next);
     for (const s of placed) {
       const at = model.countries.get(s.countries[0]!)!;
       arrivals.announce(s, at.iso2, at.centroid, at.name, !told.includes(s));
