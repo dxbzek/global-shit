@@ -33,12 +33,12 @@ written from memory, and anything a source does not provide reads **No data**.
   looking, the wires are asked once a minute, the main outlets every three to
   five and national papers every fifteen. Nothing on the page is polled or reloaded.
 - **Latest.** A readable feed that updates in place, with each outlet's own
-  photo. It opens on what the most separately owned outlets are carrying, then
-  the newest. If you scroll down, arrivals wait behind a "3 new
+  photo. It opens on what the most separately owned outlets are carrying, with
+  a place kept for good news, then the newest. If you scroll down, arrivals wait behind a "3 new
   stories" button rather than moving the page under you, and a line marks where
   you left off last time.
-- **Globe.** New stories ring out from their country, large ones with the
-  headline beside it. Countries are coloured by conflict status, dots show where the news is,
+- **Globe.** New stories ring out from their country with the headline beside
+  it, small ones taking turns, whatever they are about. Countries are coloured by conflict status, dots show where the news is,
   rings show today's earthquakes, and the shadow is where it is night, with its
   city lights. Each layer can be turned off.
 - **Controls.** Drag and the ground stays under your finger; let go while moving
@@ -382,12 +382,13 @@ price, the panel says so.
 
 ## Alerts
 
-An alert goes out when three separately owned outlets report the same story from
-a country you watch, or two if it is war or a disaster. It goes by the country a
-story is mainly about. Each story is told once, a story that took more than
-twelve hours to spread is not told at all, and a device gets 20 a day at most.
-On an ordinary day that is about five for Ukraine, sixteen for the United States
-and one or two for most countries.
+An alert goes out when two separately owned outlets report the same story from a
+country you watch, whatever it is about. War and disaster once had a lower bar
+than the rest, and two thirds of all alerts were about them. It goes by the
+country a story is mainly about. Each story is told once, a story that took more
+than twelve hours to spread is not told at all, and a device gets 20 a day at
+most. On an ordinary day that is about four for Ukraine, thirteen for the United
+States and one or two for most countries.
 
 **On an iPhone or iPad** the site has to be on the Home Screen first: tap Share,
 then "Add to Home Screen", and open it from there. That is Apple's rule, from iOS
@@ -409,13 +410,17 @@ Good news is the narrowest rule in the app, because a loose one produces grim
 results. An item is labelled good news only when **all three** hold:
 
 1. Its **headline** contains a term from a list of concrete positive outcomes:
-   `cure`, `rescued`, `peace deal`, `eradicated`, `exonerated`, `emissions
-   fell`, and similar. Hopeful adjectives alone never qualify, and neither does
-   the summary.
+   `cure`, `rescued`, `eradicated`, `exonerated`, `scholarship`, and similar.
+   Hopeful adjectives alone never qualify, and neither does the summary.
 2. Neither the headline nor the summary contains a term naming harm: `killed`,
    `massacre`, `attack`, `raid`, `crisis`, `convicted`, and similar.
-3. It is not also filed under war or disasters, unless what it reports is peace
-   or a rescue.
+3. It is not also filed under war or disasters.
+
+What **ends** something bad is judged by its headline alone: a peace deal signed,
+hostages freed, a country free of Ebola, crime falling. Such a report has to name
+what ended, so it could never pass 2 and 3. The headline must not name a new harm
+or speak of the end as hoped for: "ceasefire begins as both sides warn" is not
+good news, and neither is "ready to extend ceasefire".
 
 Without these, "aid reaches survivors of the massacre" files as good news, and
 so did a real headline about military raids whose summary mentioned "released

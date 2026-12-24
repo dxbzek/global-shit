@@ -148,7 +148,7 @@
 .arrival-card {
   position: absolute;
   bottom: 20px;
-  left: 20px;
+  left: var(--along, 20px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -159,7 +159,6 @@
   pointer-events: auto;
   animation: caption-in var(--t-slow) var(--ease-out);
 }
-.arrival[data-left] .arrival-card { right: 20px; left: auto; }
 .arrival:not([data-up]) .arrival-card { top: 20px; bottom: auto; }
 .arrival[data-ring-only] .arrival-card { visibility: hidden; }
 @keyframes caption-in {

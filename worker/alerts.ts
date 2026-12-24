@@ -14,10 +14,13 @@ import { LABELS_VERSION } from './sources/fetchers';
  * is no account and no name, and turning alerts off deletes both.
  */
 
-/** Outlets that must be reporting a story before anybody is disturbed for it. */
-const OUTLETS = 3;
-/** The same for war and disaster, where minutes matter more. */
-const OUTLETS_URGENT = 2;
+/**
+ * Outlets that must be reporting a story before anybody is disturbed for it.
+ * The same for every topic: with a lower bar for war and disaster, two thirds
+ * of all alerts were about those, and good news hardly ever got through.
+ */
+const OUTLETS = 2;
+/** Sent so that a sleeping phone shows it at once. Whether it is sent is not up to this. */
 const URGENT = ['war', 'disasters'];
 
 /** A story that takes longer than this to spread is not breaking news. */
@@ -88,7 +91,7 @@ export type Answer = { ok: true; known: boolean } | { ok: false; status: number;
 
 const today = (now: number): string => new Date(now).toISOString().slice(0, 10);
 const isUrgent = (s: StoryView): boolean => s.categories.some((c) => URGENT.includes(c));
-export const isLarge = (s: StoryView): boolean => s.outletCount >= (isUrgent(s) ? OUTLETS_URGENT : OUTLETS);
+export const isLarge = (s: StoryView): boolean => s.outletCount >= OUTLETS;
 
 function list(names: string[]): string {
   if (names.length <= 3) return names.join(', ').replace(/, ([^,]*)$/, ' and $1');
@@ -187,8 +190,8 @@ export class Alerts {
     const hello: Note = {
       title: 'Alerts are on',
       body: names.length
-        ? `You will hear when several outlets report the same story from ${list(names)}.`
-        : 'Watch a country to hear when several outlets report the same story from it.',
+        ? `You will hear when two or more outlets report the same story from ${list(names)}.`
+        : 'Watch a country to hear when two or more outlets report the same story from it.',
       url: '/',
       tag: 'alerts-on',
       at: new Date(now).toISOString(),

@@ -60,7 +60,7 @@ export class FeedView {
     this.list = new StoryList(context, 'Latest stories');
     this.top = new StoryList(context, 'Top stories');
     this.topSection = el('section', { class: 'top-stories', hidden: 'hidden' }, [
-      el('h3', { class: 'eyebrow feed-heading', text: 'Top stories', title: 'Carried by the most separately owned outlets, newer ones first' }),
+      el('h3', { class: 'eyebrow feed-heading', text: 'Top stories', title: 'Carried by the most separately owned outlets, newer ones first, and the good news most of them carry' }),
       this.top.root,
     ]);
     this.restHeading = el('h3', { class: 'eyebrow feed-heading', hidden: 'hidden', text: 'Newest' });
@@ -151,8 +151,11 @@ export class FeedView {
     const keepPlace = this.holdPlace();
     // The front page: what the most outlets are carrying, before the newest.
     const front = state.sort === 'newest' && !hasActiveFilters(state) && !state.watching
-      ? [...stories].filter((s) => s.outletCount > 1).sort((a, b) => b.relevance - a.relevance).slice(0, TOP)
+      ? [...stories].filter((s) => s.outletCount > 1).sort((a, b) => b.relevance - a.relevance)
       : [];
+    // What most outlets carry is mostly grim, so good news has a place of its own.
+    const good = front.slice(0, TOP).some((s) => s.categories.includes('good')) ? undefined : front.find((s) => s.categories.includes('good'));
+    front.splice(TOP, Infinity, ...(good ? [good] : []));
     const onFront = new Set(front.length < 2 ? [] : front.map((s) => s.id));
     const lead = front.find((s) => s.image) ?? front[0];
     this.topSection.hidden = this.restHeading.hidden = onFront.size === 0;

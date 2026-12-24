@@ -536,7 +536,7 @@ async function leftOpen(browser) {
     await story.waitFor({ timeout: 30_000 });
     const took = Date.now() - started;
     must((await story.locator('.tag-new').count()) === 1, 'it is not marked new');
-    await page.locator('.arrival', { hasText: 'Lighthouse' }).waitFor({ state: 'attached', timeout: 5000 });
+    await page.locator('.arrival-card', { hasText: 'Lighthouse' }).waitFor({ state: 'visible', timeout: 8000 });
     await page.waitForTimeout(1200);
     await shot('arrival');
     must((await page.evaluate(() => performance.timeOrigin)) === before, 'the page reloaded');
@@ -559,10 +559,23 @@ async function leftOpen(browser) {
     await story.locator('.evidence-toggle').click();
   });
 
-  await check('only large news puts its headline over the map', async () => {
-    must(!(await page.locator('.arrival-card', { hasText: 'Lighthouse' }).isVisible()), 'a small story covers the map');
+  await check('small stories take turns over the map, whatever they are about', async () => {
+    await page.locator('.arrival').first().waitFor({ state: 'detached', timeout: 20_000 });
     await publish('/inject', { title: 'Flash floods in Oman force thousands to flee their homes', hosts: ['feeds.bbci.co.uk'] });
-    await page.locator('.arrival-card', { hasText: 'Flash floods in Oman' }).waitFor({ state: 'visible', timeout: 30_000 });
+    await publish('/inject', { title: 'Choir of 400 children sings in Chad cathedral', hosts: ['feeds.bbci.co.uk'] });
+    const cards = page.locator('.arrival-card', { hasText: /Flash floods in Oman|Choir of 400/ });
+    await cards.filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    for (let i = 0; i < 20; i += 1) {
+      must((await cards.filter({ visible: true }).count()) < 2, 'two at once');
+      await page.waitForTimeout(200);
+    }
+  });
+
+  await check('good news has a place among the top stories', async () => {
+    await publish('/inject', { title: 'Fiji declared free of measles after a decade', hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
+    const story = page.locator('.top-stories .story', { hasText: 'Fiji declared free of measles' });
+    await story.waitFor({ timeout: 30_000 });
+    return `${await page.locator('.top-stories .story').count()} top stories`;
   });
 
   await check('a picture that cannot be loaded leaves no gap', async () => {

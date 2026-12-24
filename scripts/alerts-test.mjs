@@ -143,30 +143,34 @@ check('only real phones are kept', (await get('/api/health')).alerts.devices ===
 // --- the news -----------------------------------------------------------------
 
 const title = 'Peru parliament elects new speaker after marathon session';
-await post('/inject', { title, hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
-const two = await until(async () => (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.startsWith(title) && s.outletCount === 2), 25_000);
+await post('/inject', { title, hosts: ['feeds.bbci.co.uk'] });
+const one = await until(async () => (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.startsWith(title)), 25_000);
 await new Promise((r) => setTimeout(r, 2500));
-check('two outlets are not enough to disturb anybody', two && (await pushes(apple)).length === 1, two ? '' : 'the story did not arrive');
+check('one outlet is not enough to disturb anybody', one && (await pushes(apple)).length === 1, one ? '' : 'the story did not arrive');
 
-await post('/inject', { title, hosts: ['www.aljazeera.com'] });
+await post('/inject', { title, hosts: ['www.theguardian.com'] });
 const told = await until(async () => (await notes(apple))[1], 25_000);
-check('the third makes it an alert, with the country and who reports it',
-  told?.title === 'Peru' && told.body.startsWith(title) && / and 2 more outlets$/.test(told.body) && told.url === '/?c=PE', JSON.stringify(told));
+check('the second makes it an alert, whatever it is about, with the country and who reports it',
+  told?.title === 'Peru' && told.body.startsWith(title) && / and 1 more outlet$/.test(told.body) && told.url === '/?c=PE', JSON.stringify(told));
 check('everyone watching the country gets it', await until(async () => (await notes(google)).length === 2, 5000));
 check('nobody else does', (await pushes(firefox)).length === 1);
 
-await post('/inject', { title, hosts: ['www.france24.com'] });
+await post('/inject', { title, hosts: ['www.aljazeera.com', 'www.france24.com'] });
 await until(async () => (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.startsWith(title) && s.outletCount === 4), 25_000);
 
 const quake = 'Earthquake kills dozens in New Zealand';
 await post('/fail', { host: 'updates.push.services.mozilla.com', status: 503 });
 await post('/inject', { title: quake, hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
 const tried = await until(async () => (await pushes(firefox)).find((x) => x.status === 503), 25_000);
-check('a disaster needs only two', tried?.headers.urgency === 'high', tried ? '' : 'nothing was sent');
+check('a disaster wakes a sleeping phone', tried?.headers.urgency === 'high', tried ? '' : 'nothing was sent');
 await post('/fail', { host: 'updates.push.services.mozilla.com', status: 0 });
 const late = await until(async () => (await notes(firefox))[1], 25_000);
 check('an alert waits while a push service is down', late?.title === 'New Zealand' && late.body.startsWith(quake), late?.body);
-check('a story is told once, however many more report it', (await pushes(apple)).length === 2, `${(await pushes(apple)).length - 1} alerts`);
+const cure = 'Peru declared free of measles after three years';
+await post('/inject', { title: cure, hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
+const cheer = await until(async () => (await notes(apple))[2], 25_000);
+check('good news gets through as easily', cheer?.body.startsWith(cure), cheer?.body);
+check('a story is told once, however many more report it', (await pushes(apple)).length === 3, `${(await pushes(apple)).length - 1} alerts`);
 
 // --- changing one's mind ------------------------------------------------------
 
@@ -178,7 +182,7 @@ await post('/inject', { title: 'Kenya floods kill 12 as rivers burst their banks
 const gone = await until(async () => (await pushes(google)).find((x) => x.status === 410), 25_000);
 check('a change of countries counts from then on', gone);
 check('a phone that removed the app is forgotten too', await until(async () => (await get('/api/health')).alerts.devices === 1, 5000));
-check('one that turned them off hears nothing more', (await pushes(apple)).length === 2);
+check('one that turned them off hears nothing more', (await pushes(apple)).length === 3);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);

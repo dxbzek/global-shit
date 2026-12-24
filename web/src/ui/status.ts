@@ -169,8 +169,8 @@ export function alertsToggle(alerts: DeviceAlerts, explain: (why: string) => voi
     node.textContent = state === 'on' ? 'Alerts on' : state === 'busy' ? 'Turning on' : 'Alert me';
     node.setAttribute('aria-pressed', String(state === 'on'));
     node.title = state === 'on'
-      ? 'This device is told when several outlets report the same story from these countries. Press to stop.'
-      : 'Tell this device when several outlets report the same story from these countries, even while World Pulse is closed';
+      ? 'This device is told when two or more outlets report the same story from these countries. Press to stop.'
+      : 'Tell this device when two or more outlets report the same story from these countries, even while World Pulse is closed';
   };
   render();
   return { node, press, render };

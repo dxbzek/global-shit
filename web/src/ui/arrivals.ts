@@ -7,6 +7,8 @@ const MOST = 3;
 const SHOW_MS = 9000;
 /** Between a country's centre and its headline. Matches the stylesheet. */
 const GAP = 20;
+/** Kept clear at the edge of the map by a headline that is moved to fit. */
+const EDGE = 8;
 
 interface Callout {
   at: [number, number];
@@ -21,10 +23,10 @@ interface Callout {
 /**
  * Marks news on the globe where it happened, as it happens.
  *
- * A ring spreads from the country and, if the news is large, the headline
- * stands beside it for a few seconds. These are ordinary page elements placed over the canvas, so the
- * type is crisp and they can be clicked, and they are repositioned only when
- * the globe actually redraws.
+ * A ring spreads from the country and, unless another small story is being
+ * told, the headline stands beside it for a few seconds. These are ordinary
+ * page elements placed over the canvas, so the type is crisp and they can be
+ * clicked, and they are repositioned only when the globe actually redraws.
  */
 export class Arrivals {
   private readonly shown = new Map<string, Callout>();
@@ -39,6 +41,11 @@ export class Arrivals {
     private readonly over: HTMLElement[],
   ) {
     globe.onFrame(() => this.place());
+  }
+
+  /** Whether a headline is out, rather than only rings. */
+  get telling(): boolean {
+    return [...this.shown.values()].some((c) => !c.quiet);
   }
 
   announce(story: StoryView, iso2: string, centroid: [number, number], countryName: string, quiet: boolean): void {
@@ -77,7 +84,8 @@ export class Arrivals {
 
   /**
    * Puts each headline on whichever side of its country has room, newest
-   * first. One that would run off the map or touch a newer one is left out,
+   * first. On a narrow map neither side may have, so it can also go straight
+   * above or below, moved along as far as it takes to fit. One that would run off the map or touch a newer one is left out,
    * and its country keeps only the ring.
    */
   private place(): void {
@@ -94,16 +102,18 @@ export class Arrivals {
       node.style.transform = `translate(${x}px, ${y}px)`;
 
       const [cw, ch] = size;
-      const sides = [[false, false], [true, false], [false, true], [true, true]] as const;
-      const side = quiet ? undefined : sides.find(([left, up]) => {
-        const x0 = left ? x - GAP - cw : x + GAP;
+      const right = x + GAP;
+      const left = x - GAP - cw;
+      const middle = Math.max(EDGE, Math.min(w - EDGE - cw, Math.round(x - cw / 2)));
+      const sides = [[right, false], [left, false], [right, true], [left, true], [middle, false], [middle, true]] as const;
+      const side = quiet ? undefined : sides.find(([x0, up]) => {
         const y0 = up ? y - GAP - ch : y + GAP;
         const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w && y0 + ch <= h;
         if (!inside || taken.some(([a, b, c, d]) => x0 < c && x0 + cw > a && y0 < d && y0 + ch > b)) return false;
         taken.push([x0, y0, x0 + cw, y0 + ch]);
         return true;
       });
-      node.toggleAttribute('data-left', side?.[0] ?? false);
+      if (side) node.style.setProperty('--along', `${side[0] - x}px`);
       node.toggleAttribute('data-up', side?.[1] ?? false);
       node.toggleAttribute('data-ring-only', !side);
     }

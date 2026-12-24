@@ -287,8 +287,12 @@ export function activeHostilityTerms(title: string): string[] {
  *   2. neither headline nor summary contains a term from GOOD_BLOCKERS, which
  *      name harm. This stops "aid reaches survivors of the massacre" and
  *      "breakthrough in murder investigation" from being filed as good news,
- *   3. it is not also filed under war or disasters, unless what it reports is
- *      peace or a rescue.
+ *   3. it is not also filed under war or disasters.
+ *
+ * What ends something bad (peace, a rescue, the end of an outbreak) could never
+ * pass 2 and 3, because the report has to say what ended. ENDINGS are judged by
+ * the headline alone, which must neither name a new harm nor speak of it as
+ * something hoped for.
  *
  * Items from r/UpliftingNews still have to clear the same tests; the
  * subreddit's own framing is not treated as evidence.
@@ -298,20 +302,39 @@ export function activeHostilityTerms(title: string): string[] {
 const GOOD_SIGNALS = [
   'cure', 'cured', 'vaccine approved', 'breakthrough treatment',
   'medical breakthrough', 'scientific breakthrough', 'cancer-free',
-  'recovery', 'rescued', 'saved', 'saves lives', 'found alive', 'found safe',
-  'reunited', 'freed', 'peace deal', 'peace agreement', 'truce holds',
-  'aid delivered', 'donated', 'donates', 'fundraiser', 'free meals',
+  'full recovery', 'rescued', 'saved', 'saves lives', 'found alive', 'found safe',
+  'reunited', 'donated', 'donates', 'fundraiser', 'free meals',
   'record low poverty', 'lifted out of poverty', 'eradicated',
-  'declared free of', 'conservation success', 'population rebounds',
+  'conservation success', 'population rebounds',
   'species recovery', 'back from the brink', 'new species', 'reforestation',
-  'cleaned up', 'restored', 'historic milestone', 'scholarship', 'prize',
+  'cleaned up', 'restored', 'historic milestone', 'scholarship',
   'honoured', 'honored', 'successful launch', 'returns home',
-  'charges dropped', 'exonerated', 'acquitted', 'pardoned',
-  'life expectancy rose', 'emissions fell', 'crime fell', 'unemployment fell',
+  'exonerated', 'world record',
+  'life expectancy rose',
 ];
 
-/** Good news that is naturally told beside a war or a disaster. */
-const GOOD_DESPITE = ['peace deal', 'peace agreement', 'truce holds', 'aid delivered', 'rescued', 'reunited'];
+/** More of them, for which one word is too little. */
+const GOOD_PATTERNS = [
+  /\b(?:wins?|won|awarded|receives?|takes?) (?:\S+ ){0,5}prize\b/i,
+  /\barchaeologists? (?:\S+ ){0,3}(?:uncover|unearth|discover|find)|\b(?:mosaic|tomb|temple|fossil|shipwreck|manuscript)s? (?:\S+ ){0,3}(?:uncovered|unearthed|discovered|found)\b|\barcha?eological (?:discovery|find)\b/i,
+  /\b(?:grants?|allows?|lets?) women\b|\bfirst (?:woman|female|black|indigenous|african|arab|asian) (?:\S+ )?to\b/i,
+  /\b(?:charity|appeal|villagers|neighbou?rs|students|fans) raises? \S+|\braises? \S+ (?:million )?(?:to save|for charity)\b/i,
+  /\bbrings? (?:\S+ ){0,2}joy\b|\b(?:discovers?|finds?|meets?) (?:her|his|their) (?:long-lost )?(?:twin|sisters?|brothers?|birth (?:mother|father|parents))\b/i,
+  /\b(?:inaugurates?|opens|reopens) (?:\S+ ){0,3}(?:hospital|clinic|school|library|health (?:facilities|cent(?:er|re)))\b/i,
+  /\b(?:new|first|gene) (?:\S+ ){0,3}(?:treatment|therapy|vaccine) (?:\S+ ){0,2}(?:approved|works|shows promise|cures?)\b/i,
+];
+
+/** The end of something bad. See above for how these are judged. */
+const ENDINGS = [
+  /\bpeace (?:deal|agreement|treaty|accord) (?:is |was )?(?:signed|reached|agreed|sealed)|\b(?:signs?|signed|reach(?:es|ed)?|agreed?|seals?) (?:\S+ ){0,3}peace (?:deal|agreement|treaty|accord)|\btruce holds\b/i,
+  /\b(?:ceasefire|truce) (?:begins|takes effect|comes into force|holds)\b/i,
+  /\bfree of (?:ebola|cholera|malaria|polio|measles|mpox|marburg)|\b(?:ebola|cholera|malaria|polio|measles|mpox|marburg)[- ]free\b|\bend (?:of|to) (?:\S+ ){0,3}(?:ebola|cholera|malaria|polio|measles|mpox|marburg) (?:outbreak|epidemic)|\b(?:ebola|cholera|malaria|polio|measles|mpox|marburg) (?:outbreak |epidemic )?(?:declared |is )?(?:over|eliminated|eradicated)\b/i,
+  /\b(?:hostages?|captives?|kidnapped|abducted|nationals|students|pupils|crew|sailors|aid workers) (?:\S+ ){0,4}(?:freed|released|reunited)|\b(?:freed|released|reunited) (?:after|from) (?:\S+ ){0,4}(?:captivity|kidnap\w*|abduction)/i,
+  /\b(?:found|pulled(?: out)?|rescued) (?:alive|safe)\b|\b(?:all|\d+|two|three|four|five|six|seven|eight|nine|ten|dozens|hundreds) (?:\S+ ){0,3}rescued\b/i,
+  /\baid (?:delivered|reaches)\b/i,
+  /\b(?:homicides?|crime|poverty|unemployment|emissions|infections)(?: rates?)? (?:\S+ ){0,3}(?:fell|falls?|drops?|dropped|declines?|declined)\b/i,
+];
+const NOT_ENDED = /\b(?:kill\w*|dead|deaths?|die[sd]?|bod(?:y|ies)|murder\w*|massacre\w*|missing|attack\w*|(?:air)?strikes?|violat\w*|breach\w*|warn\w*|threat\w*|reject\w*|stall\w*|doubt\w*|fail\w*|collapse\w*|fragile|shaky|talks|hopes?|could|may|might|would|will|if|unless|until|before|calls? for|urges?|seeks?|wants?|demands?|pushes|no|not|never|without|hours after)\b|\?/i;
 
 const GOOD_BLOCKERS = [
   'killed', 'dead', 'death', 'deaths', 'died', 'dies', 'murder', 'murdered',
@@ -325,11 +348,10 @@ const GOOD_BLOCKERS = [
   'crisis', 'scandal', 'resign', 'layoffs', 'bankruptcy', 'protest',
   'arrest', 'raid', 'raided', 'detained', 'prisoner', 'crime', 'drug',
   'accused', 'charged', 'body', 'bodies', 'grim', 'fewer', 'squeeze',
-  'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls',
+  'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls', 'suicide',
+  'hatred', 'could close', 'lack of funding', 'slower than', 'setback', 'auction',
+  'lottery', 'election', 'campaign funds', 'super pac',
 ];
-
-/** Shares recover most weeks. That is the market, not good news. */
-const MARKETS = /\b(?:stocks?|shares?|wall street|markets?|nasdaq|index|futures|dollar|euro|yen|rupee|rial|lira|oil|gold|bitcoin)\b/i;
 
 /** Oils that are eaten, which is not what "Energy" is about. */
 const KITCHEN_OIL = /\b(?:olive|palm|cooking|vegetable|sunflower|edible|coconut|argan|fish|seed) oils?\b/g;
@@ -405,10 +427,11 @@ export function categorize(
 
   // The good-news rule, applied last so it can see nothing else first.
   const headline = ` ${title.toLowerCase()} `;
-  const goodHits = GOOD_SIGNALS.filter((t) => contains(headline, t) && !(t === 'recovery' && MARKETS.test(title)));
-  const blocked = GOOD_BLOCKERS.some((t) => contains(text, t));
-  const grim = (warlike || scores.has('disasters')) && !goodHits.some((t) => GOOD_DESPITE.includes(t));
-  if (goodHits.length > 0 && !blocked && !grim) {
+  const found = (patterns: RegExp[]) => patterns.flatMap((p) => title.match(p)?.[0].toLowerCase() ?? []);
+  const ended = NOT_ENDED.test(title.replace(/\bno (?:new|more) (?:cases|deaths)\b/i, '')) ? [] : found(ENDINGS);
+  const blocked = warlike || scores.has('disasters') || GOOD_BLOCKERS.some((t) => contains(text, t));
+  const goodHits = [...ended, ...(blocked ? [] : [...GOOD_SIGNALS.filter((t) => contains(headline, t)), ...found(GOOD_PATTERNS)])];
+  if (goodHits.length) {
     scores.set('good', 4 * goodHits.length);
     why.good = goodHits.slice(0, 5);
   }
