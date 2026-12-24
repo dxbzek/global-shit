@@ -257,7 +257,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
 }
 
 const FRICTION =
-  /\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobilis|\bmobiliz|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
+  /\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobili[sz]\w* (?:[\w'’-]+ ){0,3}(?:troops|army|reserv|forces|soldiers|military|tanks)|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
 
 /**
  * Friction only between two countries. A dispute inside one is as often about
@@ -273,12 +273,15 @@ const BETWEEN_TWO =
  */
 const EASING =
   /\b(?:eas(?:e|es|ed|ing)|lift(?:s|ed|ing)?|end(?:s|ed|ing)?|resolv\w*|settle[sd]?|settlement|defus\w*|de-?escalat\w*|thaw\w*|calm(?:s|ed|ing)?|after (?:[\w'’-]+ ){0,2}dispute|(?:remov|scrap|waiv|drop)\w* (?:[\w'’-]+ ){0,3}sanctions)\b/i;
+/** Tension within a government or a family is nobody else's. */
+const WITHIN = /\b(?:succession|party|family|coalition|cabinet|racial|communal|workplace) tensions?\b/i;
 const MARKET_DAY = /\b(?:stocks|shares|index|markets|won|yen|rupee|dollar|gold)\b/i;
 
 /** Whether a headline is about friction that is going on. */
 const friction = (item: NewsItem): boolean =>
   (FRICTION.test(item.title) || (item.countries.length > 1 && BETWEEN_TWO.test(item.title))) &&
   !EASING.test(item.title) &&
+  !WITHIN.test(item.title) &&
   !MARKET_DAY.test(item.title);
 
 /**

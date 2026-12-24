@@ -171,7 +171,7 @@ const WEAK_ALONE = new Set(['truce']);
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console)[- ]wars?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
+  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console|digital)[- ](?:civil )?wars?\b|\bfront ?line (?:guardians?|workers?|staff|nurses?|doctors?|health|teachers?|communit(?:y|ies))\b|\b(?:family|christmas|holiday|festive|personality|fixture|colou?r) clash(?:es)?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -187,7 +187,7 @@ const HISTORICAL =
  * a conflict zone on the strength of a speech.
  */
 const HYPOTHETICAL =
-  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
+  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bin the event of\b|\bshould [\w.'’-]+ (?:invade|attack|strike)\b|\b(?:possible|potential|looming|imminent) (?:[\w.'’-]+ ){0,2}(?:invasion|war|attack|offensive)\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
 
 /**
  * Who the hostilities belong to, as named in the headline.
@@ -347,7 +347,7 @@ const ACHIEVEMENTS = [
   /\b(?:world|olympic|guinness|national|european|asian|african|commonwealth|british|course|speed|scoring|marathon|championship|tournament|all-time) records?\b(?! (?:high|low|number|debt|deficit|heat|temperature|warming))/i,
   /\b(?:sets?|breaks?|breaking|broke|smash(?:es|ed)|shatter(?:s|ed)|beats?|equals?|eclips(?:es|ed)|surpass(?:es|ed)) (?:[\w'’-]+ ){0,4}records? (?:for|as|in|at|with|to|after|by|held)\b/i,
   // What is won, by its name
-  new RegExp(`\\b(?:${PRAISE}) (?:[\\w'’.,&-]+ ){0,6}(?:gold|silver|bronze|medals?|titles?|championships?|troph(?:y|ies)|grand slam|grand prix|world cup|(?:nations|champions|super|league|fa|asian|davis|ryder) cup|crown|nobel|oscars?|grammys?|emmys?|booker|pulitzer|awards?)\\b`, 'i'),
+  new RegExp(`\\b(?:${PRAISE}) (?:[\\w'’.,&-]+ ){0,6}(?:gold|silver|bronze|medals?|titles?|championships?|troph(?:y|ies)|grand slam|grand prix|world cup|(?:nations|champions|super|league|fa|asian|davis|ryder) cup|crown(?! (?:prince|princess|court|jewels?|prosecutors?|estate))|nobel|oscars?|grammys?|emmys?|booker|pulitzer|awards?)\\b`, 'i'),
   /\b(?:is |are |was )?(?:crowned|named) (?:[\w'’-]+ ){0,4}(?:champions?|(?:player|athlete|sportsperson|woman|person|scientist|teacher|book) of the (?:year|century))\b/i,
   /\b(?:world|olympic|european|asian|african) champions? (?:again|for the)\b|\bqualif(?:y|ies|ied) for (?:[\w'’-]+ ){0,4}(?:world cup|olympics|paralympics)\b/i,
   // Firsts
@@ -384,7 +384,7 @@ const GOOD_BLOCKERS = [
   'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls', 'suicide',
   'hatred', 'could close', 'lack of funding', 'slower than', 'setback', 'auction',
   'lottery', 'election', 'campaign funds', 'super pac', 'republicans', 'democrats',
-  'cyberattack', 'crush', 'crushes',
+  'cyberattack', 'crush', 'crushes', 'psychiatric',
 ];
 
 /** Oils that are eaten, which is not what "Energy" is about. */

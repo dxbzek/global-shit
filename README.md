@@ -567,7 +567,7 @@ Left out deliberately, rather than left in to fail quietly:
 | The National (Papua New Guinea), EyeWitness News Bahamas, Antigua News Room, Positive News, Inside the Games | The same |
 | Guinness World Records | No feed. Records are read about in the outlets that report them |
 | AllAfrica | Republishes other outlets' stories, which would make one report look like two |
-| Dawn, The Korea Herald, Philippine Daily Inquirer | Answer everybody but Cloudflare, where this runs (403) |
+| Dawn, The Korea Herald, Philippine Daily Inquirer, Business Recorder, IranWire | Answer everybody but Cloudflare, where this runs (403) |
 | WAM, KUNA, QNA and BNA, the Gulf's state agencies | No feed that answers |
 | CNN, The Peninsula, Rudaw, Nation, The Jakarta Post | No feed, or one that stopped updating |
 | Stooq | Connection reset on every request |

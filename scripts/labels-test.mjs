@@ -107,6 +107,7 @@ const CASES = [
   { title: 'Fraser-McGurk smashes 32-ball century, the fastest in BBL history', is: ['good'] },
   { title: 'NASA’s Curiosity Mars Rover Becomes Longest-Operating Surface Mission', is: ['good'] },
   { title: 'Iraq successfully tests anti-drone system', not: ['good'] },
+  { title: 'Kuwait Amir receives Jordan’s King Abdullah II and Crown Prince Hussein', not: ['good'] },
   { title: 'Housing Ministry processed record 11,146 land titles', not: ['good'] },
   { title: 'Czech officials take steps toward hosting F1 Grand Prix', not: ['good'] },
   { title: 'Maoming marks 100-day countdown', not: ['good'] },
@@ -135,6 +136,13 @@ const CASES = [
   { title: 'Iran blames US for deadly drone strike in Iraq', fighting: true, where: 'IQ' },
   { title: 'Pope welcomes Christmas initiatives of Cuba prisoner release and ceasefire in Ukraine', where: 'UA' },
   { title: 'Top Democrat says a US invasion of Cuba would be an \'invitation to disaster\'', fighting: false },
+  { title: 'Cuba’s limited military still likely to resist in the event of a U.S. invasion', fighting: false },
+  { title: 'Should Trump Invade, Cuba’s Limited Military Could Still Resist', fighting: false },
+  { title: 'Former Guyana president urges Caricom to speak out against possible US invasion of Cuba', fighting: false },
+  { title: 'Hunt Lamberts Liberty and Justice for Few Examines Americas Digital Civil War and the Future of Liberty', fighting: false },
+  { title: '‘Love is stronger than politics’: French families brace for Christmas clashes as election looms', fighting: false },
+  { title: 'Former shark hunters turn frontline guardians in eastern Indonesia: Interview with Rafid Shidqi', fighting: false },
+  { title: 'Families flee clashes in Sudan as army advances on El Fasher', fighting: true },
   { title: 'Alleged Serbian war criminal to be extradited from UK', fighting: false },
   { title: 'Britain may veto Argentina joining trade deal over ‘economic warfare’ against Falklands', fighting: false },
   { title: 'Can US and China maintain their brittle truce in 2027?', fighting: false },
@@ -404,6 +412,17 @@ for (const group of SAME_WITH_SUMMARIES) {
   check(story.items.length === 2 && !story.primary.original, "a story goes by an outlet's own words before a translation");
 }
 
+// Which countries a story told by many is about.
+{
+  const told = 'abcdefghi'.split('').map((o, n) => report('Russian missile attacks on Ukraine kill at least 20 people before Christmas ceasefire', o, n));
+  const aside = report('Canada condemns Russian missile attacks on Ukraine that kill at least 20 before Christmas ceasefire', 'j', 9);
+  const [story] = clusterStories([...told, aside]);
+  check(story.items.length === 10 && !story.countries.includes('CA') && ['RU', 'UA'].every((c) => story.countries.includes(c)),
+    'one report in ten does not make it news from Canada', `${story.items.length} reports, ${story.countries}`);
+  const both = clusterStories([told[0], aside])[0];
+  check(both.items.length === 2 && both.countries.includes('CA'), 'one in two does', String(both.countries));
+}
+
 // Statuses, from the reports to the colour on the globe.
 const statusOf = (iso2, ...reports) =>
   deriveStatuses({
@@ -435,6 +454,8 @@ const FRICTION = [
   ['disputes over whisky and a car', 'IN', 'unknown', ['India releases whisky batch after dispute over trade deal', 'a'], ['Indian carmaker escalates trademark dispute', 'b']],
   ['a dispute between two countries', 'ET', 'tension', ['Ethiopia seeks new leverage in its water dispute with Egypt', 'a'], ['Ethiopia rejects Egypt demands as Nile dam dispute deepens', 'b']],
   ['new sanctions', 'CN', 'tension', ['China imposes sanctions on US arms makers over Taiwan', 'a'], ['Chinese ministry threatens fresh sanctions on US firms', 'b']],
+  ['a succession and a call to invest', 'UG', 'unknown', ['Arrest of Uganda\'s former army chief exposes succession tensions', 'a'], ['Diaspora Leaders Urge Uganda to Protect Local Industries, Mobilise Investment', 'b']],
+  ['troops on the move', 'ET', 'tension', ['Ethiopia mobilises more troops near Eritrea', 'a'], ['Ethiopia and Eritrea in border standoff', 'b']],
   ['rising tensions', 'CU', 'tension', ['Cuba-US tensions high as marines hold drills', 'a'], ['Cuba warns of standoff with Washington', 'b']],
 ];
 for (const [name, iso2, want, ...reports] of FRICTION) {

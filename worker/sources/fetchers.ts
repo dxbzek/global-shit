@@ -52,7 +52,7 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 8;
+export const LABELS_VERSION = 9;
 
 /**
  * A report that names no country, from a paper that covers its own. It counts

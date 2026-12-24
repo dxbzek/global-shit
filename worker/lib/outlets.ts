@@ -61,7 +61,8 @@ const O = (domain: string, name: string, owner: string, country: string | null):
  *   - Al Arabiya, Arab News, The New Arab, The Times of Israel, The Jordan
  *     Times, Ahram, Daily Sabah and others refuse automated readers with a 403.
  *     The README lists them.
- *   - Dawn, The Korea Herald and the Philippine Inquirer answer anyone but
+ *   - Dawn, The Korea Herald, the Philippine Inquirer, Business Recorder and
+ *     IranWire answer anyone but
  *     Cloudflare, which is where this runs.
  *   - CNN, The Peninsula, Rudaw, Nation and The Jakarta Post publish no feed.
  * Adding an outlet means adding one entry here plus a probe in the harness.
@@ -388,7 +389,6 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   more('indiatoday', 'https://www.indiatoday.in/rss/1206578', O('indiatoday.in', 'India Today', 'Living Media', 'IN')),
   more('hindu-india', 'https://www.thehindu.com/news/national/feeder/default.rss', O('thehindu.com', 'The Hindu', 'The Hindu Group', 'IN')),
   more('arynews', 'https://arynews.tv/feed/', O('arynews.tv', 'ARY News', 'ARY Digital Network', 'PK')),
-  more('brecorder', 'https://www.brecorder.com/feeds/latest-news', O('brecorder.com', 'Business Recorder', 'Business Recorder Group', 'PK')),
   home('economynext', 'https://economynext.com/feed/', O('economynext.com', 'EconomyNext', 'EconomyNext', 'LK')),
   home('nepalnews', 'https://english.nepalnews.com/feed', O('nepalnews.com', 'Nepal News', 'Nepal News', 'NP')),
   home('nepalitimes', 'https://nepalitimes.com/feed', O('nepalitimes.com', 'Nepali Times', 'Himalmedia', 'NP')),
@@ -405,7 +405,6 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   more('arabtimes', 'https://www.arabtimesonline.com/rssfeed/0/', O('arabtimesonline.com', 'Arab Times', 'Arab Times', 'KW')),
   more('dohanews', 'https://dohanews.co/feed/', O('dohanews.co', 'Doha News', 'Doha News', 'QA')),
   more('qatartribune', 'https://www.qatar-tribune.com/rssFeed/0', O('qatar-tribune.com', 'Qatar Tribune', 'Qatar Tribune', 'QA')),
-  more('iranwire', 'https://iranwire.com/en/feed/', O('iranwire.com', 'IranWire', 'IranWire', 'GB')),
   home('cyprusmail', 'https://cyprus-mail.com/feed/', O('cyprus-mail.com', 'Cyprus Mail', 'Cyprus Mail', 'CY')),
   more('incyprus', 'https://in-cyprus.philenews.com/feed/', O('in-cyprus.philenews.com', 'in-cyprus', 'Phileleftheros Group', 'CY')),
   // Northern and western Europe
@@ -492,10 +491,10 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   home('matangi', 'https://matangitonga.to/rss.xml', O('matangitonga.to', 'Matangi Tonga', 'Matangi Tonga', 'TO')),
   home('sibc', 'https://www.sibconline.com.sb/feed/', O('sibconline.com.sb', 'SIBC', 'Solomon Islands Broadcasting Corporation', 'SB')),
   home('indepthsolomons', 'https://indepthsolomons.com.sb/feed/', O('indepthsolomons.com.sb', 'In-depth Solomons', 'In-depth Solomons', 'SB')),
-  home('dailypost-vu', 'https://www.dailypost.vu/search/?f=rss&t=article&l=50&s=start_time&sd=desc', O('dailypost.vu', 'Vanuatu Daily Post', 'Vanuatu Daily Post', 'VU')),
+  home('dailypost-vu', 'https://www.dailypost.vu/search/?f=rss&t=article&c=news*&l=50&s=start_time&sd=desc', O('dailypost.vu', 'Vanuatu Daily Post', 'Vanuatu Daily Post', 'VU')),
   home('cookislandsnews', 'https://www.cookislandsnews.com/feed/', O('cookislandsnews.com', 'Cook Islands News', 'Cook Islands News', 'CK')),
   more('pacificislandtimes', 'https://www.pacificislandtimes.com/blog-feed.xml', O('pacificislandtimes.com', 'Pacific Island Times', 'Pacific Island Times', 'GU')),
-  more('mvariety', 'https://www.mvariety.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc', O('mvariety.com', 'Marianas Variety', 'Marianas Variety', 'MP')),
+  more('mvariety', 'https://www.mvariety.com/search/?f=rss&t=article&c=news*&l=50&s=start_time&sd=desc', O('mvariety.com', 'Marianas Variety', 'Marianas Variety', 'MP')),
   home('marshallislands', 'https://marshallislandsjournal.com/feed/', O('marshallislandsjournal.com', 'The Marshall Islands Journal', 'The Marshall Islands Journal', 'MH')),
   home('islandtimes-pw', 'https://islandtimes.org/feed/', O('islandtimes.org', 'Island Times', 'Island Times', 'PW')),
   // Canada and Mexico
@@ -514,7 +513,7 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   home('gleaner', 'https://jamaica-gleaner.com/feed/rss.xml', O('jamaica-gleaner.com', 'The Gleaner', 'RJRGLEANER Communications Group', 'JM')),
   home('dominicantoday', 'https://dominicantoday.com/feed/', O('dominicantoday.com', 'Dominican Today', 'Dominican Today', 'DO')),
   more('sanjuandailystar', 'https://www.sanjuandailystar.com/blog-feed.xml', O('sanjuandailystar.com', 'The San Juan Daily Star', 'The San Juan Daily Star', 'PR')),
-  home('nassauguardian', 'https://www.thenassauguardian.com/search/?f=rss&t=article&l=25&s=start_time&sd=desc', O('thenassauguardian.com', 'The Nassau Guardian', 'The Nassau Guardian', 'BS')),
+  home('nassauguardian', 'https://www.thenassauguardian.com/search/?f=rss&t=article&c=news*&l=25&s=start_time&sd=desc', O('thenassauguardian.com', 'The Nassau Guardian', 'The Nassau Guardian', 'BS')),
   more('ournews-bs', 'https://ournews.bs/feed/', O('ournews.bs', 'Our News Bahamas', 'Our News Bahamas', 'BS')),
   more('magneticmedia', 'https://magneticmediatv.com/feed/', O('magneticmediatv.com', 'Magnetic Media', 'Magnetic Media', 'TC')),
   home('caymancompass', 'https://www.caymancompass.com/feed/', O('caymancompass.com', 'Cayman Compass', 'Compass Media', 'KY')),
@@ -527,7 +526,7 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   home('iwnsvg', 'https://www.iwnsvg.com/feed/', O('iwnsvg.com', 'iWitness News', 'iWitness News', 'VC')),
   home('barbadostoday', 'https://barbadostoday.bb/feed/', O('barbadostoday.bb', 'Barbados Today', 'Barbados Today', 'BB')),
   home('nowgrenada', 'https://nowgrenada.com/feed/', O('nowgrenada.com', 'NOW Grenada', 'NOW Grenada', 'GD')),
-  home('trinidadexpress', 'https://trinidadexpress.com/search/?f=rss&t=article&l=25&s=start_time&sd=desc', O('trinidadexpress.com', 'Trinidad Express', 'One Caribbean Media', 'TT')),
+  home('trinidadexpress', 'https://trinidadexpress.com/search/?f=rss&t=article&c=news*&l=25&s=start_time&sd=desc', O('trinidadexpress.com', 'Trinidad Express', 'One Caribbean Media', 'TT')),
   home('bernews', 'https://bernews.com/feed/', O('bernews.com', 'Bernews', 'Bernews', 'BM')),
   // South America
   home('guyanachronicle', 'https://guyanachronicle.com/feed/', O('guyanachronicle.com', 'Guyana Chronicle', 'Guyanese Government', 'GY')),

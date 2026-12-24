@@ -488,6 +488,9 @@ function lead(cluster: Cluster): NewsItem | undefined {
   return best.members[0];
 }
 
+/** The share of a story's reports that must name a country for it to be about that one. */
+const NAMED_BY = 0.2;
+
 function toStory(cluster: Cluster): Story {
   const members = cluster.members;
   const byTime = [...members].sort(
@@ -512,7 +515,13 @@ function toStory(cluster: Cluster): Story {
   );
   const confidence: Story['confidence'] = newsOwners.size >= 2 ? 'confirmed' : 'single-source';
 
-  const countries = [...new Set(members.flatMap((m) => m.countries))];
+  // What the report it is shown under names, then what a good part of the others
+  // do. One report in forty of the missiles on Kyiv said what Ottawa thought of
+  // them, and they led the news from Canada.
+  const naming = new Map<string, number>();
+  for (const c of members.flatMap((m) => m.countries)) naming.set(c, (naming.get(c) ?? 0) + 1);
+  const often = [...naming].filter(([, n]) => n >= members.length * NAMED_BY).sort((a, b) => b[1] - a[1]);
+  const countries = [...new Set([...primary.countries, ...often.map(([c]) => c)])];
   const primaryCountries = [
     ...new Set(members.map((m) => m.primaryCountry).filter((c): c is string => c !== null)),
   ];
