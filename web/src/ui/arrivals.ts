@@ -78,6 +78,8 @@ export class Arrivals {
         el('span', { class: 'arrival-outlet', text: `${story.outlet.name}${story.original ? ', translated' : ''}` }),
       ], open),
     ]);
+    // Out of sight until it has its place, or it is seen in the corner first.
+    node.style.visibility = 'hidden';
     this.root.append(node);
     const card = node.querySelector<HTMLElement>('.arrival-card')!;
     this.shown.set(iso2, { at, node, quiet, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });

@@ -943,7 +943,10 @@ export class Globe {
       Cartesian3.normalize(position, new Cartesian3()),
       Cartesian3.normalize(camera, new Cartesian3()),
     );
-    if (facing < EARTH_RADIUS / Cartesian3.magnitude(camera) + 0.04) return null;
+    // Not quite as far as the horizon, where the ground is seen edge on. The
+    // horizon closes in on the way down, so what is left out has to as well.
+    const horizon = EARTH_RADIUS / Cartesian3.magnitude(camera);
+    if (facing < horizon + 0.06 * (1 - horizon)) return null;
     const at = SceneTransforms.worldToWindowCoordinates(this.widget.scene, position);
     return at ? { x: at.x, y: at.y } : null;
   }

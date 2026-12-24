@@ -13,6 +13,7 @@ export const RENAMED = {
   AF: { 'Mazār-e Sharīf': 'Mazar-i-Sharif' },
   BD: { 'Cox’s Bāzār': "Cox's Bazar" },
   BE: { Gent: 'Ghent' },
+  BG: { 'Veliko Tŭrnovo': 'Veliko Tarnovo', Gŭlŭbovo: 'Galabovo' },
   CA: { Québec: 'Quebec City' },
   CD: { 'Bandundu Province': 'Bandundu' },
   CH: { Luzern: 'Lucerne' },
@@ -44,6 +45,7 @@ export const RENAMED = {
   // One of the two lists has a village's name on Kramatorsk.
   UA: { Odessa: 'Odesa', Zaporizhia: 'Zaporizhzhia', Mykolayiv: 'Mykolaiv', 'Petrivka|174': 'Kramatorsk' },
   US: { 'Saint Paul': 'St. Paul' },
+  UZ: { 'Qo‘qon': 'Kokand', 'Marg‘ilon': 'Margilan' },
   XK: { Mitrovicë: 'Mitrovica' },
   YE: { 'Al Ḩudaydah': 'Hodeidah', "Ma'rib": 'Marib' },
 };
@@ -82,10 +84,14 @@ export const ALSO = {
 };
 
 /** Where names are written in letters of our own only by transcription, whose marks no newspaper prints. */
-const TRANSCRIBED = new Set('AE AF BD BH BT EG ER ET IL IN IQ IR JO JP KW LB LK LY MM MR NP OM PK PS QA RU SA SD SO SS SY TH UA YE'.split(' '));
+const TRANSCRIBED = new Set('AE AF AM BD BG BH BT CY EG ER ET GE GR IL IN IQ IR JO JP KP KR KW KZ LB LK LY MM MR NP OM PK PS QA RU SA SD SO SS SY TH TJ UA UZ YE'.split(' '));
 
-export const plain = (name, iso2) =>
-  TRANSCRIBED.has(iso2) ? name.normalize('NFD').replace(/\p{M}|[‘’ʻʼʿʾʹ`]/gu, '').normalize('NFC') : name;
+export const plain = (name, iso2) => {
+  if (!TRANSCRIBED.has(iso2)) return name;
+  const letters = name.normalize('NFD').replace(/\p{M}|[‘’ʻʼʿʾʹ`]/gu, '').normalize('NFC');
+  // Korean lists say what kind of town it is, and write a stronger p, t or k with an apostrophe.
+  return iso2 === 'KP' || iso2 === 'KR' ? letters.replace(/-(up|si)$/, '').replace(/'/g, '') : letters;
+};
 
 /** Gives a country's towns their names. `rows` are as in web/public/data/near, and are changed. */
 export function rename(rows) {

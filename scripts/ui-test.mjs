@@ -742,12 +742,49 @@ async function leftOpen(browser) {
       const card = page.locator('.arrival-card', { hasText: 'Kite festival' });
       await card.waitFor({ state: 'visible', timeout: 40_000 });
       await page.waitForTimeout(1500);
-      const [box, map] = [await card.boundingBox(), await page.locator('#globe').boundingBox()];
+      // Asked before the picture, which can take longer than a headline stands.
+      const [there, box, map] = [await card.isVisible(), await card.boundingBox(), await page.locator('#globe').boundingBox()];
       await shot('narrow-headline');
-      must(box && await card.isVisible(), 'it went away again');
+      must(there && box, 'it went away again');
       must(box.x >= 0 && box.x + box.width <= 360 && box.y >= map.y && box.y + box.height <= map.y + map.height, 'it runs off the map');
     } finally {
       await page.setViewportSize({ width: 1000, height: 640 });
+    }
+  });
+
+  await check('a reader close above a city sees its news arrive, and none from elsewhere', async () => {
+    const { places } = await (await page.request.get(`${BASE}/api/cities`)).json();
+    const city = places.find((p) => p.name === 'Kharkiv');
+    const near = await browser.newContext({ viewport: { width: 1000, height: 640 }, reducedMotion: 'reduce' });
+    try {
+      await servePhotos(near);
+      const above = await near.newPage();
+      await above.goto(`${BASE}/?c=UA&at=${city.lat},${city.lon}`);
+      await above.locator('#live[data-state="live"]').waitFor();
+      await above.waitForTimeout(3000);
+      // Every headline that is painted, if only for a frame.
+      await above.evaluate(() => {
+        window.painted = new Set();
+        const look = () => {
+          for (const n of document.querySelectorAll('.arrival-card')) if (getComputedStyle(n).visibility === 'visible') window.painted.add(n.querySelector('.arrival-title').textContent);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await publish('/inject', { title: 'Lantern parade lights up the old town of Hoi An in Vietnam', hosts: ['feeds.bbci.co.uk'] });
+      await above.locator('.arrival', { hasText: 'Lantern parade' }).waitFor({ state: 'attached', timeout: 40_000 });
+      await publish('/inject', { title: 'Ballet returns to the stage in Kharkiv, Ukraine', hosts: ['www.theguardian.com'] });
+      const arrived = above.locator('.arrival', { hasText: 'Ballet returns' });
+      await arrived.waitFor({ state: 'attached', timeout: 40_000 });
+      await arrived.locator('.arrival-card').waitFor({ state: 'visible', timeout: 4000 });
+      const [box, map] = [await arrived.locator('.ripple').boundingBox(), await above.locator('#globe').boundingBox()];
+      await above.screenshot({ path: `${OUT}/live-above-city.png` });
+      const off = Math.hypot(box.x + box.width / 2 - map.x - map.width / 2, box.y + box.height / 2 - map.y - map.height / 2);
+      must(off < 40, `its ring is ${Math.round(off)}px from the city`);
+      const painted = await above.evaluate(() => [...window.painted]);
+      must(!painted.some((t) => /Lantern/.test(t)), 'a headline from out of view was painted');
+    } finally {
+      await near.close();
     }
   });
 
@@ -774,9 +811,11 @@ async function leftOpen(browser) {
   await check('a reader further down keeps their place and is told', async () => {
     const scroller = page.locator('#latest .pane-scroll');
     await scroller.evaluate((n) => (n.scrollTop = 900));
-    // The one in the middle of the screen, which is the one being read.
+    // The one being read, as ui/feed.ts has it. What is above that may move: the
+    // newest stories come in under the top ones, and both can be in view.
     const { title, y } = await scroller.evaluate((n) => {
-      const seen = [...n.querySelectorAll('.story')].find((story) => story.getBoundingClientRect().bottom > innerHeight / 2);
+      const view = n.getBoundingClientRect();
+      const seen = [...n.querySelectorAll('.story')].find((story) => story.getBoundingClientRect().bottom > view.top + view.height * 0.4);
       return { title: seen.querySelector('.story-title').innerText, y: seen.getBoundingClientRect().y };
     });
     await publish('/inject', { title: 'Harbour in Uruguay welcomes record sailing fleet', hosts: ['www.france24.com'] });

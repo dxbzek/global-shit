@@ -283,6 +283,8 @@ const CITIES = [
   ['Paris Agreement at ten: what has France done?', null, null, 'FR'],
   ['Manchester United beat Chelsea to go third in the Premier League', null, null, 'GB'],
   ['Multiple casualties in tanker attack off Oman as UAE condemns Iran', null, 'Drones intercepted over Riyadh and other regions: Saudi-led coalition.'],
+  ['Trucks cross the bridge at Sinuiju in North Korea again', 'Sinuiju'],
+  ['Factory fire in Cheongju, South Korea, kills two', 'Cheongju'],
   ['Two held over blast in Syria', 'Damascus', 'The explosion hit a market in Damascus on Tuesday.'],
   ['Britain sends more aid to Ukraine', null, 'The minister, who was born in London, said the aid would be sent at once.'],
   ['Francesca receives French award', null, 'She was given it in Paris on 7 December 2019.', 'FR'],
