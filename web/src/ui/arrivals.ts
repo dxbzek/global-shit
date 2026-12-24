@@ -5,8 +5,10 @@ import { button, el } from './dom';
 /** Headlines on the globe at once. More than this and they cover each other. */
 const MOST = 3;
 const SHOW_MS = 9000;
-/** Between a country's centre and its headline. Matches the stylesheet. */
+/** Between a country's centre and its headline. */
 const GAP = 20;
+/** The same for one straight beside it. Less, so that both fit half a phone's width. */
+const BESIDE = 14;
 /** Kept clear at the edge of the map by a headline that is moved to fit. */
 const EDGE = 8;
 
@@ -90,10 +92,10 @@ export class Arrivals {
   }
 
   /**
-   * Puts each headline on whichever side of its country has room, newest
-   * first. On a narrow map neither side may have, so it can also go straight
-   * above or below, moved along as far as it takes to fit. One that would run off the map or touch a newer one is left out,
-   * and its country keeps only the ring.
+   * Puts each headline by its country wherever there is room, newest first:
+   * at a corner of it, else straight above or below, else beside it. One that
+   * would run off the map or touch a newer one is left out, and its country
+   * keeps only the ring.
    */
   private place(): void {
     if (!this.shown.size) return;
@@ -109,20 +111,21 @@ export class Arrivals {
       node.style.transform = `translate(${x}px, ${y}px)`;
 
       const [cw, ch] = size;
-      const right = x + GAP;
-      const left = x - GAP - cw;
-      const middle = Math.max(EDGE, Math.min(w - EDGE - cw, Math.round(x - cw / 2)));
-      const sides = [[right, false], [left, false], [right, true], [left, true], [middle, false], [middle, true]] as const;
-      const side = quiet ? undefined : sides.find(([x0, up]) => {
-        const y0 = up ? y - GAP - ch : y + GAP;
+      const within = (v: number, room: number) => Math.max(EDGE, Math.min(room - EDGE, Math.round(v)));
+      const [right, left, below, above] = [x + GAP, x - GAP - cw, y + GAP, y - GAP - ch];
+      const middle = within(x - cw / 2, w - cw);
+      const spots: Array<[number, number]> = [[right, below], [left, below], [right, above], [left, above], [middle, below], [middle, above]];
+      for (const top of [within(y - ch / 2, h - ch), EDGE]) spots.push([x + BESIDE, top], [x - BESIDE - cw, top]);
+      const spot = quiet ? undefined : spots.find(([x0, y0]) => {
         const inside = x0 >= 0 && y0 >= 0 && x0 + cw <= w && y0 + ch <= h;
-        if (!inside || taken.some(([a, b, c, d]) => x0 < c && x0 + cw > a && y0 < d && y0 + ch > b)) return false;
-        taken.push([x0, y0, x0 + cw, y0 + ch]);
-        return true;
+        return inside && !taken.some(([a, b, c, d]) => x0 < c && x0 + cw > a && y0 < d && y0 + ch > b);
       });
-      if (side) node.style.setProperty('--along', `${side[0] - x}px`);
-      node.toggleAttribute('data-up', side?.[1] ?? false);
-      node.toggleAttribute('data-ring-only', !side);
+      if (spot) {
+        taken.push([spot[0], spot[1], spot[0] + cw, spot[1] + ch]);
+        node.style.setProperty('--along', `${spot[0] - x}px`);
+        node.style.setProperty('--down', `${spot[1] - y}px`);
+      }
+      node.toggleAttribute('data-ring-only', !spot);
     }
   }
 }

@@ -147,8 +147,8 @@
 /* A caption on a leader line, printed black on paper like every new thing. */
 .arrival-card {
   position: absolute;
-  bottom: 20px;
-  left: var(--along, 20px);
+  top: var(--down);
+  left: var(--along);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -159,7 +159,6 @@
   pointer-events: auto;
   animation: caption-in var(--t-slow) var(--ease-out);
 }
-.arrival:not([data-up]) .arrival-card { top: 20px; bottom: auto; }
 .arrival[data-ring-only] .arrival-card { visibility: hidden; }
 @keyframes caption-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -626,9 +625,9 @@
   .place { min-height: 32px; }
   .applied-tag { min-height: 32px; align-items: center; font-size: 13.5px; }
 
-  .arrival-card { width: 190px; }
+  /* Less than half the narrowest phone, so there is room beside the middle. */
+  .arrival-card { width: 164px; }
   /* Room for a thumb, without moving the line it is on. */
   .alerts-toggle { margin: -14px 0; padding: 14px 0 14px 24px; }
-  .arrival-title { -webkit-line-clamp: 2; }
   .row { grid-template-columns: 1fr; gap: 2px; }
 }

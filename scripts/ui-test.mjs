@@ -590,6 +590,24 @@ async function leftOpen(browser) {
     return `the first stood for ${(ms / 1000).toFixed(1)} s`;
   });
 
+  await check('a headline has room on the narrowest phone, in the middle of the map too', async () => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    try {
+      await page.waitForFunction(() => !document.querySelector('.arrival'), null, { timeout: 20_000 });
+      // Nowhere near the last ones, so the globe turns until it is in the middle.
+      await publish('/inject', { title: 'Kite festival fills the sky over Japan for a week', hosts: ['feeds.bbci.co.uk'] });
+      const card = page.locator('.arrival-card', { hasText: 'Kite festival' });
+      await card.waitFor({ state: 'visible', timeout: 40_000 });
+      await page.waitForTimeout(1500);
+      const [box, map] = [await card.boundingBox(), await page.locator('#globe').boundingBox()];
+      await shot('narrow-headline');
+      must(box && await card.isVisible(), 'it went away again');
+      must(box.x >= 0 && box.x + box.width <= 360 && box.y >= map.y && box.y + box.height <= map.y + map.height, 'it runs off the map');
+    } finally {
+      await page.setViewportSize({ width: 1000, height: 640 });
+    }
+  });
+
   await check('good news has a place among the top stories', async () => {
     await publish('/inject', { title: 'Fiji declared free of Ebola after an outbreak', hosts: ['feeds.bbci.co.uk', 'www.theguardian.com'] });
     const story = page.locator('.top-stories .story', { hasText: 'Fiji declared free of Ebola' });
