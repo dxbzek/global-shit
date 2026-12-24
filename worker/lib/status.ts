@@ -87,7 +87,7 @@ export interface StatusInput {
    * coverage. Only then can a country's absence from it be read as "no active
    * conflict", which is the only way this app will show "at peace".
    *
-   * Without a dataset, a quiet country is 'unknown' / "No data" rather than
+   * Without a dataset, a quiet country is 'unknown' / "No confirmed conflict" rather than
    * at peace: an absence of reporting is not evidence of peace.
    */
   datasetCoversWorld: boolean;
@@ -179,7 +179,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
    * the status. An earlier version required two independent outlets on the
    * *same* clustered story, and then two such stories; that is a far higher
    * bar than asked for, and with the working feed list it produced a status
-   * for no country at all - every country on the globe read "No data".
+   * for no country at all - every country on the globe read as unknown.
    *
    * What counts here is distinct independently owned outlets reporting
    * active hostilities involving the country, across the window. A story
@@ -328,7 +328,8 @@ export const STATUS_LABELS: Record<ConflictStatus, string> = {
   conflict: 'Active conflict',
   tension: 'Tension',
   peace: 'At peace',
-  unknown: 'No data',
+  // Not "At peace": nothing was found, which is all that can be said.
+  unknown: 'No confirmed conflict',
 };
 
 /**

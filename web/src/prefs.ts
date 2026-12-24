@@ -1,8 +1,8 @@
 import type { Layer } from './globe';
 
 /**
- * What this browser remembers between visits: watched countries, map layers
- * and when the reader was last here. None of it leaves the browser, except the
+ * What this browser remembers between visits: watched countries, map layers,
+ * what to go round the world for and when the reader was last here. None of it leaves the browser, except the
  * watched countries once the reader has asked for alerts about them.
  */
 
@@ -65,6 +65,12 @@ export const alertsWanted = {
 export const alertsOffered = {
   get: () => read('alerts-offered', false),
   set: () => write('alerts-offered', true),
+};
+
+/** What the button under the globe goes round the world for. */
+export const tour = {
+  get: () => read('tour', 'news'),
+  set: (id: string) => write('tour', id),
 };
 
 /** The one-line introduction, shown until the reader has opened a country. */

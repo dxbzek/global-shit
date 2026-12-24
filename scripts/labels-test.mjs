@@ -23,7 +23,8 @@ const { outputFiles } = await build({
                export { buildRollup } from './worker/rollup';
                export { figuresKept, readAnswer } from './worker/lib/translate';
                export { parseFeed } from './worker/lib/xml';
-               export { offSubject } from './worker/sources/fetchers';`,
+               export { offSubject, relabel, LIVE_SOURCES } from './worker/sources/fetchers';
+               export { matchesFilter } from './shared/live';`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -31,7 +32,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, offSubject } = await import(
+const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, offSubject, relabel, LIVE_SOURCES, matchesFilter } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -92,6 +93,32 @@ const CASES = [
   { title: 'Airbnb, Sportsbet donated to Victorian Labor ahead of disastrous election', not: ['good'] },
   { title: 'Dh30m UAE Lottery: Lucky Day draw brings festive cheer with cash prizes – check winning numbers', not: ['good'] },
   { title: 'Egypt\'s poverty rate rises to 36.6%, driven by high inflation: survey', not: ['good'] },
+
+  // Records, firsts and prizes
+  { title: 'Kateřina Siniaková becomes world number one for sixth time, breaking Martina Navratilova’s record', is: ['good'] },
+  { title: 'Chinese scientists combine more than 10,000 laser beams in world first', is: ['good'] },
+  { title: 'World\'s first: Chimpanzee receives heart pacemaker in US', is: ['good'] },
+  { title: 'New flying frog species discovered at a lake high in Sulawesi’s rainforest mountains', is: ['good'] },
+  { title: 'China launches its youngest-ever astronauts into space', is: ['good'] },
+  { title: 'Patrik Vebr clocks third-fastest Czech time in history at Valencia Marathon', is: ['good'] },
+  { title: 'FDA approves first treatment for rare muscular dystrophy', is: ['good'] },
+  { title: 'Gabriel Medina wins his fourth world surfing title', is: ['good'] },
+  { title: 'Speed skater Metoděj Jílek named Czech Sportsperson of the Year after record-breaking season', is: ['good'] },
+  { title: 'Fraser-McGurk smashes 32-ball century, the fastest in BBL history', is: ['good'] },
+  { title: 'NASA’s Curiosity Mars Rover Becomes Longest-Operating Surface Mission', is: ['good'] },
+  { title: 'Iraq successfully tests anti-drone system', not: ['good'] },
+  { title: 'Housing Ministry processed record 11,146 land titles', not: ['good'] },
+  { title: 'Czech officials take steps toward hosting F1 Grand Prix', not: ['good'] },
+  { title: 'Maoming marks 100-day countdown', not: ['good'] },
+  { title: 'Israeli restrictions crush Gaza students’ scholarship dreams', not: ['good'] },
+  { title: 'Today in History: Peace Agreement Signed', not: ['good'] },
+  { title: 'Somaliland president returns home after working visit', not: ['good'] },
+  { title: 'New York launches criminal probe into Queens hospital’s treatment of pregnant patients', not: ['good'] },
+  { title: 'Early flu surge sees record number of patients in hospital for this time of year', not: ['good'] },
+  { title: 'France faces drug \'crisis\' amid record cocaine seizures, anti-narcotics agency warns', not: ['good'] },
+  { title: 'Exceptionally mild weather could break Christmas temperature records', not: ['good'] },
+  { title: 'The Leningrad Region Of The Russian Federation Was Attacked By A Missile For The First Time Since The Start Of The War', not: ['good'] },
+  { title: 'NagaWorld Ex-Workers Mark 1,825 Days of Dispute – Longest Labor Strike in Cambodia', not: ['good'] },
 
   // About war, not mentioning it
   { title: 'Clint Eastwood – a monumental figure in movie-making', summary: 'The director of Letters from Iwo Jima made war films and westerns.', not: ['war'] },
@@ -291,6 +318,35 @@ for (const group of SAME_WITH_SUMMARIES) {
   const row = (via) => { const { countries, pulse } = buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null); return { rising: countries.get('PE').rising, reports: pulse.reduce((sum, p) => sum + p.reports, 0) }; };
   check(row('bbc-world').rising && row('bbc-world').reports === 4, 'four stories within the hour are a rise');
   check(!row('gdelt-doc').rising && row('gdelt-doc').reports === 0, 'four that a search found within the hour are not');
+}
+
+// What a national paper says without naming its own country, and what is kept of sport.
+{
+  const at = new Date(Date.now() - 60_000).toUTCString();
+  const read = (id, ...titles) =>
+    LIVE_SOURCES.find((s) => s.id === id).parse(
+      `<rss><channel>${titles.map((t, n) => `<item><title>${t}</title><link>https://paper.example/${id}/${n}</link><pubDate>${at}</pubDate></item>`).join('')}</channel></rss>`,
+    ).items;
+
+  const [home] = read('nyasatimes', 'Parliament passes budget after long debate');
+  check(home?.countries.join() === 'MW' && home.primaryCountry === null, 'a paper that names no country is read as speaking of its own', JSON.stringify(home?.countries));
+  const again = relabel(home);
+  check(again.countries.join() === 'MW' && again.primaryCountry === null && again.matchedBy === home.matchedBy, 'and still is when the rules change');
+  const [abroad] = read('nyasatimes', 'Kenya parliament passes budget after long debate');
+  check(abroad.countries.join() === 'KE', 'one that names another country is about that one', abroad.countries.join());
+  check(read('hindustantimes', 'Parliament passes budget after long debate').length === 0, 'elsewhere, one that names none is left out');
+  const { countries, stories } = buildRollup([{ ...home, seenAt: home.publishedAt }], null);
+  check(countries.get('MW').topics.politics === 1, "it counts among its country's stories", JSON.stringify(countries.get('MW').topics));
+  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null };
+  const shown = (narrowed) => matchesFilter(stories[0], { ...all, ...narrowed }, () => 'Africa');
+  check(!shown({}) && shown({ countries: ['MW'] }) && shown({ regions: ['Africa'] }), "and is in its country's news and not in everybody's");
+
+  const gunmen = read('nyasatimes', 'Gunmen kill twelve soldiers in ambush').map((i) => ({ ...i, seenAt: i.publishedAt }));
+  const same = gunmen.map((i) => ({ ...i, id: 'other', url: 'https://other.example/1', outlet: { domain: 'other.example', name: 'Other', owner: 'Other', country: 'MW' } }));
+  check(buildRollup([...gunmen, ...same], null).countries.get('MW').status === 'unknown', 'it never says that there is fighting there');
+
+  const sport = read('bbc-sport', 'Arsenal beat Chelsea in cup tie', 'Kipchoge breaks marathon world record in Berlin');
+  check(sport.length === 1 && /Kipchoge/.test(sport[0].title), 'of sport, only what was achieved is kept', sport.map((i) => i.title).join(' | '));
 }
 
 // Reports in Arabic, before and after they are put into English.

@@ -279,11 +279,59 @@ async function atDesk(browser) {
     await lacks(page, 'q=election');
   });
 
+  await check('a country opens on its news, with its topics to choose from', async () => {
+    await page.goto(`${BASE}/?c=BR`);
+    await page.locator('#country .story').first().waitFor();
+    const heads = await page.locator('#country .section:visible h3').allInnerTexts();
+    must(/latest news/i.test(heads[0]), `it opens on "${heads[0]}"`);
+    must(!(await page.locator('#country').innerText()).includes('No data No'), 'it says No data for a status');
+    const count = async (name) => Number(/\d+/.exec(await page.locator('#country .topics .chip', { hasText: name }).innerText())[0]);
+    const all = await count('All');
+    const [first] = (await page.locator('#country .topics .chip').allInnerTexts()).slice(1);
+    const name = first.replace(/\s*\d+$/, '');
+    const some = await count(name);
+    must(some > 0 && some <= all, `${some} of ${all} on ${name}`);
+    await page.locator('#country .topics .chip', { hasText: name }).click();
+    await page.locator('#country .section-head', { hasText: `${some} in 7 days` }).waitFor();
+    must((await page.locator('#country .topics [aria-pressed="true"]').innerText()).startsWith(name), 'the topic is not marked');
+    await page.locator('#country .topics .chip', { hasText: 'All' }).click();
+    await page.locator('#country .section-head', { hasText: `${all} in 7 days` }).waitFor();
+    await page.keyboard.press('Escape');
+    return `${name} ${some} of ${all}`;
+  });
+
+  /** Chooses what the button under the globe goes round the world for. */
+  const goRound = async (subject) => {
+    await page.locator('.rounds-here').click();
+    await page.locator('.rounds-menu button', { hasText: subject }).click();
+  };
+
+  await check('the globe goes round the countries with the most news, and those with good news', async () => {
+    must(/^Most news/.test(await page.locator('.rounds-here').innerText()), 'it does not start on the news');
+    await page.getByRole('button', { name: 'Next country' }).click();
+    const busiest = new URL(page.url()).searchParams.get('c');
+    const { countries } = await (await page.request.get(`${BASE}/api/countries?sort=news`)).json();
+    const row = countries.find((c) => c.iso2 === busiest);
+    must(row?.newsCount24h === countries[0].newsCount24h, `it went to ${busiest} first`);
+    await goRound('Good news');
+    await page.locator('#country .topics [aria-pressed="true"]', { hasText: 'Good news' }).waitFor();
+    await page.locator('#country .story').first().waitFor();
+    const good = countries.find((c) => c.iso2 === new URL(page.url()).searchParams.get('c'));
+    must(good.topics.good > 0, 'it went where there is none');
+    await shot('good-news');
+    await page.reload();
+    await page.locator('.rounds-here', { hasText: 'Good news' }).waitFor();
+    await page.locator('#country .close').click();
+    return `${row.name}, then ${good.name}`;
+  });
+
   await check('the globe goes round every country in conflict, gravest first', async () => {
     const said = () => page.locator('.rounds-here').innerText();
+    await goRound('Wars and conflicts');
+    await page.keyboard.press('Escape');
     const total = Number(/\d+/.exec(await said())[0]);
     must(total > 1, `only ${total} to go round`);
-    const next = page.getByRole('button', { name: 'Next country in conflict' });
+    const next = page.getByRole('button', { name: 'Next country' });
     const been = [];
     for (let i = 0; i < total; i++) {
       await next.click();
@@ -425,7 +473,9 @@ async function onPhone(browser) {
   });
 
   await check('a thumb can go from one conflict to the next', async () => {
-    await page.getByRole('button', { name: 'Next country in conflict' }).tap();
+    await page.locator('.rounds-here').tap();
+    await page.locator('.rounds-menu button', { hasText: 'Wars and conflicts' }).tap();
+    await page.getByRole('button', { name: 'Next country' }).tap();
     await page.locator('#country .status .reason').waitFor();
     const [bar, sheet] = [await page.locator('.rounds').boundingBox(), await page.locator('#sheet-head').boundingBox()];
     must(bar.height >= 44, `${bar.height}px tall`);

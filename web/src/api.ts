@@ -96,6 +96,9 @@ export interface CountryDetail {
   lines: RelationLine[];
   stories: StoryView[];
   newsTotal: number;
+  /** The same stories by topic, whichever topic was asked for. */
+  topics: Record<string, number>;
+  everyTopicTotal: number;
   benchmarkPrices: PriceView[];
   localPrices: { available: boolean; note: string };
   confidence: {

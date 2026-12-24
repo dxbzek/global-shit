@@ -38,12 +38,13 @@ import { fetchConflicts } from './sources/conflicts';
 const RETAIN_MS = 7 * 24 * 3_600_000;
 
 /** Hard ceiling on stored items, so a flood of articles cannot exhaust memory. */
-const MAX_ITEMS = 8000;
+const MAX_ITEMS = 10_000;
 
 /**
  * How much longer than the rest reports of war and disaster are kept once the
  * ceiling is reached. A country's status looks back a full week, so its
- * evidence must not be pushed out by a busy few days of everything else.
+ * evidence must not be pushed out by a busy few days of everything else. Good
+ * news is as rare, and a page that kept only the other two would mislead.
  */
 const KEEP_LONGER_MS = 5 * 24 * 3_600_000;
 
@@ -726,7 +727,7 @@ export class PulseHub extends DurableObject<Env> {
     if (next.size > MAX_ITEMS) {
       const worth = (i: NewsItem) =>
         Date.parse(i.publishedAt) +
-        (i.categories.some((c) => c === 'war' || c === 'disasters') ? KEEP_LONGER_MS : 0) -
+        (i.categories.some((c) => c === 'war' || c === 'disasters' || c === 'good') ? KEEP_LONGER_MS : 0) -
         (i.original ? TRANSLATED_SOONER_MS : 0);
       const least = [...next.values()].sort((a, b) => worth(a) - worth(b)).slice(0, next.size - MAX_ITEMS);
       for (const item of least) {

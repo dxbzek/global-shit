@@ -258,7 +258,7 @@
 .map-tools > button[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
 .map-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 
-/* Goes round the countries in trouble. Under the globe, where the thumb is. */
+/* Goes from country to country. Under the globe, where the thumb is. */
 .rounds {
   position: absolute;
   bottom: 14px;
@@ -279,7 +279,7 @@
 .rounds > button:hover { color: var(--ink); background: var(--sheet); }
 .rounds > button:active { color: var(--bg); background: var(--ink); }
 .rounds-step { display: grid; place-items: center; flex: none; width: 36px; }
-.rounds-step svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.rounds svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .rounds-here {
   display: flex;
   align-items: center;
@@ -294,6 +294,23 @@
 .rounds-here strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; color: var(--ink); }
 .rounds-here:active * { color: inherit; }
 .rounds-here .count { padding-left: 4px; color: var(--ink-faint); }
+.rounds-here svg { flex: none; margin-right: -4px; }
+.rounds-here[aria-expanded='true'] { color: var(--ink); background: var(--sheet); }
+.rounds-menu { bottom: calc(100% + 8px); left: -1px; width: 236px; padding: 6px 0; overflow-y: auto; }
+.rounds-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.rounds-menu button:hover { color: var(--ink); background: rgba(237, 232, 224, 0.06); }
+.rounds-menu button[aria-pressed='true'] { font-weight: 600; color: var(--ink); }
+.rounds-menu button:disabled { opacity: 0.45; }
+.rounds-menu .num { font-weight: 400; color: var(--ink-faint); }
 
 /* How far is how far, and where this is. Over the photograph, so in its names' ink. */
 .scale {
@@ -467,6 +484,8 @@
   .rounds > button { height: 44px; }
   .rounds-step { width: 44px; }
   .rounds-here { padding: 0 10px; }
+  /* So that the last one in view is cut in half, and there is seen to be more. */
+  .rounds-menu button { min-height: 40px; }
   /* No room for it, and tapping a globe needs no introduction. */
   .hint { display: none; }
   .toasts { inset: 10px 10px auto; }

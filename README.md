@@ -31,7 +31,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Live.** One Durable Object asks the sources around the clock and pushes
   each new story to every open page over a WebSocket. While somebody is
   looking, the wires are asked once a minute, the main outlets every three to
-  five and national papers every fifteen. Nothing on the page is polled or reloaded.
+  five and national papers every fifteen to thirty. Nothing on the page is polled or reloaded.
 - **Latest.** A readable feed that updates in place, with each outlet's own
   photo. It opens on what the most separately owned outlets are carrying, with
   a place kept for good news, then the newest. If you scroll down, arrivals wait behind a "3 new
@@ -44,16 +44,19 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Controls.** Drag and the ground stays under your finger; let go while moving
   and it glides. The wheel and a pinch zoom towards what you point at, and
   opening a country flies there. Any of it can be caught mid-way.
-- **Wars and conflicts, one by one.** The control under the globe goes round every
-  country marked at war, in active conflict or in tension, gravest first, and the
-  globe turns to each. `n` and `p` do the same from the keyboard.
-- **Countries.** Every country in one list, by status, by news or by name. Star
+- **Round the world, for what you choose.** The control under the globe goes from
+  country to country and the globe turns to each: those with the most news, those
+  with good news, those at war, in conflict or in tension, gravest first, or
+  those with the most on any other topic. It remembers the choice. `n` and `p` do
+  the same from the keyboard.
+- **Countries.** Every country in one list, by news, by status or by name. Star
   the ones you care about to pin them and filter the feed to them.
 - **Alerts.** "Alert me" sends big news from the countries you watch to your phone
   or computer, even while World Pulse is closed. See [Alerts](#alerts).
-- **Country panel.** Conflict status with the rule that produced it, head of
-  state and of government, the latest news, conflicts on record, memberships,
-  and lines on the globe to co-members and any opposing party.
+- **Country panel.** The latest news, all of it or by topic, head of state and of
+  government, memberships, and lines on the globe to co-members and any opposing
+  party. A war, a conflict or a tension comes first, with the rule that produced
+  it. Where none is confirmed, that is said further down.
 - **Accuracy score.** Every story gets a 0 to 100 score from five named
   components, shown with the score so it can be checked.
 - **Filters and search.** Category, status, region, source type, time range,
@@ -62,7 +65,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - **On a phone** the panels become one sheet you drag over the globe.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
-zoom, `r` whole globe, `n` `p` next and previous conflict, `1` to `7` categories,
+zoom, `r` whole globe, `n` `p` next and previous country, `1` to `7` categories,
 `?` for this list.
 
 ## Quick start
@@ -259,12 +262,13 @@ easing does not count ("UK lifts sanctions"), nor does a stock market said to be
 moved by it, nor a dispute inside one country.
 
 The panel always states which of the two produced the status, and lists the
-dataset rows or the outlets behind it. A country with neither reads **No data**.
+dataset rows or the outlets behind it. A country with neither reads **No confirmed
+conflict**.
 
 **"At peace" requires positive evidence.** It is shown only when a global
 conflict dataset was loaded and does not list that country, so its absence is
-itself a statement. Without a dataset, a quiet country reads **No data**, never
-"At peace" — an absence of reporting is not evidence of peace.
+itself a statement. Without a dataset, a quiet country reads **No confirmed
+conflict**, never "At peace" — an absence of reporting is not evidence of peace.
 
 ### 2. Confirmation means independent ownership
 
@@ -422,6 +426,13 @@ what ended, so it could never pass 2 and 3. The headline must not name a new har
 or speak of the end as hoped for: "ceasefire begins as both sides warn" is not
 good news, and neither is "ready to extend ceasefire".
 
+What somebody **achieved** is judged by its headline alone too: a world record, a
+first, a title or a medal won, a prize, a discovery, a launch that worked, a
+100th birthday. Its summary may well mention an injury or a rival's defeat. The
+headline must say that it happened: "eyes world record", "one step closer to"
+and "could" do not count, and neither does a record that is only a number, such
+as record cocaine seizures, or a weapon that passed its test.
+
 Without these, "aid reaches survivors of the massacre" files as good news, and
 so did a real headline about military raids whose summary mentioned "released
 prisoners". That one and others like it are kept in `scripts/labels-test.mjs`.
@@ -436,8 +447,8 @@ is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
-**News (RSS)** — about 180 outlets in more than 90 countries, nearly all of them
-separately owned. The list is `worker/lib/outlets.ts`, in four parts:
+**News (RSS)** — about 350 outlets in more than 160 countries, nearly all of them
+separately owned. The list is `worker/lib/outlets.ts`, in six parts:
 
 - **The main ones**, asked every three minutes. BBC News, Al Jazeera, The
   Guardian, NPR, Deutsche Welle, France 24, UN News and South China Morning Post
@@ -449,6 +460,15 @@ separately owned. The list is `worker/lib/outlets.ts`, in four parts:
 - **National papers**, asked every fifteen minutes: Gulf Times, Kuwait Times,
   Saudi Gazette, Times of Oman, News of Bahrain, Jordan News, Naharnet, Iraqi
   News, and the same for Africa, Asia, Europe and Latin America.
+- **More of them**, asked every half hour, so that no part of a continent is told
+  of only when something terrible happens there: Prothom Alo, Tatoli, Nepali
+  Times, Myanmar Now, 24.kg, LSM, Tirana Times, Nyasa Times, SOS Médias Burundi,
+  Samoa Global News, the Marshall Islands Journal, St. Lucia Times, Kaieteur News
+  and about 140 others.
+- **What was achieved**, asked every half hour: Good News Network, NASA, ESA,
+  Phys.org, New Scientist, Mongabay and Archaeology Magazine among others, and
+  sport from BBC Sport, ESPN, Sky Sports, ESPNcricinfo, SwimSwam and more. Of
+  sport, only what counts as [good news](#how-good-news-is-labelled) is kept.
 - **The Arab press in Arabic**, translated: Al Jazeera, Sky News Arabia, Asharq
   News, An-Nahar, Al-Quds Al-Arabi, Arabi21 and the Arabic services of the BBC, CNN, France 24, Deutsche Welle, Euronews, Anadolu and UN
   News; Okaz, Sabq, 24.ae, Attaqa, SANA, Enab Baladi, Yemen Monitor, Sudan
@@ -460,6 +480,12 @@ All but the main ones run a good deal of sport, celebrity and local news, so onl
 about one of the app's subjects is kept, and from national papers only what also
 names a country. What matters for the two-owner rule is distinct owners, not
 feeds.
+
+A paper seldom names the country its readers live in: "PM launches textbook
+scheme". From papers marked `home`, which cover little else, a report that names
+no country is placed in the paper's own, and the story says that this is why. It
+shows on that country's page and in a search, not in everybody's list, and it is
+never evidence of a conflict.
 
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
@@ -535,6 +561,12 @@ Left out deliberately, rather than left in to fail quietly:
 | In Arabic: Al Bayan, Emarat Al Youm, Al Ittihad, Al Qabas, Al Rai, Al Anba, Al Raya, Al Sharq, Alghad, Addustour, Youm7, Shorouk, Argaam, Shafaq | No feed, or one that is empty |
 | Al Arabiya, Arab News, The New Arab, Arabian Business, Zawya, The Arab Weekly, Muscat Daily, Ahram, The Jordan Times, The Times of Israel, Morocco World News, Daily Sabah | Refuse automated readers (403) |
 | CNBC, The Telegraph, USA Today, Politico Europe | The same |
+| Dhaka Tribune, Khmer Times, Vietnam News, Mizzima, Frontier Myanmar, Borneo Bulletin, Tempo, Japan Today | The same |
+| Kathimerini, MaltaToday, STA, The Slovenia Times, CdM | The same |
+| Addis Standard, APA News, Sunday Standard, ZimLive, Seychelles News Agency | The same |
+| The National (Papua New Guinea), EyeWitness News Bahamas, Antigua News Room, Positive News, Inside the Games | The same |
+| Guinness World Records | No feed. Records are read about in the outlets that report them |
+| AllAfrica | Republishes other outlets' stories, which would make one report look like two |
 | Dawn, The Korea Herald, Philippine Daily Inquirer | Answer everybody but Cloudflare, where this runs (403) |
 | WAM, KUNA, QNA and BNA, the Gulf's state agencies | No feed that answers |
 | CNN, The Peninsula, Rudaw, Nation, The Jakarta Post | No feed, or one that stopped updating |

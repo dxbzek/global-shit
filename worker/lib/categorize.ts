@@ -294,6 +294,10 @@ export function activeHostilityTerms(title: string): string[] {
  * the headline alone, which must neither name a new harm nor speak of it as
  * something hoped for.
  *
+ * ACHIEVEMENTS (a record broken, a title or a medal won, a first, a discovery)
+ * are judged by the headline too. A report of a final is full of shots, strikes
+ * and attacks, and 2 would turn every one of them down.
+ *
  * Items from r/UpliftingNews still have to clear the same tests; the
  * subreddit's own framing is not treated as evidence.
  *
@@ -308,8 +312,8 @@ const GOOD_SIGNALS = [
   'conservation success', 'population rebounds',
   'species recovery', 'back from the brink', 'new species', 'reforestation',
   'cleaned up', 'restored', 'historic milestone', 'scholarship',
-  'honoured', 'honored', 'successful launch', 'returns home',
-  'exonerated', 'world record',
+  'honoured', 'honored', 'successful launch',
+  'exonerated',
   'life expectancy rose',
 ];
 
@@ -319,7 +323,7 @@ const GOOD_PATTERNS = [
   /\barchaeologists? (?:\S+ ){0,3}(?:uncover|unearth|discover|find)|\b(?:mosaic|tomb|temple|fossil|shipwreck|manuscript)s? (?:\S+ ){0,3}(?:uncovered|unearthed|discovered|found)\b|\barcha?eological (?:discovery|find)\b/i,
   /\b(?:grants?|allows?|lets?) women\b|\bfirst (?:woman|female|black|indigenous|african|arab|asian) (?:\S+ )?to\b/i,
   /\b(?:charity|appeal|villagers|neighbou?rs|students|fans) raises? \S+|\braises? \S+ (?:million )?(?:to save|for charity)\b/i,
-  /\bbrings? (?:\S+ ){0,2}joy\b|\b(?:discovers?|finds?|meets?) (?:her|his|their) (?:long-lost )?(?:twin|sisters?|brothers?|birth (?:mother|father|parents))\b/i,
+  /\breturns? home after (?:\S+ ){0,3}(?:years|decades|months)\b|\bbrings? (?:\S+ ){0,2}joy\b|\b(?:discovers?|finds?|meets?) (?:her|his|their) (?:long-lost )?(?:twin|sisters?|brothers?|birth (?:mother|father|parents))\b/i,
   /\b(?:inaugurates?|opens|reopens) (?:\S+ ){0,3}(?:hospital|clinic|school|library|health (?:facilities|cent(?:er|re)))\b/i,
   /\b(?:new|first|gene) (?:\S+ ){0,3}(?:treatment|therapy|vaccine) (?:\S+ ){0,2}(?:approved|works|shows promise|cures?)\b/i,
 ];
@@ -334,7 +338,36 @@ const ENDINGS = [
   /\baid (?:delivered|reaches)\b/i,
   /\b(?:homicides?|crime|poverty|unemployment|emissions|infections)(?: rates?)? (?:\S+ ){0,3}(?:fell|falls?|drops?|dropped|declines?|declined)\b/i,
 ];
-const NOT_ENDED = /\b(?:kill\w*|dead|deaths?|die[sd]?|bod(?:y|ies)|murder\w*|massacre\w*|missing|attack\w*|(?:air)?strikes?|violat\w*|breach\w*|warn\w*|threat\w*|reject\w*|stall\w*|doubt\w*|fail\w*|collapse\w*|fragile|shaky|talks|hopes?|could|may|might|would|will|if|unless|until|before|calls? for|urges?|seeks?|wants?|demands?|pushes|no|not|never|without|hours after)\b|\?/i;
+const NOT_ENDED = /\b(?:kill\w*|dead|deaths?|die[sd]?|bod(?:y|ies)|murder\w*|massacre\w*|missing|attack\w*|(?:air)?strikes?|violat\w*|breach\w*|warn\w*|threat\w*|reject\w*|stall\w*|doubt\w*|fail\w*|collapse\w*|fragile|shaky|talks|hopes?|could|may|might|would|will|if|unless|until|before|calls? for|urges?|seeks?|wants?|demands?|pushes|no|not|never|without|hours after|despite|rising|today in history)\b|\?/i;
+
+/** Something somebody managed to do. See above for how these are judged. */
+const PRAISE = "wins?|won|claims?|claimed|takes?|took|clinch(?:es|ed)?|secures?|secured|seals?|sealed|retains?|retained|defends?|defended|lifts?|lifted|bags?|bagged|earns?|earned|lands|landed|scoops?|scooped|captures?|captured|collects?|receives?|received|strikes?|struck|grabs?";
+const ACHIEVEMENTS = [
+  // Records people set. A record debt or a record summer is not one of them.
+  /\b(?:world|olympic|guinness|national|european|asian|african|commonwealth|british|course|speed|scoring|marathon|championship|tournament|all-time) records?\b(?! (?:high|low|number|debt|deficit|heat|temperature|warming))/i,
+  /\b(?:sets?|breaks?|breaking|broke|smash(?:es|ed)|shatter(?:s|ed)|beats?|equals?|eclips(?:es|ed)|surpass(?:es|ed)) (?:[\w'’-]+ ){0,4}records? (?:for|as|in|at|with|to|after|by|held)\b/i,
+  // What is won, by its name
+  new RegExp(`\\b(?:${PRAISE}) (?:[\\w'’.,&-]+ ){0,6}(?:gold|silver|bronze|medals?|titles?|championships?|troph(?:y|ies)|grand slam|grand prix|world cup|(?:nations|champions|super|league|fa|asian|davis|ryder) cup|crown|nobel|oscars?|grammys?|emmys?|booker|pulitzer|awards?)\\b`, 'i'),
+  /\b(?:is |are |was )?(?:crowned|named) (?:[\w'’-]+ ){0,4}(?:champions?|(?:player|athlete|sportsperson|woman|person|scientist|teacher|book) of the (?:year|century))\b/i,
+  /\b(?:world|olympic|european|asian|african) champions? (?:again|for the)\b|\bqualif(?:y|ies|ied) for (?:[\w'’-]+ ){0,4}(?:world cup|olympics|paralympics)\b/i,
+  // Firsts
+  /\b(?:becomes?|became|is|named|elected|appointed|as) (?:the |its |[\w'’-]+['’]s )?(?:first|youngest|oldest|fastest)(?:[- ]ever)? (?:[\w'’-]+ ){0,5}(?:to (?:win|reach|climb|swim|fly|walk|cross|complete|finish|run|row|sail|circumnavigate|score|summit|cycle|graduate|earn|play|compete|lead|head|conquer|orbit|travel)|(?:woman|female|black|indigenous|deaf|blind) [\w'’-]+)\b/i,
+  /\bfirst (?:woman|female|black|indigenous|deaf|blind) (?:[\w'’-]+ ){0,2}(?:president|prime minister|minister|governor|mayor|judge|justice|chief|captain|pilot|astronaut|leader|referee|general|admiral|head|director|bishop|archbishop|speaker|coach|professor)\b/i,
+  /\bmakes? history\b|(?<!that )\bmade history\b|\bhistory[- ]making\b|\bhistoric (?:first|gold|medal|title|win|victory|flight|landing|mission|achievement|feat)\b/i,
+  /\b(?:in|a) world[- ]first\b|^(?:a )?world['’]s first\b|\bbecomes? (?:the )?world (?:number|no\.?) (?:one|1)\b|\bbecomes? (?:the )?(?:world['’]s )?(?:longest|fastest|highest|deepest)[- ](?:operating|running|living|ever)\b|\b(?:fastest|youngest) (?:[\w'’-]+ ){0,3}in (?:[\w'’-]+ ){0,2}history\b/i,
+  // Discovery and exploration
+  /\bnew (?:[\w'’-]+ ){0,4}(?:species|planet|galaxy|moon|dinosaur|element) (?:[\w'’-]+ ){0,2}(?:discovered|found|identified|described)\b|\bapproves? (?:[\w'’-]+ ){0,3}(?:first|new) (?:[\w'’-]+ ){0,3}(?:treatment|therapy|drug|vaccine|cure)\b/i,
+  /\blaunch(?:es|ed) (?:[\w'’-]+ ){0,4}(?:astronauts?|taikonauts?|telescope|(?:space|moon|lunar|mars|solar) probe|rover|spacecraft)\b/i,
+  /\b(?:scientists?|researchers?|astronomers?|engineers?|biologists?|palaeontologists?|paleontologists?|physicists?|surgeons?|divers|explorers?|students?|telescope|probe|rover) (?:[\w'’-]+ ){0,3}(?:discovers?|discovered|develops?|developed|creates?|created|invents?|invented|unveils?|unveiled|cracks?|solves?|solved|decodes?|decoded|spots?|spotted|captures? first|finds? (?:a )?(?:new|way|clue|evidence|oldest|rare|hidden|lost)|discovery)\b/i,
+  /\b(?:successfully|safely) (?:launch(?:es|ed)?|lands?|landed|docks?|docked|tests?|tested|complet(?:es|ed)|returns?|returned|performs?|performed|separat(?:es|ed))\b|\b(?:lands?|landed|touch(?:es|ed) down) on (?:the )?(?:moon|mars)\b/i,
+  // Something built, and something kept
+  /\b(?:opens?|unveils?|inaugurates?|completes?|launches|switches on|builds?|built) (?:[\w'’-]+ ){0,4}(?:world|africa|asia|europe|region|country)['’]s (?:first|largest|longest|tallest|biggest|fastest|deepest|highest)\b/i,
+  /\b(?:unesco|world heritage) (?:[\w'’-]+ ){0,3}(?:list|status|recognition|recogni[sz]es|inscribes|adds)\b|\b(?:added|inscribed|joins|recogni[sz]ed) (?:[\w'’-]+ ){0,4}(?:unesco|world heritage)\b/i,
+  // Long lives and long ways
+  /\bturns 1[01]\d\b|\b1[01]\dth birthday\b|\b(?:celebrates?|marks?) 1[01]\d years of\b/i,
+  /\b(?:swims?|rows?|walks?|cycles?|runs?|sails?(?! are)|treks?|climbs?|skis?) (?:solo |non-?stop |[\w'’,-]+ ){0,4}(?:across|around|the length of|the height of) (?:[\w'’-]+ ){0,3}(?:world|channel|atlantic|pacific|ocean|antarctica?|sahara|continent|country|everest)\b/i,
+];
+const NOT_ACHIEVED = /\b(?:kill\w*|dead|deaths?|die[sd]?|dying|murder\w*|massacre\w*|missing|crash\w*|bomb\w*|wars?|troops|airstrikes?|missiles?|victims?|abus\w*|rap(?:e|ist)\w*|assault\w*|jail\w*|prison|arrest\w*|charged|guilty|convicted|sentenced|fraud\w*|scandal\w*|corrupt\w*|doping|dope\w*|banned|ban|stripped|steroids?|lawsuits?|sues?|suing|court|election|vote[sd]?|primary|party|coalition|heat|hottest|temperatures?|warm\w*|floods?|rainfall|debts?|deficit|inflation|unemployment|losses|loses?|lost to|losing|fails?|failed|failure|misses|missed|denied|denies|despite|without|worst|deadl\w*|toxic|danger\w*|threat\w*|warns?|warning|risks?|cancer|disease|virus|pandemic|outbreak|fake|hoax|stolen|theft|protest\w*|boycott\w*|row over|controvers\w*|criticis\w*|slam(?:s|med)|racis\w*|hopes?|hoping|could|may|might|would|will|should|if|unless|until|bids?|bidding|chance|chase|chasing|eye(?:s|ing)|aims?|aiming|target\w*|seeks?|wants?|set to|ready to|looking to|prepar\w*|favourites?|favorites?|odds|contenders?|preview|predict\w*|how to watch|quiz|price|prices|shares|stocks?|bitcoin|contracts?|tenders?|deal|drones?|military|weapons?|army|defen[cs]e system|steps? (?:to|towards?)|step closer|closer to|tr(?:y|ies|ying) to|on this day|ancient|countdown|spy)\b|\?/i;
 
 const GOOD_BLOCKERS = [
   'killed', 'dead', 'death', 'deaths', 'died', 'dies', 'murder', 'murdered',
@@ -350,7 +383,8 @@ const GOOD_BLOCKERS = [
   'accused', 'charged', 'body', 'bodies', 'grim', 'fewer', 'squeeze',
   'shortage', 'cuts', 'slump', 'fears', 'stalled', 'stalls', 'suicide',
   'hatred', 'could close', 'lack of funding', 'slower than', 'setback', 'auction',
-  'lottery', 'election', 'campaign funds', 'super pac',
+  'lottery', 'election', 'campaign funds', 'super pac', 'republicans', 'democrats',
+  'cyberattack', 'crush', 'crushes',
 ];
 
 /** Oils that are eaten, which is not what "Energy" is about. */
@@ -430,7 +464,8 @@ export function categorize(
   const found = (patterns: RegExp[]) => patterns.flatMap((p) => title.match(p)?.[0].toLowerCase() ?? []);
   const ended = NOT_ENDED.test(title.replace(/\bno (?:new|more) (?:cases|deaths)\b/i, '')) ? [] : found(ENDINGS);
   const blocked = warlike || scores.has('disasters') || GOOD_BLOCKERS.some((t) => contains(text, t));
-  const goodHits = [...ended, ...(blocked ? [] : [...GOOD_SIGNALS.filter((t) => contains(headline, t)), ...found(GOOD_PATTERNS)])];
+  const achieved = NOT_ACHIEVED.test(title) || HISTORICAL.test(title) || scores.has('war') ? [] : found(ACHIEVEMENTS);
+  const goodHits = [...ended, ...achieved, ...(blocked ? [] : [...GOOD_SIGNALS.filter((t) => contains(headline, t)), ...found(GOOD_PATTERNS)])];
   if (goodHits.length) {
     scores.set('good', 4 * goodHits.length);
     why.good = goodHits.slice(0, 5);

@@ -78,7 +78,7 @@ export class CountriesView {
       ),
     );
     this.sorts.replaceChildren(
-      ...([['status', 'Status'], ['news', 'Most news'], ['name', 'A to Z']] as const).map(([id, label]) =>
+      ...([['news', 'Most news'], ['status', 'Status'], ['name', 'A to Z']] as const).map(([id, label]) =>
         button({ class: 'chip', 'data-key': `csort-${id}`, 'aria-pressed': String(state.countrySort === id) }, [label], () =>
           this.store.set({ countrySort: id }),
         ),
@@ -161,13 +161,13 @@ export class CountriesView {
   }
 
   private row(c: CountryRow, watched: boolean, current: boolean): HTMLElement {
-    const news = c.newsCount24h ? `, ${c.newsCount24h} ${c.newsCount24h === 1 ? 'story' : 'stories'} today` : '';
+    const news = c.newsCount24h ? `${c.newsCount24h} ${c.newsCount24h === 1 ? 'story' : 'stories'} today` : null;
     return el('div', { class: 'country-row', role: 'listitem', 'data-status': c.status, 'data-current': current ? '' : null, style: `--n:${c.newsCount24h}` }, [
       button(
         {
           class: 'country-open',
-          title: c.reason ?? c.statusLabel,
-          'aria-label': `${c.name}: ${c.statusLabel}${news}${c.rising ? ', coverage rising' : ''}`,
+          title: c.reason,
+          'aria-label': [c.name, c.status === 'unknown' ? null : c.statusLabel, news, c.rising ? 'coverage rising' : null].filter(Boolean).join(', '),
           'aria-current': current ? 'true' : null,
         },
         [

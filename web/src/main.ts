@@ -127,7 +127,13 @@ async function boot(): Promise<void> {
     open,
     alertsSwitch.node,
   );
-  const panel = new CountryPanel($('#country'), watchlist, context, close);
+  /** What the open country's news is narrowed to. None is all of it. */
+  let topics: string[] = [];
+  const panel = new CountryPanel($('#country'), watchlist, context, meta.categories, (chosen) => {
+    topics = chosen;
+    const iso2 = store.get().country;
+    if (iso2) void loadCountry(iso2);
+  }, close);
   $('#today').textContent = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const pulse = new PulseStrip();
   $('#pulse').append(pulse.root);
@@ -136,9 +142,14 @@ async function boot(): Promise<void> {
   const showTab = installTabs(app, sheet, feed);
 
   // Stepping from one to the next is one visit: Back leaves it, not each stop.
-  const rounds = new Rounds((iso2) => {
+  const rounds = new Rounds(meta.categories, (iso2, about) => {
     if (iso2 !== store.get().country) store.set({ country: iso2 }, store.get().country === null);
     else frame(iso2);
+    // The page opened on the feed's topics, and this is asked for by name.
+    if (about.join() !== topics.join()) {
+      topics = about;
+      void loadCountry(iso2);
+    }
   });
   $('#map').append(rounds.root);
   const scale = new Scale();
@@ -297,16 +308,17 @@ async function boot(): Promise<void> {
 
   async function loadCountry(iso2: string): Promise<void> {
     const run = ++countryRun;
-    const filter = { ...storyFilter(store.get(), watchlist.all), countries: [], regions: [], since: 168 };
+    const asked = topics;
+    const filter = { ...storyFilter(store.get(), watchlist.all), countries: [], regions: [], categories: asked, since: 168 };
     const filtered =
-      filter.categories.length + filter.sourceTypes.length + filter.outlets.length > 0 ||
+      filter.sourceTypes.length + filter.outlets.length > 0 ||
       filter.confirmedOnly || filter.minScore !== null || filter.search !== null;
     try {
       const detail = await api.country(iso2, toApiQuery(filter));
       if (run !== countryRun || store.get().country !== iso2) return;
       const fresh = panel.storyIds.size === 0;
-      panel.update(detail, filtered);
-      if (fresh) announce(`${detail.country.name}: ${detail.status.label}. ${detail.newsTotal} stories.`);
+      panel.update(detail, asked, filtered);
+      if (fresh) announce(`${detail.country.name}: ${detail.status.status === 'unknown' ? '' : `${detail.status.label}. `}${detail.newsTotal} stories.`);
       const lines = JSON.stringify(detail.lines.map((l) => l.iso2));
       if (lines !== drawn) {
         drawn = lines;
@@ -350,6 +362,7 @@ async function boot(): Promise<void> {
     introduced.set();
     if (sheet.position === 'low') sheet.set('half');
     const row = model.countries.get(iso2);
+    topics = store.get().categories;
     panel.open(iso2, row?.name ?? iso2, [row?.capital, row?.continent].filter(Boolean).join(', '));
     frame(iso2);
     void loadCountry(iso2);
@@ -396,7 +409,7 @@ async function boot(): Promise<void> {
       ...(row
         ? [
             el('strong', { text: row.name }),
-            el('span', { 'data-status': row.status }, [el('span', { class: 'dot' }), row.statusLabel]),
+            ...(row.status === 'unknown' ? [] : [el('span', { 'data-status': row.status }, [el('span', { class: 'dot' }), row.statusLabel])]),
             el('span', { class: 'num', text: row.newsCount24h ? `${row.newsCount24h} ${row.newsCount24h === 1 ? 'story' : 'stories'} today` : 'No stories today' }),
           ]
         : [el('strong', { text: quakeLine(quake!) }), el('span', { text: timeAgo(quake!.at) })]),
@@ -444,7 +457,7 @@ async function boot(): Promise<void> {
       else return;
     } else if (e.key === '/') search.focus();
     else if (e.key === '?') {
-      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, n and p next and previous conflict, 1 to 7 categories.', { key: 'help' });
+      toast('Keys: / search, Esc close, c clear filters, arrows move the globe, + and − zoom, r whole globe, n and p next and previous country, 1 to 7 categories.', { key: 'help' });
     } else if (e.key === 'c') store.clearFilters();
     else if (e.key === 'r') globe.goHome();
     else if (e.key === 'n') rounds.step(1);

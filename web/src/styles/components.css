@@ -531,6 +531,9 @@
 .section .story { margin: 0 calc(-1 * var(--gutter)); }
 .section .skeleton + .skeleton { margin-top: 10px; }
 .show-all { margin-top: 12px; }
+.topics { margin: 2px 0 10px; }
+.topics .count { margin-left: 6px; color: var(--ink-faint); }
+.topics [aria-pressed='true'] .count { color: inherit; }
 
 .status { border-left: 4px solid var(--unknown); }
 .status[data-status='war'] { border-left-color: var(--war); }

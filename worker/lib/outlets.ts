@@ -18,8 +18,14 @@ export interface FeedDef {
    * Which of its reports to keep, for an outlet that runs much besides world
    * news. `subject`: those about one of the subjects readers can filter by, which
    * leaves out sport and celebrities. `place`: those that also name a country.
+   * `good`: those that count as good news, which is all that is wanted of sport.
    */
-  only?: 'subject' | 'place';
+  only?: 'subject' | 'place' | 'good';
+  /**
+   * Set for a paper that covers little but its own country. A report of its
+   * that names none is then about that one: "PM launches textbook scheme".
+   */
+  home?: boolean;
   /** Set where it is not in English, so that its reports are translated first. */
   language?: Language;
   /** Feeds that only ever carry one topic pre-tag their items. */
@@ -140,7 +146,11 @@ const MAIN_FEEDS: FeedDef[] = [
 ];
 
 const wide = (id: string, url: string, outlet: Outlet): FeedDef => ({ id, url, outlet, sourceType: 'news', every: 300, only: 'subject' });
-const local = (id: string, url: string, outlet: Outlet): FeedDef => ({ id, url, outlet, sourceType: 'news', every: 900, only: 'place' });
+const slow = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...wide(id, url, outlet), every: 1800 });
+const feat = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...slow(id, url, outlet), only: 'good' });
+const local = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...wide(id, url, outlet), every: 900, only: 'place' });
+const more = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...slow(id, url, outlet), only: 'place' });
+const home = (id: string, url: string, outlet: Outlet): FeedDef => ({ ...more(id, url, outlet), home: true });
 
 /**
  * One feed from each of the larger outlets that cover the world, or their whole
@@ -190,6 +200,57 @@ const WORLD_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
   wide('africanews', 'https://www.africanews.com/feed/rss', O('africanews.com', 'Africanews', 'Euronews', 'CG')),
   wide('theafricareport', 'https://www.theafricareport.com/feed/', O('theafricareport.com', 'The Africa Report', 'Jeune Afrique Media Group', 'FR')),
   wide('newhumanitarian', 'https://www.thenewhumanitarian.org/rss/all.xml', O('thenewhumanitarian.org', 'The New Humanitarian', 'The New Humanitarian', 'CH')),
+  // Asia and the Pacific
+  wide('straitstimes-asia', 'https://www.straitstimes.com/news/asia/rss.xml', O('straitstimes.com', 'The Straits Times', 'SPH Media', 'SG')),
+  wide('eurasianet', 'https://eurasianet.org/rss', O('eurasianet.org', 'Eurasianet', 'Eurasianet', 'US')),
+  wide('asiapacificreport', 'https://asiapacificreport.nz/feed/', O('asiapacificreport.nz', 'Asia Pacific Report', 'Asia Pacific Report', 'NZ')),
+  // Africa
+  wide('rfi-africa', 'https://www.rfi.fr/en/africa/rss', O('rfi.fr', 'RFI', 'France Medias Monde', 'FR')),
+  // Latin America
+  wide('latinamericareports', 'https://latinamericareports.com/feed/', O('latinamericareports.com', 'Latin America Reports', 'Latin America Reports', 'CO')),
+  wide('mercopress-latam', 'https://en.mercopress.com/rss/latin-america', O('mercopress.com', 'MercoPress', 'MercoPress', 'UY')),
+  // Everywhere
+  wide('globalvoices', 'https://globalvoices.org/feed/', O('globalvoices.org', 'Global Voices', 'Global Voices', 'NL')),
+  wide('dialogueearth', 'https://dialogue.earth/en/feed/', O('dialogue.earth', 'Dialogue Earth', 'Dialogue Earth', 'GB')),
+];
+
+/**
+ * Where the news is of something achieved: good-news outlets, science, and
+ * sport, of which only what counts as good news is kept. A final is reported by
+ * every outlet above, but a world record in swimming may be by none.
+ */
+const ACHIEVEMENT_FEEDS: FeedDef[] = [
+  // Good news
+  slow('goodnewsnetwork', 'https://www.goodnewsnetwork.org/feed/', O('goodnewsnetwork.org', 'Good News Network', 'Good News Network', 'US')),
+  slow('goodgoodgood', 'https://goodgoodgood.co/articles/rss.xml', O('goodgoodgood.co', 'Good Good Good', 'Good Good Good', 'US')),
+  slow('optimistdaily', 'https://www.optimistdaily.com/feed/', O('optimistdaily.com', 'The Optimist Daily', 'The Optimist Daily', 'US')),
+  slow('cheerful', 'https://reasonstobecheerful.world/feed/', O('reasonstobecheerful.world', 'Reasons to be Cheerful', 'Arbutus Foundation', 'US')),
+  slow('betterindia', 'https://www.thebetterindia.com/feed/', O('thebetterindia.com', 'The Better India', 'The Better India', 'IN')),
+  // Science, nature and space
+  slow('nasa', 'https://www.nasa.gov/news-release/feed/', O('nasa.gov', 'NASA', 'United States Government', 'US')),
+  slow('esa', 'https://www.esa.int/rssfeed/TopNews', O('esa.int', 'ESA', 'European Space Agency', 'FR')),
+  slow('physorg', 'https://phys.org/rss-feed/breaking/', O('phys.org', 'Phys.org', 'Science X', null)),
+  slow('sciencenews', 'https://www.sciencenews.org/feed', O('sciencenews.org', 'Science News', 'Society for Science', 'US')),
+  slow('newscientist', 'https://www.newscientist.com/feed/home/', O('newscientist.com', 'New Scientist', 'DMG Media', 'GB')),
+  slow('smithsonian', 'https://www.smithsonianmag.com/rss/latest_articles/', O('smithsonianmag.com', 'Smithsonian Magazine', 'Smithsonian Institution', 'US')),
+  slow('newatlas', 'https://newatlas.com/index.rss', O('newatlas.com', 'New Atlas', 'New Atlas', 'AU')),
+  slow('mongabay', 'https://news.mongabay.com/feed/', O('mongabay.com', 'Mongabay', 'Mongabay', 'US')),
+  slow('archaeology', 'https://www.archaeology.org/feed', O('archaeology.org', 'Archaeology Magazine', 'Archaeological Institute of America', 'US')),
+  slow('hindu-science', 'https://www.thehindu.com/sci-tech/science/feeder/default.rss', O('thehindu.com', 'The Hindu', 'The Hindu Group', 'IN')),
+  slow('bbc-health', 'https://feeds.bbci.co.uk/news/health/rss.xml', O('bbc.co.uk', 'BBC News', 'BBC', 'GB')),
+  // Sport
+  feat('bbc-sport', 'https://feeds.bbci.co.uk/sport/rss.xml', O('bbc.co.uk', 'BBC News', 'BBC', 'GB')),
+  feat('guardian-sport', 'https://www.theguardian.com/uk/sport/rss', O('theguardian.com', 'The Guardian', 'Guardian Media Group', 'GB')),
+  feat('espn', 'https://www.espn.com/espn/rss/news', O('espn.com', 'ESPN', 'The Walt Disney Company', 'US')),
+  feat('skysports', 'https://www.skysports.com/rss/12040', O('skysports.com', 'Sky Sports', 'Comcast', 'GB')),
+  feat('france24-sport', 'https://www.france24.com/en/sport/rss', O('france24.com', 'France 24', 'France Medias Monde', 'FR')),
+  feat('cna-sport', 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=10296', O('channelnewsasia.com', 'CNA', 'Mediacorp', 'SG')),
+  feat('scmp-sport', 'https://www.scmp.com/rss/95/feed', O('scmp.com', 'South China Morning Post', 'Alibaba Group', 'HK')),
+  feat('abc-au-sport', 'https://www.abc.net.au/news/feed/45924/rss.xml', O('abc.net.au', 'ABC Australia', 'Australian Broadcasting Corporation', 'AU')),
+  feat('cricinfo', 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml', O('espncricinfo.com', 'ESPNcricinfo', 'The Walt Disney Company', 'IN')),
+  feat('swimswam', 'https://swimswam.com/feed/', O('swimswam.com', 'SwimSwam', 'SwimSwam', 'US')),
+  feat('athleticsweekly', 'https://athleticsweekly.com/feed/', O('athleticsweekly.com', 'Athletics Weekly', 'Athletics Weekly', 'GB')),
+  feat('chessbase', 'https://chessbase.com/feed', O('chessbase.com', 'ChessBase', 'ChessBase', 'DE')),
 ];
 
 /**
@@ -294,6 +355,189 @@ const LOCAL_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
   local('jamaicaobserver', 'https://www.jamaicaobserver.com/feed/', O('jamaicaobserver.com', 'Jamaica Observer', 'Jamaica Observer', 'JM')),
 ];
 
+/**
+ * More of them, so that no part of a continent is told of only when something
+ * terrible happens there. `home` ones seldom name their own country, because
+ * their readers live in it: see `home` in FeedDef.
+ */
+const MORE_LOCAL_FEEDS: FeedDef[] = [
+  // East Asia
+  more('cgtn-china', 'https://www.cgtn.com/subscribe/rss/section/china.xml', O('cgtn.com', 'CGTN', 'Chinese Government', 'CN')),
+  more('sixthtone', 'https://www.sixthtone.com/rss', O('sixthtone.com', 'Sixth Tone', 'Shanghai United Media Group', 'CN')),
+  more('rthk', 'https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml', O('rthk.hk', 'RTHK', 'Hong Kong Government', 'HK')),
+  home('macaudaily', 'https://macaudailytimes.com.mo/feed', O('macaudailytimes.com.mo', 'Macau Daily Times', 'Macau Daily Times', 'MO')),
+  more('taipeitimes', 'https://www.taipeitimes.com/xml/index.rss', O('taipeitimes.com', 'Taipei Times', 'Liberty Times Group', 'TW')),
+  home('newsmn', 'https://news.mn/en/feed/', O('news.mn', 'News.mn', 'News.mn', 'MN')),
+  more('japanforward', 'https://japan-forward.com/feed/', O('japan-forward.com', 'Japan Forward', 'Sankei Shimbun', 'JP')),
+  // Southeast Asia
+  more('nst', 'https://www.nst.com.my/feed', O('nst.com.my', 'New Straits Times', 'Media Prima', 'MY')),
+  more('fmt', 'https://www.freemalaysiatoday.com/feed/', O('freemalaysiatoday.com', 'Free Malaysia Today', 'Free Malaysia Today', 'MY')),
+  home('straitstimes-sg', 'https://www.straitstimes.com/news/singapore/rss.xml', O('straitstimes.com', 'The Straits Times', 'SPH Media', 'SG')),
+  more('gmanews', 'https://data.gmanetwork.com/gno/rss/news/feed.xml', O('gmanetwork.com', 'GMA News', 'GMA Network', 'PH')),
+  more('manilabulletin', 'https://mb.com.ph/rss/news', O('mb.com.ph', 'Manila Bulletin', 'Manila Bulletin', 'PH')),
+  more('vietnamplus', 'https://en.vietnamplus.vn/rss/home.rss', O('vietnamplus.vn', 'VietnamPlus', 'Vietnamese Government', 'VN')),
+  more('tuoitre', 'https://tuoitrenews.vn/rss', O('tuoitrenews.vn', 'Tuoi Tre News', 'Tuoi Tre', 'VN')),
+  home('camboja', 'https://cambojanews.com/feed/', O('cambojanews.com', 'CamboJA News', 'Cambodian Journalists Alliance', 'KH')),
+  home('khaosod', 'https://www.khaosodenglish.com/feed/', O('khaosodenglish.com', 'Khaosod English', 'Matichon Group', 'TH')),
+  more('thaiger', 'https://thethaiger.com/feed', O('thethaiger.com', 'The Thaiger', 'The Thaiger', 'TH')),
+  home('myanmarnow', 'https://myanmar-now.org/en/feed/', O('myanmar-now.org', 'Myanmar Now', 'Myanmar Now', 'MM')),
+  home('tatoli', 'https://en.tatoli.tl/feed/', O('tatoli.tl', 'Tatoli', 'Timor-Leste Government', 'TL')),
+  // South Asia
+  home('prothomalo', 'https://en.prothomalo.com/feed', O('prothomalo.com', 'Prothom Alo', 'Transcom Group', 'BD')),
+  more('hindustantimes', 'https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml', O('hindustantimes.com', 'Hindustan Times', 'HT Media', 'IN')),
+  more('indiatoday', 'https://www.indiatoday.in/rss/1206578', O('indiatoday.in', 'India Today', 'Living Media', 'IN')),
+  more('hindu-india', 'https://www.thehindu.com/news/national/feeder/default.rss', O('thehindu.com', 'The Hindu', 'The Hindu Group', 'IN')),
+  more('arynews', 'https://arynews.tv/feed/', O('arynews.tv', 'ARY News', 'ARY Digital Network', 'PK')),
+  more('brecorder', 'https://www.brecorder.com/feeds/latest-news', O('brecorder.com', 'Business Recorder', 'Business Recorder Group', 'PK')),
+  home('economynext', 'https://economynext.com/feed/', O('economynext.com', 'EconomyNext', 'EconomyNext', 'LK')),
+  home('nepalnews', 'https://english.nepalnews.com/feed', O('nepalnews.com', 'Nepal News', 'Nepal News', 'NP')),
+  home('nepalitimes', 'https://nepalitimes.com/feed', O('nepalitimes.com', 'Nepali Times', 'Himalmedia', 'NP')),
+  home('bbs-bhutan', 'https://www.bbs.bt/feed/', O('bbs.bt', 'BBS', 'Bhutan Broadcasting Service', 'BT')),
+  home('thebhutanese', 'https://thebhutanese.bt/feed/', O('thebhutanese.bt', 'The Bhutanese', 'The Bhutanese', 'BT')),
+  home('corporatemaldives', 'https://corporatemaldives.com/feed/', O('corporatemaldives.com', 'Corporate Maldives', 'Corporate Maldives', 'MV')),
+  // Central Asia and the Caucasus
+  home('24kg', 'https://24.kg/english/rss/', O('24.kg', '24.kg', '24.kg', 'KG')),
+  more('akipress', 'https://akipress.com/rss/', O('akipress.com', 'AKIpress', 'AKIpress', 'KG')),
+  more('trend', 'https://en.trend.az/rss', O('trend.az', 'Trend', 'Trend News Agency', 'AZ')),
+  more('jamnews', 'https://jam-news.net/feed/', O('jam-news.net', 'JAMnews', 'JAMnews', 'GE')),
+  more('newsam', 'https://news.am/eng/rss/', O('news.am', 'News.am', 'News.am', 'AM')),
+  // The Middle East
+  more('arabtimes', 'https://www.arabtimesonline.com/rssfeed/0/', O('arabtimesonline.com', 'Arab Times', 'Arab Times', 'KW')),
+  more('dohanews', 'https://dohanews.co/feed/', O('dohanews.co', 'Doha News', 'Doha News', 'QA')),
+  more('qatartribune', 'https://www.qatar-tribune.com/rssFeed/0', O('qatar-tribune.com', 'Qatar Tribune', 'Qatar Tribune', 'QA')),
+  more('iranwire', 'https://iranwire.com/en/feed/', O('iranwire.com', 'IranWire', 'IranWire', 'GB')),
+  home('cyprusmail', 'https://cyprus-mail.com/feed/', O('cyprus-mail.com', 'Cyprus Mail', 'Cyprus Mail', 'CY')),
+  more('incyprus', 'https://in-cyprus.philenews.com/feed/', O('in-cyprus.philenews.com', 'in-cyprus', 'Phileleftheros Group', 'CY')),
+  // Northern and western Europe
+  home('newsinenglish-no', 'https://www.newsinenglish.no/feed/', O('newsinenglish.no', 'News in English', 'News in English', 'NO')),
+  more('thelocal-no', 'https://feeds.thelocal.com/rss/no', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-se', 'https://feeds.thelocal.com/rss/se', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-de', 'https://feeds.thelocal.com/rss/de', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-at', 'https://feeds.thelocal.com/rss/at', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-it', 'https://feeds.thelocal.com/rss/it', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-es', 'https://feeds.thelocal.com/rss/es', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  more('thelocal-fr', 'https://feeds.thelocal.com/rss/fr', O('thelocal.com', 'The Local', 'The Local', 'SE')),
+  home('grapevine', 'https://grapevine.is/feed/', O('grapevine.is', 'The Reykjavík Grapevine', 'The Reykjavík Grapevine', 'IS')),
+  home('localfo', 'https://local.fo/feed/', O('local.fo', 'Local.fo', 'Local.fo', 'FO')),
+  more('polarjournal', 'https://polarjournal.net/feed/', O('polarjournal.net', 'Polar Journal', 'Polar Journal', 'CH')),
+  home('thejournal-ie', 'https://www.thejournal.ie/feed/', O('thejournal.ie', 'The Journal', 'The Journal', 'IE')),
+  more('luxtimes', 'https://www.luxtimes.lu/rss', O('luxtimes.lu', 'Luxembourg Times', 'Mediahuis', 'LU')),
+  more('rtltoday', 'https://today.rtl.lu/rss/news', O('today.rtl.lu', 'RTL Today', 'RTL Luxembourg', 'LU')),
+  // Southern Europe
+  more('olivepress', 'https://www.theolivepress.es/feed/', O('theolivepress.es', 'The Olive Press', 'The Olive Press', 'ES')),
+  home('surinenglish', 'https://www.surinenglish.com/rss/2.0/portada', O('surinenglish.com', 'SUR in English', 'Vocento', 'ES')),
+  home('timesofmalta', 'https://timesofmalta.com/rss', O('timesofmalta.com', 'Times of Malta', 'Allied Newspapers', 'MT')),
+  more('vaticannews', 'https://www.vaticannews.va/en.rss.xml', O('vaticannews.va', 'Vatican News', 'Holy See', 'VA')),
+  home('keeptalkinggreece', 'https://www.keeptalkinggreece.com/feed/', O('keeptalkinggreece.com', 'Keep Talking Greece', 'Keep Talking Greece', 'GR')),
+  // Central and eastern Europe
+  more('radioprague', 'https://english.radio.cz/rcz-rss/en', O('english.radio.cz', 'Radio Prague International', 'Czech Radio', 'CZ')),
+  home('praguemorning', 'https://praguemorning.cz/feed/', O('praguemorning.cz', 'Prague Morning', 'Prague Morning', 'CZ')),
+  home('spectator-sk', 'https://spectator.sme.sk/rss', O('spectator.sme.sk', 'The Slovak Spectator', 'Petit Press', 'SK')),
+  more('dailynewshungary', 'https://dailynewshungary.com/feed/', O('dailynewshungary.com', 'Daily News Hungary', 'Daily News Hungary', 'HU')),
+  home('lsm', 'https://eng.lsm.lv/rss/', O('eng.lsm.lv', 'LSM', 'Latvian Public Media', 'LV')),
+  home('reform-by', 'https://reform.news/en/feed', O('reform.news', 'Reform.news', 'Reform.news', 'BY')),
+  more('novinite', 'https://www.novinite.com/services/news_rdf.php', O('novinite.com', 'Novinite', 'Novinite', 'BG')),
+  more('sofiaglobe', 'https://sofiaglobe.com/feed/', O('sofiaglobe.com', 'The Sofia Globe', 'The Sofia Globe', 'BG')),
+  home('croatiaweek', 'https://www.croatiaweek.com/feed/', O('croatiaweek.com', 'Croatia Week', 'Croatia Week', 'HR')),
+  more('totalcroatia', 'https://total-croatia-news.com/feed/', O('total-croatia-news.com', 'Total Croatia News', 'Total Croatia News', 'HR')),
+  home('serbianmonitor', 'https://www.serbianmonitor.com/en/feed/', O('serbianmonitor.com', 'Serbian Monitor', 'Serbian Monitor', 'RS')),
+  home('sarajevotimes', 'https://sarajevotimes.com/feed/', O('sarajevotimes.com', 'Sarajevo Times', 'Sarajevo Times', 'BA')),
+  home('montenegrobusiness', 'https://montenegrobusiness.eu/feed/', O('montenegrobusiness.eu', 'Montenegro Business', 'Montenegro Business', 'ME')),
+  more('metamk', 'https://meta.mk/en/feed/', O('meta.mk', 'Meta.mk', 'Metamorphosis Foundation', 'MK')),
+  home('republika-mk', 'https://english.republika.mk/feed/', O('english.republika.mk', 'Republika', 'Republika', 'MK')),
+  home('tiranatimes', 'https://www.tiranatimes.com/feed/', O('tiranatimes.com', 'Tirana Times', 'Tirana Times', 'AL')),
+  home('ata', 'https://en.ata.gov.al/feed/', O('ata.gov.al', 'Albanian Telegraphic Agency', 'Albanian Government', 'AL')),
+  // North Africa
+  home('echorouk-en', 'https://www.echoroukonline.com/english/feed', O('echoroukonline.com', 'Echorouk', 'Echorouk', 'DZ')),
+  more('northafricapost', 'https://northafricapost.com/feed', O('northafricapost.com', 'The North Africa Post', 'The North Africa Post', 'MA')),
+  home('yabiladi', 'https://en.yabiladi.com/rss/', O('yabiladi.com', 'Yabiladi', 'Yabiladi', 'MA')),
+  home('libyaupdate', 'https://libyaupdate.com/feed/', O('libyaupdate.com', 'Libya Update', 'Libya Update', 'LY')),
+  // West and central Africa
+  home('mimimefo', 'https://mimimefoinfos.com/feed/', O('mimimefoinfos.com', 'Mimi Mefo Info', 'Mimi Mefo Info', 'CM')),
+  home('cameroonnews', 'https://cameroonnewsagency.com/feed/', O('cameroonnewsagency.com', 'Cameroon News Agency', 'Cameroon News Agency', 'CM')),
+  home('kerrfatou', 'https://kerrfatou.com/feed/', O('kerrfatou.com', 'Kerr Fatou', 'Kerr Fatou', 'GM')),
+  home('alkamba', 'https://alkambatimes.com/feed/', O('alkambatimes.com', 'The Alkamba Times', 'The Alkamba Times', 'GM')),
+  home('sierraloaded', 'https://sierraloaded.sl/feed/', O('sierraloaded.sl', 'Sierraloaded', 'Sierraloaded', 'SL')),
+  home('sltelegraph', 'https://www.thesierraleonetelegraph.com/feed/', O('thesierraleonetelegraph.com', 'The Sierra Leone Telegraph', 'The Sierra Leone Telegraph', 'SL')),
+  more('westafricaweekly', 'https://westafricaweekly.com/feed/', O('westafricaweekly.com', 'West Africa Weekly', 'West Africa Weekly', 'NG')),
+  // East Africa
+  home('sosmedias', 'https://www.sosmediasburundi.org/en/feed/', O('sosmediasburundi.org', 'SOS Médias Burundi', 'SOS Médias Burundi', 'BI')),
+  home('shabait', 'https://shabait.com/feed/', O('shabait.com', 'Shabait', 'Eritrean Government', 'ER')),
+  more('horndiplomat', 'https://www.horndiplomat.com/feed/', O('horndiplomat.com', 'Horn Diplomat', 'Horn Diplomat', 'SO')),
+  more('somaliguardian', 'https://somaliguardian.com/feed/', O('somaliguardian.com', 'Somali Guardian', 'Somali Guardian', 'SO')),
+  home('fana', 'https://www.fanamc.com/english/feed/', O('fanamc.com', 'Fana', 'Ethiopian Government', 'ET')),
+  more('birrmetrics', 'https://birrmetrics.com/feed/', O('birrmetrics.com', 'Birr Metrics', 'Birr Metrics', 'ET')),
+  home('sudanspost', 'https://www.sudanspost.com/feed/', O('sudanspost.com', 'Sudans Post', 'Sudans Post', 'SS')),
+  home('nilepost', 'https://nilepost.co.ug/feed', O('nilepost.co.ug', 'Nile Post', 'Next Media Services', 'UG')),
+  home('observer-ug', 'https://observer.ug/feed/', O('observer.ug', 'The Observer (Uganda)', 'The Observer (Uganda)', 'UG')),
+  more('kbc', 'https://www.kbc.co.ke/feed/', O('kbc.co.ke', 'KBC', 'Kenyan Government', 'KE')),
+  home('thechanzo', 'https://www.thechanzo.com/feed/', O('thechanzo.com', 'The Chanzo', 'The Chanzo', 'TZ')),
+  // Southern Africa and the Indian Ocean
+  more('citizen-za', 'https://www.citizen.co.za/feed/', O('citizen.co.za', 'The Citizen (South Africa)', 'Caxton', 'ZA')),
+  home('thevoicebw', 'https://thevoicebw.com/feed/', O('thevoicebw.com', 'The Voice (Botswana)', 'The Voice (Botswana)', 'BW')),
+  home('thereporterls', 'https://www.thereporter.co.ls/feed/', O('thereporter.co.ls', 'The Reporter (Lesotho)', 'The Reporter (Lesotho)', 'LS')),
+  home('nyasatimes', 'https://www.nyasatimes.com/feed/', O('nyasatimes.com', 'Nyasa Times', 'Nyasa Times', 'MW')),
+  home('mwnation', 'https://mwnation.com/feed/', O('mwnation.com', 'The Nation (Malawi)', 'Nation Publications', 'MW')),
+  more('360mozambique', 'https://360mozambique.com/feed/', O('360mozambique.com', '360 Mozambique', '360 Mozambique', 'MZ')),
+  home('diggers', 'https://diggers.news/feed/', O('diggers.news', 'News Diggers', 'News Diggers', 'ZM')),
+  home('mauritiustimes', 'http://www.mauritiustimes.com/mt/feed/', O('mauritiustimes.com', 'Mauritius Times', 'Mauritius Times', 'MU')),
+  // The Pacific
+  more('guardian-au', 'https://www.theguardian.com/australia-news/rss', O('theguardian.com', 'The Guardian', 'Guardian Media Group', 'GB')),
+  more('stuff', 'https://www.stuff.co.nz/rss', O('stuff.co.nz', 'Stuff', 'Stuff', 'NZ')),
+  home('rnz-national', 'https://www.rnz.co.nz/rss/national.xml', O('rnz.co.nz', 'RNZ', 'Radio New Zealand', 'NZ')),
+  more('fbcnews', 'https://www.fbcnews.com.fj/feed/', O('fbcnews.com.fj', 'FBC News', 'Fijian Broadcasting Corporation', 'FJ')),
+  more('islandsbusiness', 'https://islandsbusiness.com/feed/', O('islandsbusiness.com', 'Islands Business', 'Islands Business', 'FJ')),
+  home('samoaglobal', 'https://samoaglobalnews.com/feed/', O('samoaglobalnews.com', 'Samoa Global News', 'Samoa Global News', 'WS')),
+  home('kaniva', 'https://www.kanivatonga.co.nz/feed/', O('kanivatonga.co.nz', 'Kaniva Tonga', 'Kaniva Tonga', 'TO')),
+  home('matangi', 'https://matangitonga.to/rss.xml', O('matangitonga.to', 'Matangi Tonga', 'Matangi Tonga', 'TO')),
+  home('sibc', 'https://www.sibconline.com.sb/feed/', O('sibconline.com.sb', 'SIBC', 'Solomon Islands Broadcasting Corporation', 'SB')),
+  home('indepthsolomons', 'https://indepthsolomons.com.sb/feed/', O('indepthsolomons.com.sb', 'In-depth Solomons', 'In-depth Solomons', 'SB')),
+  home('dailypost-vu', 'https://www.dailypost.vu/search/?f=rss&t=article&l=50&s=start_time&sd=desc', O('dailypost.vu', 'Vanuatu Daily Post', 'Vanuatu Daily Post', 'VU')),
+  home('cookislandsnews', 'https://www.cookislandsnews.com/feed/', O('cookislandsnews.com', 'Cook Islands News', 'Cook Islands News', 'CK')),
+  more('pacificislandtimes', 'https://www.pacificislandtimes.com/blog-feed.xml', O('pacificislandtimes.com', 'Pacific Island Times', 'Pacific Island Times', 'GU')),
+  more('mvariety', 'https://www.mvariety.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc', O('mvariety.com', 'Marianas Variety', 'Marianas Variety', 'MP')),
+  home('marshallislands', 'https://marshallislandsjournal.com/feed/', O('marshallislandsjournal.com', 'The Marshall Islands Journal', 'The Marshall Islands Journal', 'MH')),
+  home('islandtimes-pw', 'https://islandtimes.org/feed/', O('islandtimes.org', 'Island Times', 'Island Times', 'PW')),
+  // Canada and Mexico
+  home('cbc-canada', 'https://www.cbc.ca/webfeed/rss/rss-canada', O('cbc.ca', 'CBC News', 'CBC/Radio-Canada', 'CA')),
+  home('globalnews-canada', 'https://globalnews.ca/canada/feed/', O('globalnews.ca', 'Global News', 'Corus Entertainment', 'CA')),
+  more('nationalpost', 'https://nationalpost.com/feed', O('nationalpost.com', 'National Post', 'Postmedia', 'CA')),
+  more('thestar-ca', 'https://www.thestar.com/search/?f=rss&t=article&c=news*&l=50&s=start_time&sd=desc', O('thestar.com', 'Toronto Star', 'Torstar', 'CA')),
+  more('yucatantimes', 'https://www.theyucatantimes.com/feed/', O('theyucatantimes.com', 'The Yucatan Times', 'The Yucatan Times', 'MX')),
+  home('vallartadaily', 'https://vallartadaily.com/feed/', O('vallartadaily.com', 'Vallarta Daily', 'Vallarta Daily', 'MX')),
+  // Central America
+  more('qcostarica', 'https://qcostarica.com/feed/', O('qcostarica.com', 'Q Costa Rica', 'Q Costa Rica', 'CR')),
+  more('newsroompanama', 'https://newsroompanama.com/feed/', O('newsroompanama.com', 'Newsroom Panama', 'Newsroom Panama', 'PA')),
+  home('breakingbelize', 'https://www.breakingbelizenews.com/feed/', O('breakingbelizenews.com', 'Breaking Belize News', 'Breaking Belize News', 'BZ')),
+  home('amandala', 'https://amandala.com.bz/news/feed/', O('amandala.com.bz', 'Amandala', 'Amandala', 'BZ')),
+  // The Caribbean
+  home('gleaner', 'https://jamaica-gleaner.com/feed/rss.xml', O('jamaica-gleaner.com', 'The Gleaner', 'RJRGLEANER Communications Group', 'JM')),
+  home('dominicantoday', 'https://dominicantoday.com/feed/', O('dominicantoday.com', 'Dominican Today', 'Dominican Today', 'DO')),
+  more('sanjuandailystar', 'https://www.sanjuandailystar.com/blog-feed.xml', O('sanjuandailystar.com', 'The San Juan Daily Star', 'The San Juan Daily Star', 'PR')),
+  home('nassauguardian', 'https://www.thenassauguardian.com/search/?f=rss&t=article&l=25&s=start_time&sd=desc', O('thenassauguardian.com', 'The Nassau Guardian', 'The Nassau Guardian', 'BS')),
+  more('ournews-bs', 'https://ournews.bs/feed/', O('ournews.bs', 'Our News Bahamas', 'Our News Bahamas', 'BS')),
+  more('magneticmedia', 'https://magneticmediatv.com/feed/', O('magneticmediatv.com', 'Magnetic Media', 'Magnetic Media', 'TC')),
+  home('caymancompass', 'https://www.caymancompass.com/feed/', O('caymancompass.com', 'Cayman Compass', 'Compass Media', 'KY')),
+  home('bvinews', 'https://bvinews.com/feed/', O('bvinews.com', 'BVI News', 'BVI News', 'VG')),
+  home('stmaartennews', 'https://stmaartennews.com/feed/', O('stmaartennews.com', 'StMaartenNews', 'StMaartenNews', 'SX')),
+  home('antiguaobserver', 'https://antiguaobserver.com/feed/', O('antiguaobserver.com', 'Antigua Observer', 'Antigua Observer', 'AG')),
+  home('winnfm', 'https://www.winnmediaskn.com/feed/', O('winnmediaskn.com', 'WINN FM', 'WINN FM', 'KN')),
+  home('dominicanews', 'https://dominicanewsonline.com/news/feed/', O('dominicanewsonline.com', 'Dominica News Online', 'Dominica News Online', 'DM')),
+  home('stluciatimes', 'https://stluciatimes.com/feed/', O('stluciatimes.com', 'St. Lucia Times', 'St. Lucia Times', 'LC')),
+  home('iwnsvg', 'https://www.iwnsvg.com/feed/', O('iwnsvg.com', 'iWitness News', 'iWitness News', 'VC')),
+  home('barbadostoday', 'https://barbadostoday.bb/feed/', O('barbadostoday.bb', 'Barbados Today', 'Barbados Today', 'BB')),
+  home('nowgrenada', 'https://nowgrenada.com/feed/', O('nowgrenada.com', 'NOW Grenada', 'NOW Grenada', 'GD')),
+  home('trinidadexpress', 'https://trinidadexpress.com/search/?f=rss&t=article&l=25&s=start_time&sd=desc', O('trinidadexpress.com', 'Trinidad Express', 'One Caribbean Media', 'TT')),
+  home('bernews', 'https://bernews.com/feed/', O('bernews.com', 'Bernews', 'Bernews', 'BM')),
+  // South America
+  home('guyanachronicle', 'https://guyanachronicle.com/feed/', O('guyanachronicle.com', 'Guyana Chronicle', 'Guyanese Government', 'GY')),
+  home('kaieteur', 'https://www.kaieteurnewsonline.com/feed/', O('kaieteurnewsonline.com', 'Kaieteur News', 'Kaieteur News', 'GY')),
+  home('folha', 'https://feeds.folha.uol.com.br/internacional/en/rss091.xml', O('folha.uol.com.br', 'Folha de S.Paulo', 'Grupo Folha', 'BR')),
+  home('cuencahighlife', 'https://cuencahighlife.com/feed/', O('cuencahighlife.com', 'CuencaHighLife', 'CuencaHighLife', 'EC')),
+  home('asunciontimes', 'https://asunciontimes.com/feed/', O('asunciontimes.com', 'The Asunción Times', 'The Asunción Times', 'PY')),
+  more('mercopress-chile', 'https://en.mercopress.com/rss/chile', O('mercopress.com', 'MercoPress', 'MercoPress', 'UY')),
+];
+
 const arabic = (id: string, url: string, outlet: Outlet, only: FeedDef['only'] = 'subject'): FeedDef => ({
   id, url, outlet, sourceType: 'news', every: only === 'place' ? 900 : 300, only, language: 'ar',
 });
@@ -337,7 +581,9 @@ const ARABIC_FEEDS: FeedDef[] = [
   arabic('mosaiquefm', 'https://www.mosaiquefm.net/ar/rss', O('mosaiquefm.net', 'Mosaïque FM', 'Mosaïque FM', 'TN'), 'place'),
 ];
 
-export const NEWS_FEEDS: readonly FeedDef[] = [...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS, ...ARABIC_FEEDS];
+export const NEWS_FEEDS: readonly FeedDef[] = [
+  ...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS, ...MORE_LOCAL_FEEDS, ...ACHIEVEMENT_FEEDS, ...ARABIC_FEEDS,
+];
 
 /**
  * Broadcaster channels. These supply titles and links to video only, never

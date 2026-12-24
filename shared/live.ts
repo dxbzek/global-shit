@@ -97,6 +97,8 @@ export interface CountryLive {
   newsCount1h: number;
   /** Coverage in the last hour is well above this country's own daily rate. */
   rising: boolean;
+  /** Stories of the last 7 days by topic. Topics without any are left out. */
+  topics: Record<string, number>;
 }
 
 export interface Counts {
@@ -177,6 +179,15 @@ export interface StoryFilter {
   search: string | null;
 }
 
+/** Said of a report that names no country, from a paper that covers its own. */
+export const MATCHED_AT_HOME = 'the home of its outlet, because it names no country itself';
+
+/**
+ * News for the people who live there, such as a suspended parking zone. It is
+ * on its country's page and in a search, and not in everybody's list.
+ */
+const parochial = (s: StoryView): boolean => s.outletCount === 1 && s.matchedBy === MATCHED_AT_HOME;
+
 /** `continentOf` is passed in because each side holds its own country table. */
 export function matchesFilter(
   s: StoryView,
@@ -184,6 +195,7 @@ export function matchesFilter(
   continentOf: (iso2: string) => string | null | undefined,
   now = Date.now(),
 ): boolean {
+  if (!f.countries.length && !f.regions.length && !f.outlets.length && !f.search && parochial(s)) return false;
   if (f.since != null && Date.parse(s.latestAt) < now - f.since * 3_600_000) return false;
   if (f.confirmedOnly && s.confidence !== 'confirmed') return false;
   if (f.minScore != null && s.accuracy.total < f.minScore) return false;

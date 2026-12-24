@@ -43,7 +43,7 @@ export const DEFAULT_STATE: AppState = {
   confirmedOnly: false,
   search: '',
   watching: false,
-  countrySort: 'status',
+  countrySort: 'news',
 };
 
 const LIST_KEYS = ['categories', 'regions', 'sourceTypes', 'outlets', 'statuses'] as const;

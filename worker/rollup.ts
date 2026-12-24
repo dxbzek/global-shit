@@ -3,6 +3,7 @@ import type { Counts, CountryLive, PulseSlice, StoryView } from '../shared/live'
 import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
+import { CATEGORY_ORDER } from './lib/categorize';
 import { COUNTRY_LIST } from './lib/match';
 import { SEARCH_SOURCE } from './lib/outlets';
 
@@ -45,6 +46,12 @@ const SLICES = 48;
 const RISING_MIN = 3;
 const RISING_FACTOR = 2.5;
 
+/** How many of these stories are about each topic, in the order topics are listed. */
+export function countTopics(stories: ReadonlyArray<{ categories: string[] }>): Record<string, number> {
+  const counts = CATEGORY_ORDER.map((id) => [id, stories.filter((s) => s.categories.includes(id)).length] as const);
+  return Object.fromEntries(counts.filter(([, n]) => n > 0));
+}
+
 export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, now = Date.now()): Rollup {
   const stories = clusterStories(items);
 
@@ -61,8 +68,15 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
   const day = new Map<string, number>();
   const hour = new Map<string, number>();
   const bump = (map: Map<string, number>, iso: string) => map.set(iso, (map.get(iso) ?? 0) + 1);
+  const week = new Map<string, Story[]>();
   for (const s of stories) {
     const age = now - Date.parse(s.latestAt);
+    if (age > 7 * 24 * HOUR) continue;
+    for (const iso of s.countries) {
+      const known = week.get(iso);
+      if (known) known.push(s);
+      else week.set(iso, [s]);
+    }
     if (age > 24 * HOUR) continue;
     const published = s.items.find((i) => i.via !== SEARCH_SOURCE)?.publishedAt;
     const justNow = published !== undefined && now - Date.parse(published) <= HOUR;
@@ -88,6 +102,7 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
       newsCount24h: last24,
       newsCount1h: lastHour,
       rising: lastHour >= RISING_MIN && lastHour >= usual * RISING_FACTOR,
+      topics: countTopics(week.get(c.iso2) ?? []),
     });
   }
 
@@ -176,7 +191,7 @@ const signature = (s: StoryView): string =>
   [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.categories.join(), s.image?.url].join('\u0000');
 
 const countryKey = (c: CountryLive): string =>
-  [c.status, c.basis, c.newsCount24h, c.newsCount1h, c.rising, c.reason].join('\u0000');
+  [c.status, c.basis, c.newsCount24h, c.newsCount1h, c.rising, c.reason, Object.entries(c.topics).join()].join('\u0000');
 
 export interface RollupDiff {
   /** New and changed stories. */

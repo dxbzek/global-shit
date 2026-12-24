@@ -10,7 +10,7 @@
  * asked per sweep, which keeps one invocation under 50 upstream requests.
  */
 export const PACE = {
-  watching: { sweepMs: 20_000, stretch: 1, batch: 16 },
+  watching: { sweepMs: 20_000, stretch: 1, batch: 20 },
   recent: { sweepMs: 60_000, stretch: 2, batch: 20 },
   quiet: { sweepMs: 300_000, stretch: 5, batch: 28 },
 } as const;

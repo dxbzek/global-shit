@@ -1,4 +1,4 @@
-import type { CountryDetail, Meta, Organization } from '../api';
+import type { AppMeta, CountryDetail, Meta, Organization } from '../api';
 import type { Watchlist } from '../prefs';
 import { starButton } from './countries';
 import { button, el, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
@@ -7,10 +7,12 @@ import { StoryList, type StoryContext } from './story';
 /**
  * The country panel.
  *
- * Order is deliberate: where am I looking, is it at war and says who, who runs
- * it, what is happening there now, and then the reference material. Every
- * block names its own source and date, and anything a source did not provide
- * reads "No data" rather than being quietly left out.
+ * Order is deliberate: where am I looking, what is happening there now, who
+ * runs it, and then the reference material. A war, a conflict or a tension
+ * comes before all of that, with who says so. Where there is none, saying so
+ * is reference material too: a country is more than whether it is at war.
+ * Every block names its own source and date, and anything a source did not
+ * provide reads "No data" rather than being quietly left out.
  *
  * The panel stays open while the news changes, so an update replaces only the
  * sections whose content is different and leaves the reader's place alone.
@@ -31,11 +33,14 @@ export class CountryPanel {
   private sections = new Map<string, { key: string; node: HTMLElement }>();
   private detail: CountryDetail | null = null;
   private filtered = false;
+  private topics: readonly string[] = [];
 
   constructor(
     private readonly root: HTMLElement,
     private readonly watchlist: Watchlist,
     private readonly context: StoryContext,
+    private readonly categories: AppMeta['categories'],
+    private readonly onTopics: (topics: string[]) => void,
     private readonly onClose: () => void,
   ) {
     this.head = el('header', { class: 'pane-head panel-head' });
@@ -100,22 +105,43 @@ export class CountryPanel {
     );
   }
 
-  /** `filtered` says whether the reader's filters narrowed the stories. */
-  update(detail: CountryDetail, filtered = this.filtered): void {
+  /**
+   * `topics` are those the stories were asked for, none meaning every one.
+   * `filtered` says whether the reader's other filters narrowed them too.
+   */
+  update(detail: CountryDetail, topics = this.topics, filtered = this.filtered): void {
     const first = !this.detail;
     this.detail = detail;
+    this.topics = topics;
     this.filtered = filtered;
     if (first) this.body.replaceChildren();
 
     const { status, leaders, conflicts, relations, lines, meta } = detail;
     this.section('status', [status], () => statusSection(detail));
+    this.section('news', [detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered], () => this.newsSection(detail));
     this.section('leaders', [leaders, freshness(meta.leaders)], () => leadersSection(detail));
-    this.section('news', [detail.newsTotal, this.showAll, filtered], () => this.newsSection(detail, filtered));
     this.stories?.update(this.showAll ? detail.stories : detail.stories.slice(0, STORIES_SHOWN));
     this.section('conflicts', [conflicts, status.basis, freshness(meta.conflicts)], () => conflictSection(detail));
     this.section('relations', [relations, lines, freshness(meta.relations)], () => relationsSection(detail, this.context));
     this.section('prices', [detail.benchmarkPrices, freshness(meta.prices)], () => pricesSection(detail));
     this.section('confidence', [detail.confidence], () => confidenceSection(detail));
+
+    const troubled = ['war', 'conflict', 'tension'].includes(status.status);
+    // With neither a status nor a conflict on record, the status says it all.
+    const quiet = !troubled && !conflicts.length;
+    const order = troubled
+      ? ['status', 'news', 'leaders', 'conflicts', 'relations', 'prices', 'confidence']
+      : ['news', 'leaders', 'relations', 'status', 'conflicts', 'prices', 'confidence'];
+    let after: HTMLElement | null = null;
+    for (const id of order) {
+      const { node } = this.sections.get(id)!;
+      if ((after ? after.nextElementSibling : this.body.firstElementChild) !== node) {
+        if (after) after.after(node);
+        else this.body.prepend(node);
+      }
+      after = node;
+    }
+    this.sections.get('conflicts')!.node.hidden = quiet;
   }
 
   private section(id: string, parts: unknown[], build: () => HTMLElement): void {
@@ -123,22 +149,48 @@ export class CountryPanel {
     const was = this.sections.get(id);
     if (was?.key === key) return;
     const node = build();
+    const focused = was?.node.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
     if (was) was.node.replaceWith(node);
     else this.body.append(node);
+    if (focused) node.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     this.sections.set(id, { key, node });
   }
 
-  private newsSection(detail: CountryDetail, filtered: boolean): HTMLElement {
+  /** What the news here is about. It opens on all of it. */
+  private topicChips({ topics, everyTopicTotal }: CountryDetail): HTMLElement {
+    const chip = (id: string, label: string, n: number, on: boolean, next: string[]) =>
+      button({ class: 'chip', 'data-key': `topic-${id}`, 'aria-pressed': String(on) }, [label, el('span', { class: 'count num', text: String(n) })], () => {
+        this.showAll = false;
+        // Answered at once; the stories follow.
+        this.update(this.detail!, next);
+        this.onTopics(next);
+      });
+    return el('div', { class: 'chips topics', role: 'group', 'aria-label': 'Topics' }, [
+      chip('all', 'All', everyTopicTotal, !this.topics.length, []),
+      ...this.categories
+        .filter((c) => topics[c.id] || this.topics.includes(c.id))
+        .map((c) => chip(c.id, c.label, topics[c.id] ?? 0, this.topics.includes(c.id), [c.id])),
+    ]);
+  }
+
+  private newsSection(detail: CountryDetail): HTMLElement {
+    const { filtered, topics } = this;
     const n = detail.newsTotal;
     const more = detail.stories.length - STORIES_SHOWN;
+    const none = filtered
+      ? 'No story here matches the filters on the Latest panel.'
+      : topics.length && detail.everyTopicTotal
+        ? 'Nothing on this in the last 7 days.'
+        : 'No story in the last 7 days named this country.';
     return el('section', { class: 'section' }, [
       el('div', { class: 'section-head' }, [
         el('h3', { class: 'eyebrow', text: 'Latest news' }),
         el('span', { class: 'detail num', text: `${n} in 7 days${filtered ? ', filtered' : ''}` }),
       ]),
+      detail.everyTopicTotal ? this.topicChips(detail) : null,
       n
         ? this.stories!.root
-        : el('p', { class: 'empty', text: filtered ? 'No story here matches the filters on the Latest panel.' : 'No story in the last 7 days named this country.' }),
+        : el('p', { class: 'empty', text: none }),
       more > 0 && !this.showAll
         ? button({ class: 'chip show-all' }, [`Show ${more} more`], () => {
             this.showAll = true;
@@ -153,12 +205,14 @@ export class CountryPanel {
 const freshness = (m: Meta) => [m.updatedAt, m.stale, m.sources.map((s) => s.ok)];
 
 function statusSection({ status }: CountryDetail): HTMLElement {
-  const basis = { dataset: 'From a dataset', 'two-outlet': 'From 2+ outlets', none: 'No evidence' }[status.basis];
+  const basis = { dataset: 'From a dataset', 'two-outlet': 'From 2+ outlets', none: null }[status.basis];
+  const quiet = status.basis === 'none';
   return el('section', { class: 'section status', 'data-status': status.status }, [
+    quiet ? el('h3', { class: 'eyebrow', text: 'War and conflict' }) : null,
     el('div', { class: 'status-line' }, [
       el('span', { class: 'dot' }),
       el('span', { class: 'status-label', text: status.label }),
-      el('span', { class: 'status-basis', text: basis, title: 'What this status is based on' }),
+      basis ? el('span', { class: 'status-basis', text: basis, title: 'What this status is based on' }) : null,
     ]),
     // The rule that produced the status is always on screen, never hidden.
     el('p', { class: 'reason', text: status.reason }),

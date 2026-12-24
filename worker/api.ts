@@ -8,7 +8,7 @@ import {
   type StoryFilter,
   type StoryView,
 } from '../shared/live';
-import type { ConflictBlock, Rollup } from './rollup';
+import { countTopics, type ConflictBlock, type Rollup } from './rollup';
 import type { Env } from './env';
 import { COUNTRIES, COUNTRY_LIST, findCountry } from './lib/match';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from './lib/categorize';
@@ -282,7 +282,8 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
   const status = s.rollup.statusDetail.get(iso2) ?? null;
 
   const mine = s.rollup.stories.filter((x) => x.countries.includes(iso2));
-  const matched = run(mine, { ...q, filter: { ...q.filter, countries: [] } });
+  const every = run(mine, { ...q, filter: { ...q.filter, countries: [iso2], categories: [] } });
+  const matched = run(every, { ...q, filter: { ...q.filter, countries: [iso2] } });
 
   const confidence = scoreCountry({
     hasLeader: leaders.length > 0,
@@ -397,6 +398,9 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
     lines: [...lineTargets, ...adversaries],
     stories: matched.slice(0, COUNTRY_STORIES),
     newsTotal: matched.length,
+    // Whatever topic was asked for, so that the page can offer the others.
+    topics: countTopics(every),
+    everyTopicTotal: every.length,
     benchmarkPrices: s.prices?.data ?? [],
     localPrices: {
       // The app has no verified per-country retail fuel source, so it says so

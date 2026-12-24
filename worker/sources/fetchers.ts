@@ -1,9 +1,9 @@
 import type { Language, NewsItem, SourceHealth, SourceType } from '../types';
-import type { Quake } from '../../shared/live';
+import { MATCHED_AT_HOME, type Quake } from '../../shared/live';
 import { NEWS_FEEDS, SEARCH_SOURCE, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
 import { categorize } from '../lib/categorize';
-import { matchCountries } from '../lib/match';
+import { matchCountries, type MatchResult } from '../lib/match';
 import { hash } from '../lib/dedupe';
 import { HttpError } from '../lib/http';
 
@@ -52,11 +52,21 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 7;
+export const LABELS_VERSION = 8;
+
+/**
+ * A report that names no country, from a paper that covers its own. It counts
+ * as news from there and never as evidence of a conflict: `primary` stays null.
+ */
+const atHome = (match: MatchResult, country: string | null | undefined): MatchResult =>
+  match.countries.length || !country ? match : { countries: [country], primary: null, matchedBy: MATCHED_AT_HOME };
 
 /** Applies the current rules to a stored item. */
 export function relabel(item: NewsItem): NewsItem {
-  const { countries, primary, matchedBy } = matchCountries(item.title, item.summary);
+  const { countries, primary, matchedBy } = atHome(
+    matchCountries(item.title, item.summary),
+    item.matchedBy === MATCHED_AT_HOME ? item.countries[0] : null,
+  );
   const { categories } = categorize(item.title, item.summary);
   // A feed's own section also sets categories, and is not kept on the item, so
   // earlier ones stay. Good news is the exception: it is only ever earned.
@@ -85,7 +95,7 @@ function toNewsItem(
     ...entry.categories,
     feed.forceCategory ?? '',
   ]);
-  const { countries, primary, matchedBy } = matchCountries(entry.title, summary);
+  const { countries, primary, matchedBy } = atHome(matchCountries(entry.title, summary), feed.home ? feed.outlet.country : null);
 
   const sourceType: SourceType = feed.sourceType === 'tv'
     // A broadcaster video whose title reads as a briefing is filed as a press
@@ -166,7 +176,8 @@ export function offSubject(entry: Pick<FeedEntry, 'link' | 'categories'>): boole
 
 /** Whether a report from an outlet that covers much besides means something elsewhere. */
 const travels = (item: NewsItem, only: FeedDef['only']): boolean =>
-  !only || (item.categories.length > 0 && (only === 'subject' || item.countries.length > 0));
+  !only ||
+  (only === 'good' ? item.categories.includes('good') : item.categories.length > 0 && (only === 'subject' || item.countries.length > 0));
 
 /**
  * Reddit, read through the Atom feed rather than the JSON API: the .json
