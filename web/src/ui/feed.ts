@@ -104,7 +104,8 @@ export class FeedView {
   /** Marks stories that just arrived, before `renderList` draws them. */
   arrive(stories: StoryView[]): void {
     const at = now();
-    const away = this.scroller.scrollTop >= AT_TOP;
+    // On the way up counts as there: what arrives meanwhile will be in view.
+    const away = this.scroller.scrollTop >= AT_TOP && performance.now() >= this.rising;
     for (const s of stories) {
       this.fresh.set(s.id, at);
       if (away && this.store.get().sort === 'newest') this.unseen.add(s.id);
