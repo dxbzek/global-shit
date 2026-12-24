@@ -1,11 +1,11 @@
 import type { ConflictRecord, NewsItem, Provenance, Story } from './types';
-import type { Counts, CountryLive, PulseSlice, StoryView } from '../shared/live';
+import { MATCHED_AT_HOME, type Counts, type CountryLive, type PulseSlice, type StoryView } from '../shared/live';
 import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
 import { CATEGORY_ORDER } from './lib/categorize';
 import { COUNTRY_LIST } from './lib/match';
-import { SEARCH_SOURCE } from './lib/outlets';
+import { wasSearched } from './lib/outlets';
 
 /**
  * Turns raw items into everything the app serves.
@@ -66,6 +66,7 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
   deriveTension(stories, statusDetail, now);
 
   const day = new Map<string, number>();
+  const localDay = new Map<string, number>();
   const hour = new Map<string, number>();
   const bump = (map: Map<string, number>, iso: string) => map.set(iso, (map.get(iso) ?? 0) + 1);
   const week = new Map<string, Story[]>();
@@ -78,7 +79,13 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
       else week.set(iso, [s]);
     }
     if (age > 24 * HOUR) continue;
-    const published = s.items.find((i) => i.via !== SEARCH_SOURCE)?.publishedAt;
+    if (isLocal(s) && s.primary.local) {
+      // San Marino has two busy papers. That does not put it among the twenty
+      // countries with the most news, and a busy morning there is no surge.
+      for (const iso of s.countries) bump(localDay, iso);
+      continue;
+    }
+    const published = s.items.find((i) => !wasSearched(i.via))?.publishedAt;
     const justNow = published !== undefined && now - Date.parse(published) <= HOUR;
     for (const iso of s.countries) {
       bump(day, iso);
@@ -100,6 +107,7 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
       basis: detail?.basis ?? 'none',
       reason: detail?.reason ?? null,
       newsCount24h: last24,
+      localCount24h: localDay.get(c.iso2) ?? 0,
       newsCount1h: lastHour,
       rising: lastHour >= RISING_MIN && lastHour >= usual * RISING_FACTOR,
       topics: countTopics(week.get(c.iso2) ?? []),
@@ -122,6 +130,10 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
   };
 }
 
+/** Told by one paper, of its own place, and of no interest to anybody else. */
+const isLocal = (s: Story): boolean =>
+  s.outletCount === 1 && (s.primary.matchedBy === MATCHED_AT_HOME || (s.primary.local === true && !s.categories.length));
+
 /** Reports per half hour over the last day, oldest first, empty slices kept. */
 function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
   // Slices are aligned to the clock, so a bar covers "14:00 to 14:30" rather
@@ -130,7 +142,7 @@ function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
   const start = end - SLICES * SLICE_MS;
   const reports = new Array<number>(SLICES).fill(0);
   for (const item of items) {
-    if (item.via === SEARCH_SOURCE) continue;
+    if (wasSearched(item.via)) continue;
     const at = Math.floor((Date.parse(item.publishedAt) - start) / SLICE_MS);
     if (at >= 0 && at < SLICES) reports[at]! += 1;
   }
@@ -174,6 +186,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
     },
     citations: accuracy.citations,
     matchedBy: s.primary.matchedBy,
+    local: isLocal(s),
   };
 }
 
@@ -191,7 +204,7 @@ const signature = (s: StoryView): string =>
   [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.categories.join(), s.image?.url].join('\u0000');
 
 const countryKey = (c: CountryLive): string =>
-  [c.status, c.basis, c.newsCount24h, c.newsCount1h, c.rising, c.reason, Object.entries(c.topics).join()].join('\u0000');
+  [c.status, c.basis, c.newsCount24h, c.localCount24h, c.newsCount1h, c.rising, c.reason, Object.entries(c.topics).join()].join('\u0000');
 
 export interface RollupDiff {
   /** New and changed stories. */

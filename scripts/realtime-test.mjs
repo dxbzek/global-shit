@@ -162,6 +162,27 @@ await post('/fail', { host: 'translate', status: 0 });
 const terminal = await until(async () => (await feedNow()).find((s) => s.title.startsWith('Oman opens new oil terminal')), 40_000);
 check('when translation stops the report waits, and is not lost', Boolean(downNow && terminal), downNow?.error);
 
+// --- the places that seldom make the news ------------------------------------
+
+const island = await until(async () => {
+  const page = await get('/api/country/MF');
+  return page.stories.some((s) => s.title.startsWith('Grand-Case school')) ? page : null;
+}, 20_000);
+const school = island?.stories.find((s) => s.title.startsWith('Grand-Case school'));
+check("a small island's own paper is read, translated from French", school?.original?.language === 'fr' && school.countries.join() === 'MF',
+  school?.original?.title);
+check('and what matters to nobody else stays on its own page', Boolean(school?.local) && !(await feedNow()).some((s) => s.id === school.id));
+
+await post('/inject', { title: 'Nauru opens its new port after years of work', hosts: ['www.aljazeera.com'], ago: 20 * 1440 });
+const nauru = await until(async () => {
+  const page = await get('/api/country/NR');
+  return page.earlier.length ? page : null;
+}, 20_000);
+check('an older report is kept for a page that would be empty, and not counted as news',
+  Boolean(nauru?.earlier[0].title.startsWith('Nauru opens')) && nauru.newsTotal === 0 && !(await feedNow()).some((s) => s.countries.includes('NR')),
+  nauru?.earlier.map((e) => `${e.publishedAt.slice(0, 10)} ${e.title}`).join());
+check('nor kept for one that has plenty', (await get('/api/country/UA')).earlier.length === 0);
+
 // --- an earthquake ----------------------------------------------------------
 
 at = Date.now();

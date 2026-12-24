@@ -1,8 +1,8 @@
 import type { AppMeta, CountryDetail, Meta, Organization } from '../api';
 import type { Watchlist } from '../prefs';
 import { starButton } from './countries';
-import { button, el, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
-import { StoryList, type StoryContext } from './story';
+import { button, el, exactTime, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
+import { StoryList, translatedFrom, type StoryContext } from './story';
 
 /**
  * The country panel.
@@ -118,7 +118,7 @@ export class CountryPanel {
 
     const { status, leaders, conflicts, relations, lines, meta } = detail;
     this.section('status', [status], () => statusSection(detail));
-    this.section('news', [detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered], () => this.newsSection(detail));
+    this.section('news', [detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered, detail.earlier], () => this.newsSection(detail));
     this.section('leaders', [leaders, freshness(meta.leaders)], () => leadersSection(detail));
     this.stories?.update(this.showAll ? detail.stories : detail.stories.slice(0, STORIES_SHOWN));
     this.section('conflicts', [conflicts, status.basis, freshness(meta.conflicts)], () => conflictSection(detail));
@@ -197,9 +197,34 @@ export class CountryPanel {
             this.update(detail);
           })
         : null,
+      // What a topic or a filter leaves out is another matter.
+      detail.earlier.length && !filtered && !topics.length ? earlierReports(detail.earlier) : null,
     ]);
   }
 }
+
+/**
+ * The last that was reported about a place which seldom is. Under its own
+ * heading and with whole dates, so nobody takes it for this week's news.
+ */
+function earlierReports(reports: CountryDetail['earlier']): HTMLElement {
+  return el('div', { class: 'earlier' }, [
+    el('h4', { class: 'eyebrow', text: 'Before this week' }),
+    el('ul', {}, reports.map((r) =>
+      el('li', {}, [
+        el('a', { class: 'earlier-title', href: r.url, target: '_blank', rel: 'noopener noreferrer', text: r.title }),
+        el('span', { class: 'detail' }, [
+          el('time', { datetime: r.publishedAt, title: exactTime(r.publishedAt), text: wholeDay(r.publishedAt) }),
+          `, ${r.outlet}`,
+          r.language ? el('span', { class: 'story-translated', title: translatedFrom(r.language), text: 'Translated' }) : null,
+        ]),
+      ]),
+    )),
+  ]);
+}
+
+const wholeDay = (iso: string): string =>
+  new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** The parts of a dataset's freshness that are on screen. */
 const freshness = (m: Meta) => [m.updatedAt, m.stale, m.sources.map((s) => s.ok)];

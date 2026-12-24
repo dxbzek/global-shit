@@ -23,7 +23,7 @@ const { outputFiles } = await build({
                export { buildRollup } from './worker/rollup';
                export { figuresKept, readAnswer } from './worker/lib/translate';
                export { parseFeed } from './worker/lib/xml';
-               export { offSubject, relabel, LIVE_SOURCES } from './worker/sources/fetchers';
+               export { notNews, offSubject, relabel, LIVE_SOURCES } from './worker/sources/fetchers';
                export { matchesFilter } from './shared/live';`,
     resolveDir: process.cwd(),
     loader: 'ts',
@@ -32,7 +32,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, offSubject, relabel, LIVE_SOURCES, matchesFilter } = await import(
+const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, notNews, offSubject, relabel, LIVE_SOURCES, matchesFilter } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -410,6 +410,67 @@ for (const group of SAME_WITH_SUMMARIES) {
   const arabic = { ...report('Sudan army says it retook Bara in North Kordofan', 'arabic-paper', 0), original: { language: 'ar', title: 'الجيش السوداني' } };
   const [story] = clusterStories([arabic, report('Sudan army says it has retaken Bara in North Kordofan', 'english-paper', 5)]);
   check(story.items.length === 2 && !story.primary.original, "a story goes by an outlet's own words before a translation");
+}
+
+// The papers of small places: what they mean by a name, what of theirs is news, and their languages.
+{
+  const NAMES = [
+    ['Congolese president opens hospital in Dolisie', 'CG', 'CG'], ['Congolese army retakes town from rebels', null, 'CD'],
+    ['Jersey hospital work begins in spring', 'JE', 'JE'], ['New Jersey hospital work begins in spring', null, 'US'],
+    ['St. Thomas man held without bail', 'VI', 'VI'], ['Ascension residents vote for council', 'SH', 'SH'],
+    ['Chagossians win right to return', null, 'IO'], ['Ivorian cocoa farmers paid more', null, 'CI'], ['Angolan bank cuts rates', null, 'AO'],
+    ['Pope Leo calls for peace in Lebanon', null, 'LB,VA'], ['Saharawi refugees receive aid', null, 'EH'],
+  ];
+  for (const [title, home, want] of NAMES) {
+    const got = matchCountries(title, null, home).countries.sort().join();
+    check(got === want, `${home ? `in a paper of ${home}: ` : ''}${title}`, `got ${got}`);
+  }
+  check(matchCountries('Pope Leo calls for peace in Lebanon').primary !== 'VA', 'what a pope says about a country is not led by the Vatican');
+
+  const NOTICES = [
+    ['https://x.example/sport/cup-final', [], 'Cup final', true], ['https://x.example/2026/a', ['Opinie'], 'Het land', true],
+    ['https://x.example/a', ['Nécrologie'], 'Le 24 décembre', true], ['https://x.example/a', ['Notices'], 'Notice of Lost Land Certificate', true],
+    ['https://x.example/a', ['Kuba', 'Buitenland'], 'Havana', true], ['https://x.example/a', ['Politique', 'Nominations', 'Hauts emplois de l’État'], 'Conseil des ministres', false],
+    ['https://x.example/a', ['Weather'], 'Cyclone warning for the island', false], ['https://x.example/a', ['santé', 'maladie', 'sport'], 'Le cœur', true],
+  ];
+  for (const [link, categories, title, want] of NOTICES) check(notNews({ link, categories, title }) === want, `${want ? 'no news' : 'news'}: ${title}`);
+
+  const at = new Date(Date.now() - 60_000).toUTCString();
+  const read = (id, title, description = '', section = '') =>
+    LIVE_SOURCES.find((s) => s.id === id).parse(
+      `<rss><channel><item><title>${title}</title><link>https://paper.example/${id}/1</link><pubDate>${at}</pubDate><description>${description}</description><category>${section}</category></item></channel></rss>`,
+    ).items[0];
+  const chess = read('iomtoday', 'More than 60 youngsters take part in chess tournament');
+  check(chess?.local && chess.countries.join() === 'IM' && !chess.categories.length, 'a small island keeps its small news');
+  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null };
+  const [shown] = buildRollup([{ ...chess, via: 'iomtoday', seenAt: chess.publishedAt }], null).stories;
+  check(!matchesFilter(shown, all, () => 'Europe') && matchesFilter(shown, { ...all, countries: ['IM'] }, () => 'Europe'), 'on its own page and nowhere else');
+  const { countries: counted } = buildRollup([{ ...chess, via: 'iomtoday', seenAt: chess.publishedAt }], null);
+  check(counted.get('IM').newsCount24h === 0 && counted.get('IM').localCount24h === 1, 'and counted apart from the news of the world');
+  check(!read('liezeit', 'Der Rektor war beliebt').categories.length, 'German words are not read as English ones', read('liezeit', 'Der Rektor war beliebt').categories.join());
+  check(read('liezeit', 'Die Regierung tagt', '', 'Politik').categories.join() === 'politics', 'its sections are');
+  const ends = (summary) => read('iomtoday', 'Ramsey harbour bridge reopens', summary)?.summary;
+  check(ends('The bridge is open again after […] The post Ramsey harbour bridge reopens appeared first on Paper.') === 'The bridge is open again after…', 'a summary loses its signature', ends('The bridge is open again after […] The post Ramsey harbour bridge reopens appeared first on Paper.'));
+  check(ends('The bridge is open again. [...]') === 'The bridge is open again.', 'and dots after a whole sentence');
+
+  const FIGURES = [
+    ['it', 'Banche: aumenti fino al 3,2%', 'Banks: increases up to 3.2%', true], ['it', 'Banche: aumenti fino al 3,2%', 'Banks: increases up to 32%', false],
+    ['de', 'Sechs Prozent der 45‘400 Versicherten', 'Six percent of the 45,400 insured', true], ['nl', 'Schade van 10.000 euro', 'Damage of 10,000 euros', true],
+    ['nl', 'Schade van 10.000 euro', 'Damage of 10 euros', false], ['fr', 'La FMCT lève 12,2 milliards de FCFA', 'FMCT raises 12.2 billion FCFA', true],
+    ['fr', 'La FMCT lève 12,2 milliards de FCFA', 'FMCT raises 122 billion FCFA', false], ['es', 'Una inversión de 2.500 millones', 'An investment of 2.5 billion', true],
+  ];
+  for (const [language, original, english, want] of FIGURES) check(figuresKept(original, english, language) === want, `figures ${want ? 'kept' : 'changed'}: ${english}`);
+
+  const asked = [
+    { title: 'BNA alerta para 32 aplicações de crédito ilegal', summary: 'Regulador identificou aplicações digitais sem autorização.' },
+    { title: 'Governo dá tolerância de ponto nos dias 24 e 31 de dezembro', summary: null },
+  ];
+  const answered = readAnswer(
+    ['1S: BNA warns of 32 illegal credit apps', '1S: The regulator identified digital apps without authorization.', '2H: Governo dá tolerância de ponto nos dias 24 e 31 de dezembro'].join('\n'),
+    asked, 'pt',
+  );
+  check(answered[0]?.title === 'BNA warns of 32 illegal credit apps' && answered[0].summary?.startsWith('The regulator'), 'a headline labelled as a summary is still read');
+  check(answered[1] === null, 'one handed back untranslated is not used');
 }
 
 // Which countries a story told by many is about.

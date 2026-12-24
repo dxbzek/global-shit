@@ -129,10 +129,55 @@ export const PLACES: Record<string, string> = {
   EC: `Guayaquil, Galápagos, Galapagos, Noboa, Ecuadorean, Ecuadorean's`,
   BO: `Evo Morales`,
   SV: `Bukele`,
+  AO: `Cabinda, João Lourenço, Joao Lourenco, UNITA`,
+  AQ: `Antarctic, McMurdo`,
+  AS: `Tutuila`,
+  BB: `Bajan, Bajans, Mia Mottley`,
+  CG: `Pointe-Noire, Sassou Nguesso, Sassou-Nguesso`,
+  CI: `Abidjan, Ouattara, Bouaké`,
+  CV: `Mindelo`,
+  EH: `Polisario, Laayoune, Laâyoune`,
+  FM: `Pohnpei, Chuuk, Kosrae, Yap State`,
+  GA: `Port-Gentil, Oligui Nguema`,
+  GG: `Alderney, Sark`,
+  GQ: `Bioko, Obiang`,
+  GS: `Grytviken`,
+  IM: `Manx, Tynwald`,
+  KI: `Kiritimati`,
+  KM: `Anjouan, Azali`,
+  MG: `Toamasina`,
+  MS: `Soufrière Hills, Soufriere Hills`,
+  NC: `Kanak, Kanaks, FLNKS`,
+  PF: `Tahiti, Tahitian, Bora Bora`,
+  PM: `Miquelon`,
+  SI: `Maribor, Golob`,
+  SZ: `Manzini, Mswati, Swazi, Swazis`,
+  TF: `Kerguelen, Crozet Islands`,
+  VA: `Pope, Pontiff, Roman Curia`,
+};
+
+/**
+ * What a paper means by a name when it is the paper of that place. A Brazzaville
+ * paper's "Congolese" are not from Kinshasa, and to the Virgin Islands Daily News
+ * St. John is an island. Anywhere else these are read as everybody reads them.
+ */
+export const AT_HOME: Record<string, string> = {
+  AS: `LBJ Hospital, Fono`,
+  BL: `St Barth, St. Barth`,
+  CG: `Congo, Congolese`,
+  CW: `Punda, Otrobanda`,
+  FM: `FSM`,
+  GS: `South Georgia`,
+  KM: `Mohéli, Ngazidja, Grande Comore`,
+  PM: `Saint-Pierre`,
+  SH: `Ascension, Tristan`,
+  VI: `Virgin Islands, Virgin Islander, St Croix, St. Croix, St Thomas, St. Thomas, St John, St. John`,
+  WF: `Wallis, Uvea`,
 };
 
 /** Written the same, but about someone or something else. Checked against the text around the match. */
 export const EXCEPT: Record<string, RegExp> = {
+  antarctic: /antarctic (bar|biscuit)/,
   brooklyn: /brooklyn (peltz|beckham)/,
   cleveland: /grover cleveland/,
   congress: /(indian national|world|party|people's|labour|trades union|national people's|tuc|peru's|spanish|argentine|mexican|brazil's|chile's|colombia's|philippine) congress|congress (party|leader rahul)/,
@@ -147,6 +192,16 @@ export const EXCEPT: Record<string, RegExp> = {
   sussex: /(duke|duchess) of sussex|sussexes/,
   sydney: /sydney sweeney/,
   virginia: /virginia (giuffre|woolf)/,
+  manx: /manx (shearwater|cat|norton)/,
+  montserrat: /montserrat (caball|roig)|barcelona|catal(an|onia)/,
+  // Portuguese for a beach, and most of them are in Brazil or Portugal.
+  praia: /praia (da|de|do|das|dos|grande)\b/,
+  pope: /alexander pope|coptic|pope (tawadros|shenouda|county)/,
+  'san marino': /san marino,? calif|san marino grand prix|san marino gp|huntington library/,
+  'st barts': /hospital|nhs/,
+  'st helena': /napa|california|st\.? helena (bay|parish)/,
+  'st. helena': /napa|california|st\.? helena (bay|parish)/,
+  tarawa: /uss tarawa|battle of tarawa/,
 };
 
 /**
@@ -157,5 +212,5 @@ export const NOT_A_PLACE = [
   'Latin America', 'South America', 'Central America', 'North America', 'Gulf of Mexico', 'Gulf of America', 'Indian Ocean',
   'English Channel', 'English-language', 'English language', 'Washington Post', 'New York Times', 'South China Morning Post',
   'Times of India', 'Times of Israel', 'Jerusalem Post', 'Paris agreement', 'Paris climate', 'Paris Agreement', 'Paris Hilton',
-  'Geneva Convention', 'Jordan Peterson', 'Michael Jordan', 'London Stock Exchange', 'Turkey dinner', 'Christmas turkey',
+  'Geneva Convention', 'Inner Mongolia', 'Jordan Peterson', 'Michael Jordan', 'London Stock Exchange', 'Turkey dinner', 'Christmas turkey',
 ];

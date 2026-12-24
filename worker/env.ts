@@ -5,8 +5,8 @@ export interface Env {
   HUB: DurableObjectNamespace<PulseHub>;
   ASSETS: Fetcher;
   /**
-   * Workers AI, which puts the Arabic reports into English. Without it they
-   * are left out and everything else works. See lib/translate.ts.
+   * Workers AI, which puts reports in other languages into English. Without it
+   * they are left out and everything else works. See lib/translate.ts.
    */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   /** Optional. UCDP now requires one: https://ucdp.uu.se/apidocs/ */

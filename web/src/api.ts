@@ -5,6 +5,7 @@ import type {
   CountryLive,
   Counts,
   DeltaMessage,
+  EarlierReport,
   LiveMessage,
   PulseSlice,
   Quake,
@@ -99,6 +100,8 @@ export interface CountryDetail {
   /** The same stories by topic, whichever topic was asked for. */
   topics: Record<string, number>;
   everyTopicTotal: number;
+  /** The last reports about a place that has had almost none this week. */
+  earlier: EarlierReport[];
   benchmarkPrices: PriceView[];
   localPrices: { available: boolean; note: string };
   confidence: {

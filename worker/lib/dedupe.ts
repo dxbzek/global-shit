@@ -1,6 +1,6 @@
 import type { NewsItem, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
-import { ownerCounted, SEARCH_SOURCE } from './outlets';
+import { ownerCounted, wasSearched } from './outlets';
 
 /**
  * Collapses many outlets' coverage of one event into a single Story.
@@ -498,7 +498,7 @@ function toStory(cluster: Cluster): Story {
   );
   const earliest = byTime[0]!;
   // When a search found a report is not when anything happened.
-  const latest = byTime.filter((m) => m.via !== SEARCH_SOURCE).at(-1) ?? byTime.at(-1)!;
+  const latest = byTime.filter((m) => !wasSearched(m.via)).at(-1) ?? byTime.at(-1)!;
 
   // Prefer a text-news member as the canonical item, so a story's main link
   // is an article rather than a Reddit thread or a video.

@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } from './types';
-import type { DeltaMessage, LiveMessage, Quake, SourceSummary } from '../shared/live';
+import type { DeltaMessage, EarlierReport, Language, LiveMessage, Quake, SourceSummary } from '../shared/live';
 import type { Env } from './env';
 import { Alerts } from './alerts';
 import { paceFor } from './pace';
@@ -8,7 +8,7 @@ import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
 import { errorMessage, fetchIfChanged, type FetchOptions, type Validators } from './lib/http';
-import { SEARCH_SOURCE } from './lib/outlets';
+import { wasSearched } from './lib/outlets';
 import { BATCH, DAILY_NEURONS, translate, type Text } from './lib/translate';
 import { LABELS_VERSION, LIVE_SOURCES, relabel, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
 import { fetchLeaders, fetchRelations } from './sources/wikidata';
@@ -49,13 +49,31 @@ const MAX_ITEMS = 10_000;
 const KEEP_LONGER_MS = 5 * 24 * 3_600_000;
 
 /**
- * How much sooner a translated report makes way than one in English. There are
+ * How much sooner a report from Arabic makes way than others. There are
  * hundreds a day, and they must not push out the only report from Fiji.
  */
-const TRANSLATED_SOONER_MS = 2 * 24 * 3_600_000;
+const ARABIC_SOONER_MS = 2 * 24 * 3_600_000;
 
-/** Reports older than this are not worth translating any more. */
+/** The same for the small news of small places, of which a few days are enough. */
+const LOCAL_SOONER_MS = 3 * 24 * 3_600_000;
+
+/**
+ * A place that fewer reports than `EARLIER_BELOW` name in a week keeps its last
+ * few older ones, so that its page has something to show. They are listed apart,
+ * with their dates, and count towards nothing.
+ */
+const EARLIER_BELOW = 5;
+const EARLIER_MOST = 6;
+const EARLIER_MS = 180 * 24 * 3_600_000;
+
+/** Reports older than this are not worth translating any more, unless their source says otherwise. */
 const TRANSLATE_WITHIN_MS = 24 * 3_600_000;
+
+/**
+ * How long a few reports in one language wait for more. A question costs almost
+ * as much for one as for six, and the papers this is for are asked twice an hour.
+ */
+const GATHER_MS = 20 * 60_000;
 
 /** Questions asked of the translator at once. Each takes 10 to 20 seconds. */
 const TRANSLATE_AT_ONCE = 3;
@@ -128,6 +146,8 @@ interface HubMeta {
 interface Waiting {
   item: NewsItem;
   source: string;
+  /** When it was put aside, epoch ms. */
+  since?: number;
   /** Set once it was answered in a way that could not be trusted. */
   again?: true;
 }
@@ -143,6 +163,16 @@ interface Translation {
   restUntil: number;
   health: SourceHealth | null;
 }
+
+/** The one it came from, or none if that has since been taken off the list. */
+const SOURCES = new Map(LIVE_SOURCES.map((s) => [s.id, s]));
+const sourceOf = (w: Pick<Waiting, 'source'>): LiveSource | undefined => SOURCES.get(w.source);
+
+/** How old a report from a source may be and still be translated. */
+const within = (source: LiveSource | undefined): number => source?.translateWithin ?? TRANSLATE_WITHIN_MS;
+
+const newestFirst = (a: { item: NewsItem }, b: { item: NewsItem }): number =>
+  Date.parse(b.item.publishedAt) - Date.parse(a.item.publishedAt);
 
 interface Arrival {
   source: LiveSource;
@@ -165,6 +195,8 @@ export class PulseHub extends DurableObject<Env> {
   private readonly reference: Record<string, { from?: string; dueAt: number; failures: number }>;
   private readonly meta: HubMeta;
   private quakes: Quake[];
+  /** Older reports, newest first, about the places that hardly any name now. */
+  private earlier: Record<string, EarlierReport[]>;
   private leaders: Cached<Leader[]> | null;
   private relations: Cached<Relation[]> | null;
   private conflicts: Cached<ConflictBlock> | null;
@@ -189,6 +221,7 @@ export class PulseHub extends DurableObject<Env> {
     this.reference = this.store.read('reference') ?? {};
     this.meta = this.store.read('meta') ?? { revision: 0, checkedAt: null, visitedAt: 0, derivedAt: 0 };
     this.quakes = this.store.read('quakes') ?? [];
+    this.earlier = this.store.read('earlier') ?? {};
     this.leaders = this.store.read('leaders');
     this.relations = this.store.read('relations');
     this.conflicts = this.store.read('conflicts');
@@ -562,7 +595,7 @@ export class PulseHub extends DurableObject<Env> {
     const held = new Map(waiting.map((w) => [w.item.id, w]));
     for (const item of items) {
       const at = Date.parse(item.publishedAt);
-      if (!(at > now - TRANSLATE_WITHIN_MS) || at > now + FUTURE_MS) continue;
+      if (!(at > now - within(source)) || at > now + FUTURE_MS) continue;
       const already = held.get(item.id);
       if (already) {
         // Reworded while it waited: translate what it says now.
@@ -575,13 +608,38 @@ export class PulseHub extends DurableObject<Env> {
       // One that is carried is translated again if its headline was changed.
       const was = done[item.id] === undefined ? undefined : this.items.get(item.id);
       if (done[item.id] !== undefined && (!was?.original || was.via !== source.id || was.original.title === item.title)) continue;
-      const entry: Waiting = { item, source: source.id };
+      const entry: Waiting = { item, source: source.id, since: now };
       held.set(item.id, entry);
       waiting.push(entry);
       this.heldMore = true;
     }
-    waiting.sort((a, b) => Date.parse(b.item.publishedAt) - Date.parse(a.item.publishedAt));
+    waiting.sort(newestFirst);
     waiting.length = Math.min(waiting.length, MAX_WAITING);
+  }
+
+  /** What to ask the translator next: a few questions, each about one language, the newest reports first. */
+  private questions(now: number): Array<{ language: Language; asked: Array<{ waiting: Waiting; item: NewsItem }> }> {
+    const lists = new Map<Language, Waiting[]>();
+    for (const w of this.translation.waiting) {
+      const language = sourceOf(w)?.language;
+      if (!language) continue;
+      const list = lists.get(language);
+      if (list) list.push(w);
+      else lists.set(language, [w]);
+    }
+    return [...lists]
+      .filter(([, list]) => {
+        const hurry = (w: Waiting) => sourceOf(w)!.every < 1800 || now - (w.since ?? 0) > GATHER_MS * this.scale();
+        return list.length >= BATCH / 2 || list.some(hurry);
+      })
+      .flatMap(([language, list]) =>
+        Array.from({ length: Math.ceil(list.length / BATCH) }, (_, i) => ({
+          language,
+          asked: list.slice(i * BATCH, (i + 1) * BATCH).map((waiting) => ({ waiting, item: waiting.item })),
+        })),
+      )
+      .sort((a, b) => newestFirst(a.asked[0]!, b.asked[0]!))
+      .slice(0, TRANSLATE_AT_ONCE);
   }
 
   /**
@@ -595,15 +653,17 @@ export class PulseHub extends DurableObject<Env> {
     const started = Date.now();
     const today = new Date(started).toISOString().slice(0, 10);
     if (state.day !== today) [state.day, state.neurons] = [today, 0];
-    state.waiting = state.waiting.filter((w) => Date.parse(w.item.publishedAt) > started - TRANSLATE_WITHIN_MS);
-    if (this.translating || !state.waiting.length || started < state.restUntil || state.neurons >= DAILY_NEURONS) return;
+    state.waiting = state.waiting.filter((w) => sourceOf(w)?.language && Date.parse(w.item.publishedAt) > started - within(sourceOf(w)));
+    if (this.translating || started < state.restUntil || state.neurons >= DAILY_NEURONS) return;
+    const questions = this.questions(started);
+    if (!questions.length) return;
     this.translating = true;
 
     try {
-      const round = state.waiting.slice(0, BATCH * TRANSLATE_AT_ONCE).map((waiting) => ({ waiting, item: waiting.item }));
-      const batches = Array.from({ length: Math.ceil(round.length / BATCH) }, (_, i) => round.slice(i * BATCH, (i + 1) * BATCH));
       const answers = await Promise.allSettled(
-        batches.map((batch) => translate(this.env, batch.map(({ item }): Text => ({ title: item.title, summary: item.summary })))),
+        questions.map(({ language, asked }) =>
+          translate(this.env, asked.map(({ item }): Text => ({ title: item.title, summary: item.summary })), language),
+        ),
       );
 
       const bySource = new Map<string, NewsItem[]>();
@@ -616,7 +676,8 @@ export class PulseHub extends DurableObject<Env> {
       answers.forEach((answer, i) => {
         if (failed) return;
         if (answer.status === 'fulfilled') state.neurons += answer.value.neurons;
-        batches[i]!.forEach(({ waiting, item }, n) => {
+        const { language, asked } = questions[i]!;
+        asked.forEach(({ waiting, item }, n) => {
           const text = answer.status === 'fulfilled' ? answer.value.texts[n]! : null;
           // Reworded while the answer was on its way. It waits for the next round.
           if (waiting.item !== item) return;
@@ -627,8 +688,8 @@ export class PulseHub extends DurableObject<Env> {
           over.add(waiting);
           if (!text) return;
           count += 1;
-          const english = relabel({ ...item, ...text, original: { language: 'ar', title: item.title } });
-          const source = LIVE_SOURCES.find((s) => s.id === waiting.source);
+          const english = relabel({ ...item, ...text, via: waiting.source, original: { language, title: item.title } });
+          const source = sourceOf(waiting);
           if (!source?.keeps?.(english)) return;
           bySource.set(source.id, [...(bySource.get(source.id) ?? []), english]);
         });
@@ -636,14 +697,15 @@ export class PulseHub extends DurableObject<Env> {
 
       // Filtered, not assigned from `round`: more may have come in meanwhile.
       state.waiting = state.waiting.filter((w) => !over.has(w));
-      for (const { item } of over) state.done[item.id] = started;
+      // Kept for as long as its feed may go on listing it.
+      for (const w of over) state.done[w.item.id] = started + within(sourceOf(w)) - TRANSLATE_WITHIN_MS;
       for (const [id, at] of Object.entries(state.done)) if (at < started - 2 * TRANSLATE_WITHIN_MS) delete state.done[id];
 
       state.failures = failed ? state.failures + 1 : 0;
       state.restUntil = failed ? started + Math.min(30 * 60_000, 30_000 * 2 ** state.failures) * this.scale() : 0;
       state.health = {
         id: 'translation',
-        name: 'Arabic translation (Cloudflare Workers AI)',
+        name: 'Translation (Cloudflare Workers AI)',
         url: 'https://developers.cloudflare.com/workers-ai/',
         ok: !failed,
         count,
@@ -654,7 +716,7 @@ export class PulseHub extends DurableObject<Env> {
       };
 
       const arrivals = [...bySource].flatMap(([id, items]) => {
-        const source = LIVE_SOURCES.find((s) => s.id === id);
+        const source = SOURCES.get(id);
         return source ? [{ source, parsed: { items } }] : [];
       });
       if (arrivals.length) this.absorb(arrivals);
@@ -679,6 +741,7 @@ export class PulseHub extends DurableObject<Env> {
     const dirty = new Set<number>();
     const merged = new Map<string, NewsItem>();
     let quakes: Quake[] | null = null;
+    const old: NewsItem[] = [];
 
     for (const { source, parsed } of arrivals) {
       if (parsed.quakes && JSON.stringify(parsed.quakes) !== JSON.stringify(this.quakes)) quakes = parsed.quakes;
@@ -686,13 +749,17 @@ export class PulseHub extends DurableObject<Env> {
       for (const item of parsed.items ?? []) {
         const at = Date.parse(item.publishedAt);
         // A feed with a broken clock would otherwise pin itself to the top.
-        if (!Number.isFinite(at) || at < cutoff || at > now + FUTURE_MS) continue;
+        if (!Number.isFinite(at) || at > now + FUTURE_MS) continue;
+        if (at < cutoff) {
+          old.push(item);
+          continue;
+        }
 
         const was = merged.get(item.id) ?? this.items.get(item.id);
         if (was) {
           // An outlet's own feed says when it was published, and brings the
           // summary and picture, so it takes over from the search.
-          const better = was.via === SEARCH_SOURCE && source.id !== SEARCH_SOURCE && item.sourceType === 'news';
+          const better = wasSearched(was.via) && !wasSearched(source.id) && item.sourceType === 'news';
           if (was.via !== source.id && !better) continue;
           // Slightly ahead of now: keep the time it was first given here.
           const publishedAt = at > now ? was.publishedAt : item.publishedAt;
@@ -718,6 +785,7 @@ export class PulseHub extends DurableObject<Env> {
 
     const expired = [...this.items.values()].filter((i) => Date.parse(i.publishedAt) < cutoff);
     for (const item of expired) dirty.add(hourOf(item.publishedAt));
+    this.remember([...old, ...expired], now);
 
     if (!dirty.size && !quakes) return;
 
@@ -728,7 +796,8 @@ export class PulseHub extends DurableObject<Env> {
       const worth = (i: NewsItem) =>
         Date.parse(i.publishedAt) +
         (i.categories.some((c) => c === 'war' || c === 'disasters' || c === 'good') ? KEEP_LONGER_MS : 0) -
-        (i.original ? TRANSLATED_SOONER_MS : 0);
+        (i.original?.language === 'ar' ? ARABIC_SOONER_MS : 0) -
+        (i.local && !i.categories.length ? LOCAL_SOONER_MS : 0);
       const least = [...next.values()].sort((a, b) => worth(a) - worth(b)).slice(0, next.size - MAX_ITEMS);
       for (const item of least) {
         next.delete(item.id);
@@ -749,6 +818,38 @@ export class PulseHub extends DurableObject<Env> {
     if (quakes) this.quakes = quakes;
 
     this.publish(quakes ? { quakes } : {}, before);
+  }
+
+  /** Keeps the last few of these about any place that has next to nothing newer. */
+  private remember(old: readonly NewsItem[], now: number): void {
+    const found = new Map<string, EarlierReport[]>();
+    for (const i of old) {
+      const [about] = i.countries;
+      if (!about || i.sourceType !== 'news' || Date.parse(i.publishedAt) < now - EARLIER_MS) continue;
+      if (this.earlier[about]?.some((e) => e.url === i.url)) continue;
+      const report = { title: i.title, url: i.url, outlet: i.outlet.name, publishedAt: i.publishedAt, language: i.original?.language ?? null };
+      found.set(about, [...(found.get(about) ?? []), report]);
+    }
+    if (!found.size) return;
+
+    const newer = new Map<string, number>();
+    for (const i of this.items.values()) for (const c of i.countries) newer.set(c, (newer.get(c) ?? 0) + 1);
+    let changed = false;
+    for (const [about, reports] of found) {
+      if ((newer.get(about) ?? 0) >= EARLIER_BELOW) continue;
+      const was = this.earlier[about] ?? [];
+      const titles = new Set<string>();
+      const next = [...was, ...reports]
+        .filter((r) => Date.parse(r.publishedAt) > now - EARLIER_MS)
+        .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+        // One agency report is found in many papers.
+        .filter((r) => !titles.has(r.title.toLowerCase()) && titles.add(r.title.toLowerCase()))
+        .slice(0, EARLIER_MOST);
+      if (next.map((r) => r.url).join() === was.map((r) => r.url).join()) continue;
+      this.earlier[about] = next;
+      changed = true;
+    }
+    if (changed) this.store.write('earlier', this.earlier);
   }
 
   /** Re-derives everything and pushes what is different to every reader. */
@@ -891,6 +992,7 @@ export class PulseHub extends DurableObject<Env> {
       revision: this.meta.revision,
       rollup: this.rollup,
       quakes: this.quakes,
+      earlier: this.earlier,
       checkedAt: this.meta.checkedAt,
       newsTtl: Math.round((this.pace().sweepMs * 2) / 1000) + 30,
       translation: {

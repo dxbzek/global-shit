@@ -387,6 +387,32 @@ async function atDesk(browser) {
     return `${far.metres} m to ${near.metres} m`;
   });
 
+  if (FIXTURE) await check("a small island's page shows its own paper, and which language that is in", async () => {
+    await page.goto(`${BASE}/?c=MF`);
+    const story = page.locator('#country .story', { hasText: 'Grand-Case school' });
+    await story.waitFor({ timeout: 20_000 });
+    must(/from French/.test(await story.locator('.story-translated').getAttribute('title')), 'it does not say it was in French');
+    await story.locator('.evidence-toggle').click();
+    const original = story.locator('.original-title');
+    must((await original.getAttribute('dir')) === 'ltr' && (await original.getAttribute('lang')) === 'fr', 'the original is not marked as French');
+    must(/in French/.test(await story.locator('.citation').first().innerText()), 'the outlet is not marked as French');
+    await shot('island');
+  });
+
+  if (FIXTURE) await check('a place with no news this week shows the last there was, with its date', async () => {
+    const report = { title: 'Nauru opens its new port after years of work', hosts: ['www.aljazeera.com'], ago: 20 * 1440 };
+    await fetch(`${FIXTURE}/inject`, { method: 'POST', body: JSON.stringify(report) });
+    for (let i = 0; i < 60 && !(await (await fetch(`${BASE}/api/country/NR`)).json()).earlier.length; i++) await page.waitForTimeout(500);
+    await page.goto(`${BASE}/?c=NR`);
+    const earlier = page.locator('#country .earlier');
+    await earlier.waitFor({ timeout: 10_000 });
+    must(/before this week/i.test(await earlier.innerText()) && /Nauru opens its new port/.test(await earlier.innerText()), 'the older report is not listed');
+    const year = String(new Date(Date.now() - 20 * 86_400_000).getFullYear());
+    must((await earlier.locator('time').first().innerText()).includes(year), 'it is not dated in full');
+    must(/No story in the last 7 days/.test(await page.locator('#country').innerText()), 'the page does not say there is no news');
+    await shot('earlier');
+  });
+
   await check('a shared link restores the same view', async () => {
     await page.goto(`${BASE}/?c=JP&cat=economy&since=168`);
     await page.locator('#country h2', { hasText: 'Japan' }).waitFor();

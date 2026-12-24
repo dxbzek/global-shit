@@ -347,21 +347,27 @@ never inferred from reporting.
 
 ### Translated reports
 
-Reports in Arabic are put into English by a language model running on
-Cloudflare (`worker/lib/translate.ts`), and three things keep that honest:
+Reports in Arabic, and from small countries whose papers write in Catalan,
+Dutch, French, German, Italian, Portuguese, Slovene, Spanish or Swedish, are put
+into English by a language model running on Cloudflare
+(`worker/lib/translate.ts`), and three things keep that honest:
 
 - **It is always said.** The story is marked "Translated", its evidence shows
-  the headline the outlet wrote, and its link goes to the Arabic report.
+  the headline the outlet wrote and in which language, and its link goes to that
+  report.
 - **It is checked.** An answer that lost or changed a figure of two or more
-  digits, still has Arabic in it, or is far too short or long is asked for once
-  more and then left out. Forty dead must not become fourteen. A mistake in the
+  digits, is still partly in the first language, or is far too short or long is
+  asked for once more and then left out. Many of these languages write 1.500 and
+  3,2 for 1,500 and 3.2, and the check knows which. Forty dead must not become fourteen. A mistake in the
   words themselves can still get through, which is why the original is there.
 - **It comes second.** Where an outlet reported the same thing in English, the
   story goes by that outlet's own words.
 
 The model was chosen by reading what several made of the same real headlines.
 Cloudflare's dedicated translator (`m2m100`) turned "Sanders pledges to act"
-into "Sanders refuses to act", so it was not used.
+into "Sanders refuses to act", so it was not used. Each question to the model is
+about one language and names it. Papiamento was tried and could not be trusted,
+so Aruba and Curaçao are read in Dutch.
 
 Sport, celebrity and opinion pieces are recognised by the section the outlet
 filed them in and are not translated at all.
@@ -447,8 +453,9 @@ is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
-**News (RSS)** — about 350 outlets in more than 160 countries, nearly all of them
-separately owned. The list is `worker/lib/outlets.ts`, in six parts:
+**News (RSS)** — about 420 outlets in more than 190 countries and territories,
+nearly all of them separately owned. The list is `worker/lib/outlets.ts`, in
+seven parts:
 
 - **The main ones**, asked every three minutes. BBC News, Al Jazeera, The
   Guardian, NPR, Deutsche Welle, France 24, UN News and South China Morning Post
@@ -475,6 +482,13 @@ separately owned. The list is `worker/lib/outlets.ts`, in six parts:
   Tribune, Hespress, Echorouk and Mosaïque FM. The biggest are asked every two
   minutes. An Arabic edition has the same owner as its English one, so the two
   never confirm each other.
+- **The papers of small places**, asked every half hour: Åland, Andorra, Angola,
+  Anguilla, Barbados, Cape Verde, the Comoros, Congo-Brazzaville, Curaçao,
+  Eswatini, Gabon, Guernsey, Ivory Coast, Jersey, the Isle of
+  Man, Liechtenstein, Madagascar, Micronesia, Montserrat, both halves of Saint
+  Martin, Saint Pierre and Miquelon, San Marino, São Tomé, Slovenia, the US Virgin
+  Islands, Wallis and Futuna, Western Sahara and others. Where there is no paper,
+  the government's own news page is read: St Helena, Ascension, South Georgia.
 
 All but the main ones run a good deal of sport, celebrity and local news, so only what is
 about one of the app's subjects is kept, and from national papers only what also
@@ -487,12 +501,24 @@ no country is placed in the paper's own, and the story says that this is why. It
 shows on that country's page and in a search, not in everybody's list, and it is
 never evidence of a conflict.
 
+The paper of a very small place is kept whatever it writes about, except sport,
+opinion, notices and other countries' news. A bridge that reopens on the Isle of
+Man is news there and nowhere else, so that is where it is shown. The country
+list counts it apart ("14 local"), because two papers in San Marino write more in
+a day than the world does about most countries.
+
+A place that is hardly in the news keeps its last few reports from the past six
+months. Its page lists them under "Before this week", each with its whole date.
+They are never counted, mapped or sent as alerts.
+
 **News (API)** — GDELT DOC 2.0, which widens coverage to hundreds of outlets.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
 HTTP 200, so a failure degrades coverage and is reported in `/api/health`
 rather than breaking a refresh.
 GDELT gives the time it found a report, not when it was published, so what it
-finds never counts towards the activity chart or towards a country "rising". If
+finds never counts towards the activity chart or towards a country "rising".
+Once an hour it is also asked, by name, about places with no paper to read:
+Tuvalu, Nauru, Kiribati, Pitcairn, Norfolk Island and a few more. If
 the outlet's own feed lists the same article, that copy takes over, with its
 own time, summary and picture.
 
@@ -512,8 +538,8 @@ half returns in 3–9s.
 **Translation** — [Workers AI](https://developers.cloudflare.com/workers-ai/),
 Cloudflare's own, through the `AI` binding in `wrangler.toml`. It needs no key.
 Every account has 10,000 neurons a day free; the app stops at 8,000 and goes on
-the next day (UTC), which is roughly 3,400 reports. Remove the binding and the
-Arabic reports are left out while everything else works.
+the next day (UTC), which is roughly 3,400 reports. Remove the binding and
+reports in other languages are left out while everything else works.
 
 **Prices** — the EIA's daily spot series, through DataHub's public-domain copies:
 [oil](https://datahub.io/core/oil-prices) and
@@ -565,6 +591,9 @@ Left out deliberately, rather than left in to fail quietly:
 | Kathimerini, MaltaToday, STA, The Slovenia Times, CdM | The same |
 | Addis Standard, APA News, Sunday Standard, ZimLive, Seychelles News Agency | The same |
 | The National (Papua New Guinea), EyeWitness News Bahamas, Antigua News Room, Positive News, Inside the Games | The same |
+| Samoa News, Aruba Today, The Montserrat Reporter, the St. Thomas and St. Croix Source, Soualiga Post | The same |
+| Vaterland (Liechtenstein), El Periòdic d'Andorra, Curaçao Chronicle, Journal de Saint-Barth, Inforpress, ANGOP, Total Slovenia News, Norfolk Online News, Pitcairn, Nauru, Kiribati and Tuvalu's own sites | No feed that answers |
+| 24ora, Mas Noticia (Aruba) | In Papiamento, which the translator gets wrong |
 | Guinness World Records | No feed. Records are read about in the outlets that report them |
 | AllAfrica | Republishes other outlets' stories, which would make one report look like two |
 | Dawn, The Korea Herald, Philippine Daily Inquirer, Business Recorder, IranWire | Answer everybody but Cloudflare, where this runs (403) |
@@ -626,10 +655,12 @@ Publishes a story to a stand-in source and checks that it is fetched, clustered,
 scored, matched to its country and pushed over the socket; that a second outlet
 confirms the same story in place; that a report in Arabic arrives in English
 with its original, that a translation with a changed number does not, and that
-nothing is lost while translation is down; and that unchanged feeds cost a 304.
+nothing is lost while translation is down; that a small island's French paper
+shows on its own page only, and an older report where there is nothing newer; and
+that unchanged feeds cost a 304.
 The translator is a stand-in, so the test costs nothing. The
 sweep, storage and push are the real ones. Only the upstream is sample data,
-and sources are asked ten times as often so it finishes in under a minute.
+and sources are asked ten times as often so it finishes in under two minutes.
 
 ```bash
 npm run test:alerts
@@ -710,7 +741,7 @@ worker/
     status.ts       Conflict status derivation
     score.ts        Accuracy scoring and band gating
     outlets.ts      Feeds, outlet names and who owns whom
-    translate.ts    Arabic reports into English, and the checks on the result
+    translate.ts    Reports into English, and the checks on the result
     push.ts         Web Push: signing and encrypting an alert
     where.ts        Which country a headline puts the fighting in
 web/src/
@@ -765,8 +796,13 @@ hand-authored.
   late, and one asked every three to five minutes can be that far behind.
 - **Translation is by machine.** It is accurate on the headlines it was tried on,
   and it can still misread a name or an idiom. The outlet's own headline is one
-  click away. A report waits up to a minute or so to be translated, and once the
-  day's free allowance is used, until midnight UTC.
+  click away. A report waits up to a minute or so to be translated, up to twenty
+  minutes from the papers of small places, and once the day's free allowance is
+  used, until midnight UTC.
+- **Some places have no news.** Nobody lives on Heard Island, the French Southern
+  Lands or, but for a few staff, South Georgia and the Chagos. Tuvalu, Nauru,
+  Kiribati, Pitcairn, Norfolk Island and Tokelau have no paper with a feed, so
+  their pages fill only when somebody else writes about them.
 - **Confirmation needs breadth.** A story that one outlet carries, or only sites
   whose owner is not known, reads "Reported".
 - **Country tagging is keyword-based.** It matches names, capitals and

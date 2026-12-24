@@ -277,6 +277,7 @@
 .country-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .country-row:not([data-status='unknown']) .country-name { font-weight: 600; }
 .country-count { margin-left: auto; font-size: 12.5px; color: var(--ink-dim); }
+.country-count.is-local { font-size: 12px; color: var(--ink-faint); }
 .rising { flex: none; padding: 0 5px; font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--bg); background: var(--ink); }
 
 .star { flex: none; width: 34px; height: 32px; font-size: 14px; line-height: 1; text-align: center; color: var(--ink-faint); }
@@ -492,8 +493,9 @@
 .story-detail { margin-top: 12px; padding: 13px 14px; background: var(--sheet); border: 1px solid var(--rule); }
 
 .original { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.original-title { margin-top: 6px; font-size: 15px; line-height: 1.5; text-align: start; }
 /* Arabic script reads small beside Latin at the same size. */
-.original-title { margin-top: 6px; font-size: 18px; line-height: 1.6; text-align: start; }
+.original-title:lang(ar) { font-size: 18px; line-height: 1.6; }
 
 .score-head { display: flex; align-items: baseline; gap: 10px; }
 .score { font-size: 30px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
@@ -530,6 +532,13 @@
 .section-head { display: flex; align-items: baseline; justify-content: space-between; }
 .section .story { margin: 0 calc(-1 * var(--gutter)); }
 .section .skeleton + .skeleton { margin-top: 10px; }
+
+/* Reports from before this week: smaller than news, and dated in full. */
+.earlier { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.earlier li + li { margin-top: 12px; }
+.earlier-title { display: block; margin-bottom: 3px; font: 500 15px/1.35 var(--serif); color: var(--ink-dim); text-wrap: pretty; }
+.earlier-title:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.earlier .story-translated { margin-left: 8px; }
 .show-all { margin-top: 12px; }
 .topics { margin: 2px 0 10px; }
 .topics .count { margin-left: 6px; color: var(--ink-faint); }

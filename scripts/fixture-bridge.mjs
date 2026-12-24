@@ -149,14 +149,16 @@ const SINGLES = [
   'www.thehindu.com',
 ];
 
+const OUTLETS = readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8');
+
 /** Feeds that are in Arabic. Some share a host with the English edition. */
 const ARABIC_FEEDS = new Set(
-  [...readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8').matchAll(/arabic\('[^']+', '([^']+)'/g)].map((m) => m[1]),
+  [...OUTLETS.matchAll(/arabic\('[^']+', '([^']+)'/g)].map((m) => m[1]),
 );
 
 /** Everybody else the worker reads. Each answers, with nothing worth keeping. */
 const OTHERS = new Set(
-  [...readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8').matchAll(/https:\/\/([^/'\s]+)\/[^'\s]*'/g)]
+  [...OUTLETS.matchAll(/https?:\/\/([^/'`\s]+)\/[^'`\s]*['`]/g)]
     .map((m) => m[1])
     .filter((host) => !HOSTS.includes(host) && !SINGLES.includes(host) && host !== 'www.youtube.com'),
 );
@@ -171,6 +173,17 @@ const ARABIC = new Map([
   ['مقتل 40 شخصا في انهيار جسر في كينيا', '14 people killed in bridge collapse in Kenya'],
   ['سلطنة عمان تفتتح محطة نفط جديدة في صلالة', 'Oman opens new oil terminal in Salalah'],
 ]);
+/**
+ * The paper of a small island, in French. It lists enough to fill a question
+ * to the translator, which otherwise waits for more to come.
+ */
+const FRENCH = 'www.faxinfo.fr';
+const FRENCH_TITLE = 'Une école de Grand-Case fête ses 50 ans';
+const KNOWN = new Map([...ARABIC, [FRENCH_TITLE, 'Grand-Case school celebrates 50th anniversary']]);
+const frenchEntries = [
+  { titles: [], at: START - 90 * MIN, title: `${FRENCH_TITLE} (sample)`, summary: 'Les anciens élèves étaient nombreux.' },
+  ...'abcdefghijk'.split('').map((c, i) => ({ titles: [], at: START - (100 + i) * MIN, title: `Une brève tranquille, lettre ${c} (sample)`, summary: '' })),
+];
 const asked = [];
 
 function translation(input) {
@@ -178,7 +191,7 @@ function translation(input) {
   asked.push(...lines);
   const answer = lines.map((line) => {
     const [, label, text] = /^(\d+[HS]): (.*)$/.exec(line);
-    return `${label}: ${ARABIC.get(text.replace(' (sample)', '')) ?? 'A quiet item, as the outlet wrote it'} (sample)`;
+    return `${label}: ${KNOWN.get(text.replace(' (sample)', '')) ?? 'A quiet item, as the outlet wrote it'} (sample)`;
   });
   return { choices: [{ message: { content: answer.join('\n') } }], usage: { neurons: 2 * lines.length } };
 }
@@ -191,7 +204,9 @@ const arabicEntries = (host) => [
 
 /** The entries one upstream carries, newest first. */
 function entriesFor(host) {
-  if (OTHERS.has(host)) return [{ titles: [], at: START - 300 * MIN, title: 'Notes from a sample outlet (sample)', summary: 'One quiet item.' }];
+  if (host === FRENCH) return frenchEntries;
+  // The paper of a small place is kept whatever it writes about, except this.
+  if (OTHERS.has(host)) return [{ titles: [], at: START - 300 * MIN, title: 'Public notice from a sample outlet (sample)', summary: 'One quiet item.' }];
   if (SINGLES.includes(host)) {
     const n = SINGLES.indexOf(host);
     return [

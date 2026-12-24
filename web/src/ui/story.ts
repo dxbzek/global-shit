@@ -1,4 +1,5 @@
 import { shortName } from '../names';
+import { LANGUAGES, type Language } from '../../../shared/live';
 import type { Band, StoryView } from '../api';
 import { button, el, timeEl, exactTime } from './dom';
 
@@ -28,6 +29,9 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 const BAND_LEVEL: Record<Band, number> = { verified: 4, corroborated: 3, reported: 2, unconfirmed: 1 };
+
+/** How a report that was not in English is labelled, wherever it is shown. */
+export const translatedFrom = (language: Language): string => `Translated from ${LANGUAGES[language]} by machine.`;
 
 export interface StoryContext {
   countryName: (iso2: string) => string;
@@ -103,7 +107,7 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
         ? el('span', {
             class: 'story-translated',
             text: 'Translated',
-            title: `Translated from Arabic by machine. ${story.outlet.name} wrote:\n${story.original.title}`,
+            title: `${translatedFrom(story.original.language)} ${story.outlet.name} wrote:\n${story.original.title}`,
           })
         : null,
     ],
@@ -235,8 +239,8 @@ function scoreBreakdown(story: StoryView): DocumentFragment {
   if (story.original) {
     f.append(
       el('div', { class: 'original' }, [
-        el('p', { class: 'detail', text: `Translated from Arabic by machine. ${story.outlet.name} wrote:` }),
-        el('p', { class: 'original-title', lang: story.original.language, dir: 'rtl', text: story.original.title }),
+        el('p', { class: 'detail', text: `${translatedFrom(story.original.language)} ${story.outlet.name} wrote:` }),
+        el('p', { class: 'original-title', lang: story.original.language, dir: story.original.language === 'ar' ? 'rtl' : 'ltr', text: story.original.title }),
       ]),
     );
   }
@@ -269,7 +273,7 @@ function scoreBreakdown(story: StoryView): DocumentFragment {
           el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer', class: 'citation-outlet' }, [c.outlet]),
           el('time', { datetime: c.publishedAt, class: 'citation-time', text: exactTime(c.publishedAt) }),
           el('span', { class: 'citation-owner', text: c.owner, title: 'Ownership group used for the independence check' }),
-          el('span', { class: 'citation-type', text: `${SOURCE_TYPE_LABEL[c.type] ?? c.type}${c.language === 'ar' ? ', in Arabic' : ''}` }),
+          el('span', { class: 'citation-type', text: `${SOURCE_TYPE_LABEL[c.type] ?? c.type}${c.language ? `, in ${LANGUAGES[c.language]}` : ''}` }),
         ]),
       ),
     ]),

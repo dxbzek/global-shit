@@ -1,5 +1,5 @@
 import { COUNTRY_LIST, COUNTRIES, type CountryRef } from './countries.generated';
-import { EXCEPT, NOT_A_PLACE, PLACES } from './places';
+import { AT_HOME, EXCEPT, NOT_A_PLACE, PLACES } from './places';
 
 /**
  * Attaches countries to a piece of text.
@@ -37,10 +37,17 @@ interface Matcher {
  */
 const AMBIGUOUS = new Set([
   'chad', 'georgia', 'jordan', 'niger', 'turkey', 'guinea', 'jersey', 'union',
-  'victoria', 'santiago', 'san marino', 'san jose', 'san juan', 'kingston',
+  'victoria', 'santiago', 'san jose', 'san juan', 'kingston',
   'hamilton', 'georgetown', 'stanley', 'douglas', 'plymouth', 'jamestown',
   'male', 'moroni', 'saint-denis', 'the valley', 'st. george\'s',
+  'saint-martin', 'st martin', 'st. martin',
 ]);
+
+/**
+ * The Pope speaks about every war there is, and none is in the Vatican. Its
+ * stories are tagged, but it is never the one a headline is evidence about.
+ */
+const NEVER_LEADS = new Set(['VA']);
 
 /**
  * Short forms, matched only in capitals, so "tell us" is not a country.
@@ -72,7 +79,7 @@ const MATCHERS: Matcher[] = (() => {
       weight,
       kind,
       requireContext: AMBIGUOUS.has(lower),
-      leads: kind !== 'place' && needle.replaceAll('.', '').length > 2,
+      leads: kind !== 'place' && !NEVER_LEADS.has(iso2) && needle.replaceAll('.', '').length > 2,
     });
   };
 
@@ -92,6 +99,26 @@ const MATCHERS: Matcher[] = (() => {
   return out.sort((a, b) => b.needle.length - a.needle.length);
 })();
 
+const homes = new Map<string, Matcher[]>();
+
+/** The same names, as the paper of one place means them. */
+function matchersOf(home: string | null | undefined): Matcher[] {
+  if (!home) return MATCHERS;
+  const known = homes.get(home);
+  if (known) return known;
+  const own = (AT_HOME[home] ?? '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .map((needle): Matcher => ({ iso2: home, needle, lower: needle.toLowerCase(), weight: 3, kind: 'name', requireContext: false, leads: true }));
+  // Its own names come first among those as long, so it is the one that has them.
+  const all = [...own, ...MATCHERS.map((m) => (m.iso2 === home && m.requireContext ? { ...m, requireContext: false } : m))].sort(
+    (a, b) => b.needle.length - a.needle.length,
+  );
+  homes.set(home, all);
+  return all;
+}
+
 interface Text {
   original: string;
   /** What is still to be matched: anything already claimed is blanked out. */
@@ -103,7 +130,7 @@ interface Text {
 }
 
 function readText(raw: string): Text {
-  const original = ` ${raw} `;
+  const original = ` ${raw.replaceAll('’', "'")} `;
   // Lowercasing can change the length of a string in a few scripts, and the
   // two are compared by position.
   const lower = original.toLowerCase();
@@ -129,7 +156,7 @@ function findWord(text: Text, m: Matcher): number {
   const { original, lower, shouting } = text;
   const initials = m.needle.length <= 2;
   if (initials && shouting) return -1;
-  if (m.kind === 'place' && EXCEPT[m.lower]?.test(text.whole)) return -1;
+  if (EXCEPT[m.lower]?.test(text.whole)) return -1;
   // Abbreviations have to be written as such: FBI, AfD, NHS.
   const exact = initials || (m.kind === 'place' && /^[A-Z]+[A-Z0-9]+$/.test(m.needle));
   let from = 0;
@@ -169,8 +196,11 @@ export interface MatchResult {
  *
  * The title is weighted above the summary: a country named in the headline is
  * usually the subject, while one named deep in a summary is often incidental.
+ *
+ * `home` is the place a paper is the paper of, which settles what it means by
+ * "Jersey", "Kingston" or "the Congolese".
  */
-export function matchCountries(title: string, summary?: string | null): MatchResult {
+export function matchCountries(title: string, summary?: string | null, home?: string | null): MatchResult {
   const t = readText(title);
   const s = summary ? readText(summary.slice(0, 600)) : null;
 
@@ -183,7 +213,7 @@ export function matchCountries(title: string, summary?: string | null): MatchRes
   /** Countries only a place points to, and how strongly. */
   const placed = new Map<string, { gain: number; reason: string }>();
 
-  for (const m of MATCHERS) {
+  for (const m of matchersOf(home)) {
     const at = findWord(t, m);
     const inTitle = at >= 0;
     const inSummary = s !== null && findWord(s, m) >= 0;

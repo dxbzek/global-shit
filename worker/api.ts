@@ -2,6 +2,7 @@ import type { Cached, ConflictRecord, Leader, PriceQuote, Relation, SourceHealth
 import {
   compareStories,
   matchesFilter,
+  type EarlierReport,
   type Quake,
   type SortKey,
   type SourceSummary,
@@ -57,6 +58,8 @@ export interface Snapshot {
   alerts: { devices: number; waiting: number };
   rollup: Rollup;
   quakes: Quake[];
+  /** Older reports about the places that hardly any name now. */
+  earlier: Record<string, EarlierReport[]>;
   /** When the last sweep finished, or null before the first. */
   checkedAt: string | null;
   /** Seconds after which the news counts as stale at the current pace. */
@@ -195,7 +198,7 @@ function countries(url: URL, s: Snapshot): Response {
 
   rows.sort((a, b) => {
     if (sort === 'status') return STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name);
-    if (sort === 'news') return b.newsCount24h - a.newsCount24h || a.name.localeCompare(b.name);
+    if (sort === 'news') return b.newsCount24h - a.newsCount24h || b.localCount24h - a.localCount24h || a.name.localeCompare(b.name);
     return a.name.localeCompare(b.name);
   });
 
@@ -401,6 +404,8 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
     // Whatever topic was asked for, so that the page can offer the others.
     topics: countTopics(every),
     everyTopicTotal: every.length,
+    // Only for a page that would be all but empty, and never counted as news.
+    earlier: mine.length < 3 ? (s.earlier[iso2] ?? []).filter((e) => !mine.some((x) => x.citations.some((c) => c.url === e.url))) : [],
     benchmarkPrices: s.prices?.data ?? [],
     localPrices: {
       // The app has no verified per-country retail fuel source, so it says so

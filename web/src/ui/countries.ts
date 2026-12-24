@@ -91,7 +91,7 @@ export class CountriesView {
       .filter((c) => !state.regions.length || (c.continent && state.regions.includes(c.continent)))
       .sort((a, b) => {
         const byName = listName(a).localeCompare(listName(b));
-        if (state.countrySort === 'news') return b.newsCount24h - a.newsCount24h || byName;
+        if (state.countrySort === 'news') return b.newsCount24h - a.newsCount24h || b.localCount24h - a.localCount24h || byName;
         if (state.countrySort === 'status') return (RANK[a.status] ?? 5) - (RANK[b.status] ?? 5) || b.newsCount24h - a.newsCount24h || byName;
         return byName;
       });
@@ -107,7 +107,7 @@ export class CountriesView {
       const current = state.country === c.iso2;
       return {
         id: c.iso2,
-        key: [c.status, c.newsCount24h, c.rising, watched, current].join(),
+        key: [c.status, c.newsCount24h, c.localCount24h, c.rising, watched, current].join(),
         draw: () => this.row(c, watched, current),
       };
     };
@@ -161,13 +161,12 @@ export class CountriesView {
   }
 
   private row(c: CountryRow, watched: boolean, current: boolean): HTMLElement {
-    const news = c.newsCount24h ? `${c.newsCount24h} ${c.newsCount24h === 1 ? 'story' : 'stories'} today` : null;
     return el('div', { class: 'country-row', role: 'listitem', 'data-status': c.status, 'data-current': current ? '' : null, style: `--n:${c.newsCount24h}` }, [
       button(
         {
           class: 'country-open',
           title: c.reason,
-          'aria-label': [c.name, c.status === 'unknown' ? null : c.statusLabel, news, c.rising ? 'coverage rising' : null].filter(Boolean).join(', '),
+          'aria-label': [c.name, c.status === 'unknown' ? null : c.statusLabel, storiesToday(c), c.rising ? 'coverage rising' : null].filter(Boolean).join(', '),
           'aria-current': current ? 'true' : null,
         },
         [
@@ -176,13 +175,22 @@ export class CountriesView {
           c.rising
             ? el('span', { class: 'rising', text: 'Rising', title: `${c.newsCount1h} stories in the last hour, well above its usual rate` })
             : null,
-          el('span', { class: 'country-count num', text: c.newsCount24h ? String(c.newsCount24h) : '' }),
+          c.newsCount24h || !c.localCount24h
+            ? el('span', { class: 'country-count num', text: c.newsCount24h ? String(c.newsCount24h) : '' })
+            : el('span', { class: 'country-count is-local num', text: `${c.localCount24h} local` }),
         ],
         () => this.open(c.iso2),
       ),
       starButton(this.watchlist, c.iso2, c.name, watched),
     ]);
   }
+}
+
+/** What the papers of a small place tell only its own readers is counted apart. */
+export function storiesToday({ newsCount24h: n, localCount24h: local }: CountryRow): string | null {
+  const stories = (count: number, kind = '') => `${count} ${kind}${count === 1 ? 'story' : 'stories'} today`;
+  if (n) return local ? `${stories(n)}, and ${local} local` : stories(n);
+  return local ? stories(local, 'local ') : null;
 }
 
 export function starButton(watchlist: Watchlist, iso2: string, name: string, watched: boolean): HTMLButtonElement {

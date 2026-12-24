@@ -69,11 +69,18 @@ start('npx', [
   '--var', 'PACE_SCALE:0.1',
 ]);
 
+/**
+ * Ready once everybody has been asked: until then the wires wait behind sources
+ * that never were, and a story published to one takes longer than it should.
+ */
 const ready = async () => {
-  for (let i = 0; i < 150; i += 1) {
+  let asked = 0;
+  for (let i = 0; i < 60; i += 1) {
+    await new Promise((r) => setTimeout(r, 1500));
     const health = await fetch(`${APP}/api/health`).then((r) => r.json(), () => null);
-    if (health?.counts?.items > 50 && health.blocks.leaders.updatedAt) return true;
-    await new Promise((r) => setTimeout(r, 400));
+    const now = health?.blocks.news.sources.length ?? 0;
+    if (now && now === asked && health.counts.items > 50 && health.blocks.leaders.updatedAt) return true;
+    asked = now;
   }
   return false;
 };

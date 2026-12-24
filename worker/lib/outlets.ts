@@ -19,13 +19,15 @@ export interface FeedDef {
    * news. `subject`: those about one of the subjects readers can filter by, which
    * leaves out sport and celebrities. `place`: those that also name a country.
    * `good`: those that count as good news, which is all that is wanted of sport.
+   * `any`: all of its news, for a place so small that hardly anybody else has any.
    */
-  only?: 'subject' | 'place' | 'good';
+  only?: 'subject' | 'place' | 'good' | 'any';
   /**
    * Set for a paper that covers little but its own country. A report of its
-   * that names none is then about that one: "PM launches textbook scheme".
+   * that names none is then about that one: "PM launches textbook scheme". A
+   * country's code is given where that is not the outlet's own: BBC Jersey.
    */
-  home?: boolean;
+  home?: true | string;
   /** Set where it is not in English, so that its reports are translated first. */
   language?: Language;
   /** Feeds that only ever carry one topic pre-tag their items. */
@@ -426,7 +428,7 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   more('olivepress', 'https://www.theolivepress.es/feed/', O('theolivepress.es', 'The Olive Press', 'The Olive Press', 'ES')),
   home('surinenglish', 'https://www.surinenglish.com/rss/2.0/portada', O('surinenglish.com', 'SUR in English', 'Vocento', 'ES')),
   home('timesofmalta', 'https://timesofmalta.com/rss', O('timesofmalta.com', 'Times of Malta', 'Allied Newspapers', 'MT')),
-  more('vaticannews', 'https://www.vaticannews.va/en.rss.xml', O('vaticannews.va', 'Vatican News', 'Holy See', 'VA')),
+  home('vaticannews', 'https://www.vaticannews.va/en.rss.xml', O('vaticannews.va', 'Vatican News', 'Holy See', 'VA')),
   home('keeptalkinggreece', 'https://www.keeptalkinggreece.com/feed/', O('keeptalkinggreece.com', 'Keep Talking Greece', 'Keep Talking Greece', 'GR')),
   // Central and eastern Europe
   more('radioprague', 'https://english.radio.cz/rcz-rss/en', O('english.radio.cz', 'Radio Prague International', 'Czech Radio', 'CZ')),
@@ -518,13 +520,11 @@ const MORE_LOCAL_FEEDS: FeedDef[] = [
   more('magneticmedia', 'https://magneticmediatv.com/feed/', O('magneticmediatv.com', 'Magnetic Media', 'Magnetic Media', 'TC')),
   home('caymancompass', 'https://www.caymancompass.com/feed/', O('caymancompass.com', 'Cayman Compass', 'Compass Media', 'KY')),
   home('bvinews', 'https://bvinews.com/feed/', O('bvinews.com', 'BVI News', 'BVI News', 'VG')),
-  home('stmaartennews', 'https://stmaartennews.com/feed/', O('stmaartennews.com', 'StMaartenNews', 'StMaartenNews', 'SX')),
   home('antiguaobserver', 'https://antiguaobserver.com/feed/', O('antiguaobserver.com', 'Antigua Observer', 'Antigua Observer', 'AG')),
   home('winnfm', 'https://www.winnmediaskn.com/feed/', O('winnmediaskn.com', 'WINN FM', 'WINN FM', 'KN')),
   home('dominicanews', 'https://dominicanewsonline.com/news/feed/', O('dominicanewsonline.com', 'Dominica News Online', 'Dominica News Online', 'DM')),
   home('stluciatimes', 'https://stluciatimes.com/feed/', O('stluciatimes.com', 'St. Lucia Times', 'St. Lucia Times', 'LC')),
   home('iwnsvg', 'https://www.iwnsvg.com/feed/', O('iwnsvg.com', 'iWitness News', 'iWitness News', 'VC')),
-  home('barbadostoday', 'https://barbadostoday.bb/feed/', O('barbadostoday.bb', 'Barbados Today', 'Barbados Today', 'BB')),
   home('nowgrenada', 'https://nowgrenada.com/feed/', O('nowgrenada.com', 'NOW Grenada', 'NOW Grenada', 'GD')),
   home('trinidadexpress', 'https://trinidadexpress.com/search/?f=rss&t=article&c=news*&l=25&s=start_time&sd=desc', O('trinidadexpress.com', 'Trinidad Express', 'One Caribbean Media', 'TT')),
   home('bernews', 'https://bernews.com/feed/', O('bernews.com', 'Bernews', 'Bernews', 'BM')),
@@ -580,8 +580,111 @@ const ARABIC_FEEDS: FeedDef[] = [
   arabic('mosaiquefm', 'https://www.mosaiquefm.net/ar/rss', O('mosaiquefm.net', 'Mosaïque FM', 'Mosaïque FM', 'TN'), 'place'),
 ];
 
+/** The paper of a small place: everything it has about it is kept. */
+const own = (place: string, id: string, url: string, outlet: Outlet, language?: Language): FeedDef => ({
+  ...slow(id, url, outlet), only: 'any', home: place, ...(language ? { language } : {}),
+});
+/** A country's paper in a language that is translated. */
+const translated = (language: Language, id: string, url: string, outlet: Outlet): FeedDef => ({ ...home(id, url, outlet), language });
+const ownPlaces: typeof own = (...feed) => ({ ...own(...feed), only: 'place' });
+/** France's broadcaster overseas has a newsroom on each of its islands. */
+const la1ere = (place: string, name: string, path: string, keep = own): FeedDef =>
+  keep(place, `la1ere-${place.toLowerCase()}`, `https://la1ere.franceinfo.fr/${path}/actu/rss`, O(`la1ere.franceinfo.fr/${path}`, name, 'France Télévisions', place), 'fr');
+
+/**
+ * The papers of places the world's press can go a year without naming. Many
+ * have none in English, so what they write is translated.
+ *
+ * Tuvalu, Nauru, Kiribati, Pitcairn and Norfolk Island have no paper with a
+ * feed that answers. They are read about in the Pacific press above and looked
+ * for by name in GDELT (see `gdeltPlaces`). Aruba's and Curaçao's papers in
+ * Papiamento are not read: no translator tried could be trusted with it.
+ */
+const SMALL_PLACE_FEEDS: FeedDef[] = [
+  // Europe
+  own('AX', 'alandsradio', 'https://alandsradio.ax/rss.xml', O('alandsradio.ax', 'Ålands Radio', 'Ålands Radio', 'AX'), 'sv'),
+  own('AX', 'nyan', 'https://www.nyan.ax/feed/', O('nyan.ax', 'Nya Åland', 'Nya Åland', 'AX'), 'sv'),
+  own('AD', 'diariandorra', 'https://www.diariandorra.ad/rss/home.xml', O('diariandorra.ad', "Diari d'Andorra", 'Premsa Andorrana', 'AD'), 'ca'),
+  own('AD', 'bondia', 'https://www.bondia.ad/rss.xml', O('bondia.ad', 'BonDia Andorra', 'BonDia Andorra', 'AD'), 'ca'),
+  own('GG', 'bbc-guernsey', 'https://feeds.bbci.co.uk/news/world/europe/guernsey/rss.xml', O('bbc.co.uk', 'BBC News', 'BBC', 'GB')),
+  own('GG', 'bailiwickexpress', 'https://www.bailiwickexpress.com/feed/', O('bailiwickexpress.com', 'Bailiwick Express', 'All Island Media', 'GG')),
+  own('JE', 'bbc-jersey', 'https://feeds.bbci.co.uk/news/world/europe/jersey/rss.xml', O('bbc.co.uk', 'BBC News', 'BBC', 'GB')),
+  own('JE', 'jerseyeveningpost', 'https://jerseyeveningpost.com/feed/', O('jerseyeveningpost.com', 'Jersey Evening Post', 'All Island Media', 'JE')),
+  own('IM', 'bbc-isleofman', 'https://feeds.bbci.co.uk/news/world/europe/isle_of_man/rss.xml', O('bbc.co.uk', 'BBC News', 'BBC', 'GB')),
+  own('IM', 'iomtoday', 'https://www.iomtoday.co.im/news/rss', O('iomtoday.co.im', 'Isle of Man Today', 'Tindle Newspapers', 'IM')),
+  own('IM', 'manxradio', 'https://www.manxradio.com/news/isle-of-man-news/feed.xml', O('manxradio.com', 'Manx Radio', 'Manx Radio', 'IM')),
+  own('LI', 'landesspiegel', 'https://landesspiegel.li/feed/', O('landesspiegel.li', 'Landesspiegel', 'Landesspiegel', 'LI'), 'de'),
+  own('LI', 'liezeit', 'https://www.lie-zeit.li/feed/', O('lie-zeit.li', 'lie:zeit', 'lie:zeit', 'LI'), 'de'),
+  own('SM', 'sanmarinortv', 'https://www.sanmarinortv.sm/rss.xml', O('sanmarinortv.sm', 'San Marino RTV', 'San Marino RTV', 'SM'), 'it'),
+  own('SM', 'libertas', 'https://www.libertas.sm/feed/', O('libertas.sm', 'Libertas', 'Libertas', 'SM'), 'it'),
+  home('gov-si', 'https://www.gov.si/en/news/rss', O('gov.si', 'Government of Slovenia', 'Government of Slovenia', 'SI')),
+  translated('sl', 'rtvslo', 'https://www.rtvslo.si/feeds/01.xml', O('rtvslo.si', 'RTV Slovenija', 'RTV Slovenija', 'SI')),
+
+  // The Americas and the South Atlantic
+  own('AI', 'anguillafocus', 'https://anguillafocus.com/feed/', O('anguillafocus.com', 'Anguilla Focus', 'Anguilla Focus', 'AI')),
+  own('BB', 'barbadostoday', 'https://barbadostoday.bb/feed/', O('barbadostoday.bb', 'Barbados Today', 'Barbados Today', 'BB')),
+  own('BB', 'nationnews', 'https://nationnews.com/feed/', O('nationnews.com', 'Nation News', 'One Caribbean Media', 'BB')),
+  own('CW', 'nu-cw', 'https://nu.cw/feed/', O('nu.cw', 'nu.CW', 'nu.CW', 'CW'), 'nl'),
+  own('CW', 'curacao-nu', 'https://curacao.nu/rss', O('curacao.nu', 'Curacao.nu', 'Curacao.nu', 'CW'), 'nl'),
+  own('CW', 'paradisefm', 'https://www.paradisefm.cw/feed/', O('paradisefm.cw', 'Paradise FM', 'Paradise FM', 'CW'), 'nl'),
+  { ...more('caribischnetwerk', 'https://caribischnetwerk.ntr.nl/feed/', O('caribischnetwerk.ntr.nl', 'Caribisch Netwerk', 'NTR', 'NL')), language: 'nl' },
+  { ...more('koninkrijksrelaties', 'https://dossierkoninkrijksrelaties.nl/feed/', O('dossierkoninkrijksrelaties.nl', 'Dossier Koninkrijksrelaties', 'Dossier Koninkrijksrelaties', 'NL')), language: 'nl' },
+  own('MS', 'discovermni', 'https://discovermni.com/feed/', O('discovermni.com', 'Discover Montserrat', 'Discover Montserrat', 'MS')),
+  own('MS', 'gov-ms', 'https://www.gov.ms/feed/', O('gov.ms', 'Government of Montserrat', 'Government of Montserrat', 'MS')),
+  own('MF', 'faxinfo', 'https://www.faxinfo.fr/feed/', O('faxinfo.fr', 'Faxinfo', 'Faxinfo', 'MF'), 'fr'),
+  own('SX', 'stmaartennews', 'https://stmaartennews.com/feed/', O('stmaartennews.com', 'StMaartenNews', 'StMaartenNews', 'SX')),
+  own('SX', '721news', 'https://www.721news.com/feed/', O('721news.com', '721 News', '721 News', 'SX')),
+  own('SX', 'dailyherald-sx', 'https://www.thedailyherald.sx/islands?format=feed&type=rss', O('thedailyherald.sx', 'The Daily Herald', 'The Daily Herald', 'SX')),
+  own('VI', 'vi-dailynews', 'https://www.virginislandsdailynews.com/search/?f=rss&t=article&c=news*&l=50&s=start_time&sd=desc', O('virginislandsdailynews.com', 'The Virgin Islands Daily News', 'The Virgin Islands Daily News', 'VI')),
+  own('VI', 'vifreepress', 'https://vifreepress.com/feed/', O('vifreepress.com', 'Virgin Islands Free Press', 'Virgin Islands Free Press', 'VI')),
+  la1ere('PM', 'Saint-Pierre et Miquelon La 1ère', 'saintpierremiquelon'),
+  la1ere('GP', 'Guadeloupe La 1ère', 'guadeloupe', ownPlaces),
+  translated('nl', 'starnieuws', 'https://www.starnieuws.com/rss/starnieuws.rss', O('starnieuws.com', 'Starnieuws', 'Starnieuws', 'SR')),
+  translated('nl', 'dbsuriname', 'https://dbsuriname.com/feed/', O('dbsuriname.com', 'Dagblad Suriname', 'Dagblad Suriname', 'SR')),
+  translated('nl', 'srherald', 'https://www.srherald.com/feed/', O('srherald.com', 'Suriname Herald', 'Suriname Herald', 'SR')),
+  own('SH', 'gov-sh', 'https://www.sainthelena.gov.sh/feed/', O('sainthelena.gov.sh', 'St Helena Government', 'St Helena Government', 'SH')),
+  own('SH', 'gov-ac', 'https://www.ascension.gov.ac/feed', O('ascension.gov.ac', 'Ascension Island Government', 'St Helena Government', 'SH')),
+  own('GS', 'gov-gs', 'https://gov.gs/feed/', O('gov.gs', 'Government of South Georgia', 'Government of South Georgia', 'GS')),
+  own('FK', 'penguinnews', 'https://penguin-news.com/feed/', O('penguin-news.com', 'Penguin News', 'Penguin News', 'FK')),
+  own('AQ', 'antarctica-au', 'https://www.antarctica.gov.au/news/rss/', O('antarctica.gov.au', 'Australian Antarctic Program', 'Government of Australia', 'AU')),
+
+  // Africa
+  translated('pt', 'correiokianda', 'https://correiokianda.info/feed/', O('correiokianda.info', 'Correio da Kianda', 'Correio da Kianda', 'AO')),
+  translated('pt', 'expansao', 'https://www.expansao.co.ao/rss', O('expansao.co.ao', 'Expansão', 'Nova Vaga', 'AO')),
+  translated('pt', 'expressodasilhas', 'https://expressodasilhas.cv/rss', O('expressodasilhas.cv', 'Expresso das Ilhas', 'Expresso das Ilhas', 'CV')),
+  translated('pt', 'opais-cv', 'https://opais.cv/feed/', O('opais.cv', 'O País', 'O País (Cabo Verde)', 'CV')),
+  own('ST', 'telanon', 'https://www.telanon.info/feed/', O('telanon.info', 'Téla Nón', 'Téla Nón', 'ST'), 'pt'),
+  own('ST', 'stp-press', 'https://www.stp-press.st/feed/', O('stp-press.st', 'STP-Press', 'Government of São Tomé and Príncipe', 'ST'), 'pt'),
+  own('KM', 'habarizacomores', 'https://www.habarizacomores.com/feeds/posts/default?alt=rss', O('habarizacomores.com', 'HabarizaComores', 'HabarizaComores', 'KM'), 'fr'),
+  own('KM', 'comoresinfos', 'https://www.comoresinfos.net/feed/', O('comoresinfos.net', 'Comores Infos', 'Comores Infos', 'KM'), 'fr'),
+  own('SZ', 'times-sz', 'https://times.co.sz/feed/', O('times.co.sz', 'Times of Eswatini', 'African Echo', 'SZ')),
+  own('SZ', 'observer-sz', 'https://eswatiniobserver.com/feed/', O('eswatiniobserver.com', 'Eswatini Observer', 'Tibiyo Taka Ngwane', 'SZ')),
+  own('SZ', 'eswatinipositive', 'https://eswatinipositivenews.online/feed/', O('eswatinipositivenews.online', 'Eswatini Positive News', 'Eswatini Positive News', 'SZ')),
+  translated('fr', 'gabonreview', 'https://www.gabonreview.com/feed/', O('gabonreview.com', 'Gabon Review', 'Gabon Review', 'GA')),
+  translated('fr', 'gabonmediatime', 'https://gabonmediatime.com/feed/', O('gabonmediatime.com', 'Gabon Media Time', 'Gabon Media Time', 'GA')),
+  translated('fr', 'infosgabon', 'https://infosgabon.com/feed/', O('infosgabon.com', 'Infos Gabon', 'Infos Gabon', 'GA')),
+  translated('fr', 'aip', 'https://www.aip.ci/feed/', O('aip.ci', 'Agence Ivoirienne de Presse', 'Government of Ivory Coast', 'CI')),
+  translated('fr', 'connectionivoirienne', 'https://www.connectionivoirienne.net/feed/', O('connectionivoirienne.net', 'Connection Ivoirienne', 'Connection Ivoirienne', 'CI')),
+  translated('fr', 'linfodrome', 'https://www.linfodrome.com/rss', O('linfodrome.com', "L'Infodrome", "L'Infodrome", 'CI')),
+  translated('fr', 'midi-mg', 'https://midi-madagasikara.mg/feed/', O('midi-madagasikara.mg', 'Midi Madagasikara', 'Midi Madagasikara', 'MG')),
+  translated('fr', 'tribune-mg', 'https://www.madagascar-tribune.com/spip.php?page=backend', O('madagascar-tribune.com', 'Madagascar-Tribune', 'Madagascar-Tribune', 'MG')),
+  translated('fr', 'journaldebrazza', 'https://www.journaldebrazza.com/feed/', O('journaldebrazza.com', 'Journal de Brazza', 'Journal de Brazza', 'CG')),
+  translated('fr', 'vox-cg', 'https://vox.cg/feed/', O('vox.cg', 'Vox Congo', 'Vox Congo', 'CG')),
+  translated('fr', 'labreve', 'https://labreveonline.com/feed/', O('labreveonline.com', 'La Brève', 'La Brève', 'CG')),
+  translated('es', 'ecsaharaui', 'https://www.ecsaharaui.com/feed/', O('ecsaharaui.com', 'ECSaharaui', 'ECSaharaui', 'EH')),
+  { ...more('rfi-afrique', 'https://www.rfi.fr/fr/afrique/rss', O('rfi.fr/fr', 'RFI in French', 'France Medias Monde', 'FR')), language: 'fr' },
+  la1ere('RE', 'Réunion La 1ère', 'reunion', ownPlaces),
+
+  // The Pacific
+  own('AS', 'talanei', 'https://www.talanei.com/feed/', O('talanei.com', 'Talanei', 'South Seas Broadcasting', 'AS')),
+  own('FM', 'gov-fm', 'https://gov.fm/feed/', O('gov.fm', 'FSM Government', 'Government of Micronesia', 'FM')),
+  la1ere('WF', 'Wallis et Futuna La 1ère', 'wallisfutuna'),
+  la1ere('PF', 'Polynésie La 1ère', 'polynesie', ownPlaces),
+  la1ere('NC', 'Nouvelle-Calédonie La 1ère', 'nouvellecaledonie', ownPlaces),
+];
+
 export const NEWS_FEEDS: readonly FeedDef[] = [
-  ...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS, ...MORE_LOCAL_FEEDS, ...ACHIEVEMENT_FEEDS, ...ARABIC_FEEDS,
+  ...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS, ...MORE_LOCAL_FEEDS, ...ACHIEVEMENT_FEEDS, ...ARABIC_FEEDS, ...SMALL_PLACE_FEEDS,
 ];
 
 /**
@@ -877,6 +980,10 @@ export function resolveOutlet(rawDomain: string, country: string | null = null):
   };
 }
 
+/** The place a feed is the paper of, if it is one. */
+export const homeOf = (feed: Pick<FeedDef, 'home' | 'outlet'>): string | null =>
+  feed.home === true ? feed.outlet.country : (feed.home ?? null);
+
 /** True when the ownership group is a guess derived from the domain. */
 export const isOwnerInferred = (outlet: Outlet): boolean => outlet.owner.startsWith('domain:');
 
@@ -900,3 +1007,7 @@ export const knownFirst = (owners: Iterable<string>): string[] =>
  * published. A hundred can be found in the same minute, which is not a surge.
  */
 export const SEARCH_SOURCE = 'gdelt-doc';
+/** The same search, for the names of places that are seldom in the news. */
+export const PLACE_SEARCH = 'gdelt-places';
+/** Whether an item was found by searching, and so carries no publication time. */
+export const wasSearched = (via: string | undefined): boolean => via === SEARCH_SOURCE || via === PLACE_SEARCH;

@@ -18,6 +18,22 @@ export interface ScoreComponent {
   detail: string;
 }
 
+/** Languages that are read in translation, by the code a page declares them with. */
+export const LANGUAGES = {
+  ar: 'Arabic',
+  ca: 'Catalan',
+  de: 'German',
+  es: 'Spanish',
+  fr: 'French',
+  it: 'Italian',
+  nl: 'Dutch',
+  pt: 'Portuguese',
+  sl: 'Slovene',
+  sv: 'Swedish',
+} as const;
+
+export type Language = keyof typeof LANGUAGES;
+
 export interface Citation {
   outlet: string;
   /** Registrable domain, which is what the outlet filter compares. */
@@ -27,7 +43,7 @@ export interface Citation {
   publishedAt: string;
   type: string;
   /** Set where the report is not in English. */
-  language?: 'ar';
+  language?: Language;
 }
 
 export interface StoryView {
@@ -49,7 +65,7 @@ export interface StoryView {
   relevance: number;
   summary: string | null;
   /** The outlet's own headline, where `title` and `summary` are translated from it. */
-  original: { language: 'ar'; title: string } | null;
+  original: { language: Language; title: string } | null;
   /** A picture from one of the outlets carrying it, and whose it is. */
   image: { url: string; credit: string } | null;
   sourceTypes: string[];
@@ -62,6 +78,17 @@ export interface StoryView {
   };
   citations: Citation[];
   matchedBy: string;
+  /** News for the people who live there, which nobody else has reported. */
+  local: boolean;
+}
+
+/** An older report about a place that is seldom in the news. */
+export interface EarlierReport {
+  title: string;
+  url: string;
+  outlet: string;
+  publishedAt: string;
+  language: Language | null;
 }
 
 /** One earthquake from the USGS catalogue. */
@@ -94,6 +121,8 @@ export interface CountryLive {
   basis: 'dataset' | 'two-outlet' | 'none';
   reason: string | null;
   newsCount24h: number;
+  /** Beside those, what only the paper of this small place tells, for its own readers. */
+  localCount24h: number;
   newsCount1h: number;
   /** Coverage in the last hour is well above this country's own daily rate. */
   rising: boolean;
@@ -183,19 +212,18 @@ export interface StoryFilter {
 export const MATCHED_AT_HOME = 'the home of its outlet, because it names no country itself';
 
 /**
- * News for the people who live there, such as a suspended parking zone. It is
- * on its country's page and in a search, and not in everybody's list.
+ * A story that is `local`, such as a suspended parking zone, is on its
+ * country's page and in a search, and not in everybody's list.
+ *
+ * `continentOf` is passed in because each side holds its own country table.
  */
-const parochial = (s: StoryView): boolean => s.outletCount === 1 && s.matchedBy === MATCHED_AT_HOME;
-
-/** `continentOf` is passed in because each side holds its own country table. */
 export function matchesFilter(
   s: StoryView,
   f: StoryFilter,
   continentOf: (iso2: string) => string | null | undefined,
   now = Date.now(),
 ): boolean {
-  if (!f.countries.length && !f.regions.length && !f.outlets.length && !f.search && parochial(s)) return false;
+  if (!f.countries.length && !f.regions.length && !f.outlets.length && !f.search && s.local) return false;
   if (f.since != null && Date.parse(s.latestAt) < now - f.since * 3_600_000) return false;
   if (f.confirmedOnly && s.confidence !== 'confirmed') return false;
   if (f.minScore != null && s.accuracy.total < f.minScore) return false;

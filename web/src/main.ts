@@ -16,7 +16,7 @@ import { alertsOffered, introduced, layers, startVisit, Watchlist } from './pref
 import type { StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals } from './ui/arrivals';
-import { CountriesView } from './ui/countries';
+import { CountriesView, storiesToday } from './ui/countries';
 import { FeedView } from './ui/feed';
 import { CountryPanel } from './ui/panel';
 import { PulseStrip } from './ui/pulse';
@@ -410,7 +410,7 @@ async function boot(): Promise<void> {
         ? [
             el('strong', { text: row.name }),
             ...(row.status === 'unknown' ? [] : [el('span', { 'data-status': row.status }, [el('span', { class: 'dot' }), row.statusLabel])]),
-            el('span', { class: 'num', text: row.newsCount24h ? `${row.newsCount24h} ${row.newsCount24h === 1 ? 'story' : 'stories'} today` : 'No stories today' }),
+            el('span', { class: 'num', text: storiesToday(row) ?? 'No stories today' }),
           ]
         : [el('strong', { text: quakeLine(quake!) }), el('span', { text: timeAgo(quake!.at) })]),
     );

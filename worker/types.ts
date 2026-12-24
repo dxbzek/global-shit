@@ -1,5 +1,7 @@
 /** Shared shapes for every data type the worker caches and serves. */
 
+import type { Language } from '../shared/live';
+
 export type Category =
   | 'war'
   | 'politics'
@@ -9,8 +11,7 @@ export type Category =
   | 'good'
   | 'press';
 
-/** Languages that are read in translation. */
-export type Language = 'ar';
+export type { Language } from '../shared/live';
 
 export type SourceType = 'news' | 'reddit' | 'tv' | 'press';
 
@@ -62,6 +63,8 @@ export interface NewsItem {
   image?: string;
   /** Set where `title` and `summary` are this app's translation: what the outlet wrote. */
   original?: { language: Language; title: string };
+  /** From a paper that carries everything about a small place, however small. */
+  local?: true;
   /** Which matcher rule attached this item to its countries. */
   matchedBy: string;
   /** When World Pulse first saw this item. Stamped by the hub, never a source. */

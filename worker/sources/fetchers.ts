@@ -1,6 +1,6 @@
 import type { Language, NewsItem, SourceHealth, SourceType } from '../types';
 import { MATCHED_AT_HOME, type Quake } from '../../shared/live';
-import { NEWS_FEEDS, SEARCH_SOURCE, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
+import { NEWS_FEEDS, PLACE_SEARCH, SEARCH_SOURCE, TV_FEEDS, homeOf, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
 import { categorize } from '../lib/categorize';
 import { matchCountries, type MatchResult } from '../lib/match';
@@ -43,6 +43,8 @@ export interface LiveSource {
   parse: (body: string) => Parsed;
   /** Set where its items have to be translated before anything can be made of them. */
   language?: Language;
+  /** How old a report may be, in milliseconds, and still be worth translating. */
+  translateWithin?: number;
   /** Whether a translated item is worth carrying. Asked of others in `parse`. */
   keeps?: (item: NewsItem) => boolean;
 }
@@ -52,7 +54,7 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 9;
+export const LABELS_VERSION = 10;
 
 /**
  * A report that names no country, from a paper that covers its own. It counts
@@ -61,12 +63,13 @@ export const LABELS_VERSION = 9;
 const atHome = (match: MatchResult, country: string | null | undefined): MatchResult =>
   match.countries.length || !country ? match : { countries: [country], primary: null, matchedBy: MATCHED_AT_HOME };
 
+/** Which feeds are the paper of a place, and of which. */
+const HOMES = new Map(NEWS_FEEDS.map((f) => [f.id, homeOf(f)]));
+
 /** Applies the current rules to a stored item. */
 export function relabel(item: NewsItem): NewsItem {
-  const { countries, primary, matchedBy } = atHome(
-    matchCountries(item.title, item.summary),
-    item.matchedBy === MATCHED_AT_HOME ? item.countries[0] : null,
-  );
+  const home = HOMES.get(item.via ?? '') ?? (item.matchedBy === MATCHED_AT_HOME ? item.countries[0] : null);
+  const { countries, primary, matchedBy } = atHome(matchCountries(item.title, item.summary, home), home);
   const { categories } = categorize(item.title, item.summary);
   // A feed's own section also sets categories, and is not kept on the item, so
   // earlier ones stay. Good news is the exception: it is only ever earned.
@@ -89,13 +92,15 @@ function toNewsItem(
   // judged for staleness, so it is dropped rather than stamped with "now".
   if (!entry.publishedAt) return null;
 
-  // WordPress signs the end of every summary with the headline over again.
-  const summary = entry.summary ? cleanText(entry.summary).replace(/\s*The post .+ appeared first on .+$/, '').slice(0, 400) || null : null;
-  const { categories } = categorize(entry.title, summary, [
-    ...entry.categories,
-    feed.forceCategory ?? '',
-  ]);
-  const { countries, primary, matchedBy } = atHome(matchCountries(entry.title, summary), feed.home ? feed.outlet.country : null);
+  const summary = entry.summary ? clipped(unsigned(cleanText(entry.summary))) || null : null;
+  // The words of another language are not read as English ones: the German for
+  // "was" is "war". Its topics come from the translation, and until then from
+  // the section it was filed in.
+  const { categories } = feed.language && feed.language !== 'ar'
+    ? categorize('', null, [...sectionsOf(entry), ...entry.categories].map(inEnglish))
+    : categorize(entry.title, summary, [...entry.categories, feed.forceCategory ?? '']);
+  const home = homeOf(feed);
+  const { countries, primary, matchedBy } = atHome(matchCountries(entry.title, summary, home), home);
 
   const sourceType: SourceType = feed.sourceType === 'tv'
     // A broadcaster video whose title reads as a briefing is filed as a press
@@ -119,9 +124,33 @@ function toNewsItem(
     categories: finalCategories,
     summary,
     ...(entry.image ? { image: entry.image } : {}),
+    ...(feed.only === 'any' ? { local: true as const } : {}),
     matchedBy,
   };
 }
+
+/**
+ * WordPress signs the end of every summary with the headline over again, in
+ * whatever language the site is in, and some themes begin it with a reading time.
+ */
+const SIGNATURE = new RegExp(
+  '\\s*(?:The post|L.article|Cet article|L.articolo|Het bericht|O post|O conteúdo|La entrada|Der Beitrag)\\s.{1,400}?' +
+    '(?:appeared first on|first appeared on|est apparu en premier sur|proviene da|verscheen eerst op|aparece primeiro em|' +
+    'apareceu primeiro em|se publicó primero en|aparece primero en|erschien zuerst auf).*$',
+);
+const unsigned = (summary: string): string =>
+  summary
+    .replace(SIGNATURE, '')
+    .replace(/^Reading Time: (?:< )?\d+ minutes?\s*/, '')
+    .replace(/\s*© \d{4}\b.*$/, '')
+    .replace(/\s*(?:Leggi tutto|Read all|Lire la suite|Lees verder|Lees meer|Read more|\sSource|Cliquez ici pour .*)\s*(?:\.\.\.|…|»)?$/, '')
+    // How it says there is more, in the one way we do.
+    .replace(/\s*(?:\[(?:…|\.{2,})\]|…|\.{3,})+$/, '…')
+    .replace(/([.?!])…$/, '$1');
+
+/** The start of a long summary, in whole words. */
+const clipped = (summary: string): string =>
+  summary.length <= 400 ? summary : `${summary.slice(0, 399).replace(/[\s,;:–-]*\s\S*$/, '')}…`;
 
 /**
  * The fastest-moving of the verified feeds. They are asked every minute; the
@@ -138,12 +167,23 @@ const feedSource = (feed: FeedDef): LiveSource => ({
   conditional: true,
   retries: feed.retries,
   retryStatuses: feed.retryStatuses,
-  ...(feed.language ? { language: feed.language, keeps: (item: NewsItem) => travels(item, feed.only) } : {}),
+  ...(feed.language
+    ? {
+        language: feed.language,
+        // A small country's news is worth having days later, and there is little of it.
+        translateWithin: (feed.home ? 4 : 1) * 24 * 3_600_000,
+        keeps: (item: NewsItem) => travels(item, feed.only) || seldomTold(item, feed.only, homeOf(feed)),
+      }
+    : {}),
   parse: (xml) => ({
-    items: parseFeed(xml)
-      .filter((entry) => !feed.language || feed.forceCategory !== undefined || !offSubject(entry))
-      .map((entry) => toNewsItem(entry, feed))
-      .filter((item): item is NewsItem => item !== null && (feed.language !== undefined || travels(item, feed.only))),
+    items: parseFeed(xml).flatMap((entry) => {
+      const small = feed.only === 'any' || (feed.language !== undefined && feed.home !== undefined);
+      if (small ? notNews(entry) : feed.language && feed.forceCategory === undefined && offSubject(entry)) return [];
+      const item = toNewsItem(entry, feed);
+      if (!item) return [];
+      // What has to be translated first is judged by what it says in English.
+      return feed.language || travels(item, feed.only) || (seldomTold(item, feed.only, homeOf(feed)) && !offSubject(entry) && !notNews(entry)) ? [item] : [];
+    }),
   }),
 });
 
@@ -161,23 +201,88 @@ const OFF_SUBJECT = new Set(
  * report is translated, because what is left out does not have to be paid for.
  */
 export function offSubject(entry: Pick<FeedEntry, 'link' | 'categories'>): boolean {
-  let path = '';
+  const sections = sectionsOf(entry);
+  // Where Okaz keeps its columnists.
+  return sections[0] === 'articles' || filedUnder(OFF_SUBJECT, [...sections, ...entry.categories]);
+}
+
+/** The two sections most papers have, whatever they call them. */
+const inEnglish = (section: string): string =>
+  /^[\s/]*pol[ií]ti[ckq]/i.test(section) ? 'government' : /^[\s/]*(e[ckq]onom|économi|gospodar|wirtschaft|empresas)/i.test(section) ? 'economy' : '';
+
+/** The sections named in an address. */
+function sectionsOf(entry: Pick<FeedEntry, 'link'>): string[] {
   try {
-    path = decodeURIComponent(new URL(entry.link).pathname);
+    // The last part is the headline, and a headline may well mention a sport.
+    return decodeURIComponent(new URL(entry.link).pathname).split('/').filter(Boolean).slice(0, -1);
   } catch {
     // An address that cannot be read says nothing about the section.
+    return [];
   }
-  // The last part is the headline, and a headline may well mention a sport.
-  const sections = path.split('/').filter(Boolean).slice(0, -1);
-  // Where Okaz keeps its columnists.
-  if (sections[0] === 'articles') return true;
-  return [...sections, ...entry.categories].some((s) => s.toLowerCase().split(/[\s\-_،,]+/).some((w) => OFF_SUBJECT.has(w)));
+}
+
+const filedUnder = (words: ReadonlySet<string>, sections: readonly string[]): boolean =>
+  sections.some((s) => wordsOf(s).some((w) => words.has(w)));
+
+const wordsOf = (section: string): string[] => section.toLowerCase().split(/[\s\-_،,:&/.'’]+/).filter(Boolean);
+
+const SPORT = new Set(
+  (
+    'sport sports sporting esports deportes desporto desportos sportive football soccer futebol fútbol futbol fussball fußball calcio ' +
+    'voetbal fotboll basket basketball handball cricket hockey athletics rugby tennis golf motorsport motori wintersport schwimmen šport pingis voile'
+  ).split(' '),
+);
+
+/**
+ * What else a small paper carries that is no news of its place: opinion,
+ * notices, and the rest of the world as the agencies tell it. Not the weather:
+ * on an island that is where a cyclone is filed.
+ */
+const NOT_NEWS = new Set(
+  (
+    'opinion opinions opinió opinio opinião opinie opinione editorial editorials éditorial leserbriefe tribune tribuna colunistas columnists letters insändare ' +
+    'obituaries obituary deaths nécrologie necrologia esqueles avis annonces emploi emplois vacatures vacancies jobs tenders concours agenda events evenementen ' +
+    'horoscope horoscopes lottery lotto jeux puzzles forecast patrocinado sponsored comunicati ' +
+    'entertainment entreteniment lifestyle starbuzz magazin zanimivosti gossip recipes ' +
+    'monde mundo mondo buitenland svet ausland utrikes world international'
+  ).split(' '),
+);
+
+/** The same, where only the headline says so. */
+const NOTICE =
+  /^(n[ée]crologie|vacature|(opinie|opinion|editorial|commentary)\s*[|:]|avis (de|d'|du|à)|an[úu]ncio judicial|offre d.emploi|météo|lotto|obituar|public notice|notice of|vacanc|tender)|\b(weather (forecast|update|report)|boil water notice|death announcement|now hiring|training level \d)\b/i;
+
+export function notNews(entry: Pick<FeedEntry, 'link' | 'categories' | 'title'>): boolean {
+  // Papers list the section first and then whatever a story touches on, down
+  // to "sport" for one about the heart. "Hauts emplois de l'État" is no job ad.
+  const filed = [...sectionsOf(entry), ...entry.categories.slice(0, 2)].map(wordsOf);
+  return (
+    NOTICE.test(entry.title) ||
+    filed.some((words) => [words[0], words.at(-1)].some((w) => w !== undefined && (SPORT.has(w) || NOT_NEWS.has(w)))) ||
+    entry.categories.slice(2).some((c) => SPORT.has(c.toLowerCase()))
+  );
 }
 
 /** Whether a report from an outlet that covers much besides means something elsewhere. */
 const travels = (item: NewsItem, only: FeedDef['only']): boolean =>
   !only ||
+  only === 'any' ||
   (only === 'good' ? item.categories.includes('good') : item.categories.length > 0 && (only === 'subject' || item.countries.length > 0));
+
+/**
+ * Places the world's press names a few times a week at most. Whatever a paper
+ * that covers much besides says about one is kept, whether or not it is about
+ * one of the subjects readers can filter by: "Kiribati's answer to salt water".
+ */
+const SELDOM = new Set(
+  (
+    'AD AI AO AQ AS AW AX BB BJ BL BN BW CF CG CI CV CW EH FK FM FO GA GG GL GN GQ GS GT GW HM HN IM IO JE KI KM LI MC MF MG MS NC NF NI ' +
+    'NR NU PF PM PN PR SC SH SI SM SR ST SV SX SZ TC TD TF TG TM TO TV UY VI WF'
+  ).split(' '),
+);
+
+const seldomTold = (item: NewsItem, only: FeedDef['only'], home: string | null = null): boolean =>
+  (only === 'subject' || only === 'place') && item.countries.some((c) => SELDOM.has(c) && c !== home) && item.countries.length < 4;
 
 /**
  * Reddit, read through the Atom feed rather than the JSON API: the .json
@@ -241,56 +346,83 @@ const GDELT_QUERIES = [
 const gdeltSource: LiveSource = {
   id: SEARCH_SOURCE,
   name: 'GDELT DOC 2.0',
-  url: (poll) =>
-    'https://api.gdeltproject.org/api/v2/doc/doc?' +
-    new URLSearchParams({
-      query: `${GDELT_QUERIES[poll % GDELT_QUERIES.length]} sourcelang:eng`,
-      mode: 'artlist',
-      maxrecords: '75',
-      format: 'json',
-      sort: 'datedesc',
-      timespan: '24h',
-    }),
+  url: (poll) => gdeltUrl(GDELT_QUERIES[poll % GDELT_QUERIES.length]!, '24h'),
   every: 60,
   conditional: false,
   // A search over a day of the world's press, commonly 10 to 20 seconds.
   slow: true,
-  parse: (text) => {
-    // GDELT answers malformed or throttled queries with a bare message.
-    if (!text.trimStart().startsWith('{')) throw new HttpError(text.slice(0, 120).trim() || 'empty response', 0);
-    const json = JSON.parse(text) as {
-      articles?: Array<{ url?: string; title?: string; seendate?: string; domain?: string; sourcecountry?: string }>;
-    };
-    const items: NewsItem[] = [];
-    for (const a of json.articles ?? []) {
-      if (!a.url || !a.title || !a.seendate) continue;
-      const publishedAt = parseFeedDate(a.seendate);
-      if (!publishedAt) continue;
-      const domain = a.domain ?? hostOf(a.url);
-      if (!domain) continue;
-      const title = cleanText(a.title);
-      if (!title) continue;
-      const { categories } = categorize(title, null);
-      const { countries, primary, matchedBy } = matchCountries(title, null);
-      items.push({
-        id: hash(a.url),
-        title,
-        url: a.url,
-        publishedAt,
-        // sourcecountry is where the publisher sits, so it is recorded on the
-        // outlet, not used to decide what the story is about.
-        outlet: resolveOutlet(domain, a.sourcecountry ?? null),
-        sourceType: 'news',
-        countries,
-        primaryCountry: primary,
-        categories,
-        summary: null,
-        matchedBy,
-      });
-    }
-    return { items };
-  },
+  parse: (text) => ({ items: gdeltItems(text) }),
 };
+
+/**
+ * The same, for places with no paper to read, by their names. Three months of
+ * the first group, because that is how long they can go unmentioned; the hub
+ * keeps the last few older reports for a page that would be empty without.
+ */
+const GDELT_PLACES: ReadonlyArray<[names: string, timespan: string]> = [
+  [
+    '(Tuvalu OR Nauru OR Naoero OR Kiribati OR "Pitcairn Islands" OR "Norfolk Island" OR "Chagos Islands" OR "Diego Garcia" OR "Heard Island" OR Kerguelen)',
+    '3months',
+  ],
+  ['("Western Sahara" OR Comoros OR "Sao Tome" OR "Cape Verde" OR "Guinea-Bissau" OR "Equatorial Guinea" OR Niue OR Greenland OR "Faroe Islands")', '1week'],
+];
+
+const gdeltPlaces: LiveSource = {
+  ...gdeltSource,
+  id: PLACE_SEARCH,
+  name: 'GDELT DOC 2.0, by place',
+  url: (poll) => gdeltUrl(...GDELT_PLACES[poll % GDELT_PLACES.length]!),
+  every: 3600,
+  // It searches whole articles, and one that only mentions the place somewhere is not about it.
+  parse: (text) => ({ items: gdeltItems(text).filter((i) => seldomTold(i, 'place')) }),
+};
+
+const gdeltUrl = (query: string, timespan: string): string =>
+  'https://api.gdeltproject.org/api/v2/doc/doc?' +
+  new URLSearchParams({
+    query: `${query} sourcelang:eng`,
+    mode: 'artlist',
+    maxrecords: '75',
+    format: 'json',
+    sort: 'datedesc',
+    timespan,
+  });
+
+function gdeltItems(text: string): NewsItem[] {
+  // GDELT answers malformed or throttled queries with a bare message.
+  if (!text.trimStart().startsWith('{')) throw new HttpError(text.slice(0, 120).trim() || 'empty response', 0);
+  const json = JSON.parse(text) as {
+    articles?: Array<{ url?: string; title?: string; seendate?: string; domain?: string; sourcecountry?: string }>;
+  };
+  const items: NewsItem[] = [];
+  for (const a of json.articles ?? []) {
+    if (!a.url || !a.title || !a.seendate) continue;
+    const publishedAt = parseFeedDate(a.seendate);
+    if (!publishedAt) continue;
+    const domain = a.domain ?? hostOf(a.url);
+    if (!domain) continue;
+    const title = cleanText(a.title);
+    if (!title) continue;
+    const { categories } = categorize(title, null);
+    const { countries, primary, matchedBy } = matchCountries(title, null);
+    items.push({
+      id: hash(a.url),
+      title,
+      url: a.url,
+      publishedAt,
+      // sourcecountry is where the publisher sits, so it is recorded on the
+      // outlet, not used to decide what the story is about.
+      outlet: resolveOutlet(domain, a.sourcecountry ?? null),
+      sourceType: 'news',
+      countries,
+      primaryCountry: primary,
+      categories,
+      summary: null,
+      matchedBy,
+    });
+  }
+  return items;
+}
 
 /**
  * USGS earthquakes, magnitude 4.5 and above, last 24 hours.
@@ -351,6 +483,7 @@ export const LIVE_SOURCES: readonly LiveSource[] = [
   ...NEWS_FEEDS.filter((f) => HOT_FEED_IDS.has(f.id)).map(feedSource),
   quakeSource,
   gdeltSource,
+  gdeltPlaces,
   ...NEWS_FEEDS.filter((f) => !HOT_FEED_IDS.has(f.id)).map(feedSource),
   ...SUBREDDITS.map(subredditSource),
   ...TV_FEEDS.map(feedSource),
