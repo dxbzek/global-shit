@@ -9,6 +9,9 @@ export type Category =
   | 'good'
   | 'press';
 
+/** Languages that are read in translation. */
+export type Language = 'ar';
+
 export type SourceType = 'news' | 'reddit' | 'tv' | 'press';
 
 export type ConflictStatus = 'war' | 'conflict' | 'tension' | 'peace' | 'unknown';
@@ -57,6 +60,8 @@ export interface NewsItem {
   summary: string | null;
   /** The picture its feed supplied, if any. */
   image?: string;
+  /** Set where `title` and `summary` are this app's translation: what the outlet wrote. */
+  original?: { language: Language; title: string };
   /** Which matcher rule attached this item to its countries. */
   matchedBy: string;
   /** When World Pulse first saw this item. Stamped by the hub, never a source. */

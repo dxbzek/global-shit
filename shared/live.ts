@@ -26,6 +26,8 @@ export interface Citation {
   url: string;
   publishedAt: string;
   type: string;
+  /** Set where the report is not in English. */
+  language?: 'ar';
 }
 
 export interface StoryView {
@@ -46,6 +48,8 @@ export interface StoryView {
   confidence: 'confirmed' | 'single-source';
   relevance: number;
   summary: string | null;
+  /** The outlet's own headline, where `title` and `summary` are translated from it. */
+  original: { language: 'ar'; title: string } | null;
   /** A picture from one of the outlets carrying it, and whose it is. */
   image: { url: string; credit: string } | null;
   sourceTypes: string[];

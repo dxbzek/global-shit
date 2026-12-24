@@ -125,7 +125,8 @@
 .price { display: flex; align-items: baseline; gap: 6px; }
 .price-label { color: var(--ink-faint); }
 .price-change { color: var(--ink-dim); }
-.price-day { color: var(--ink-faint); white-space: nowrap; }
+.price-day,
+.price-often { color: var(--ink-faint); white-space: nowrap; }
 .price:hover .price-label { color: var(--ink); }
 .price-missing { color: var(--ink-faint); }
 
@@ -348,6 +349,10 @@
 
 @media (min-width: 1680px) {
   :root { --left-w: 300px; --right-w: 480px; }
+}
+
+@media (max-width: 1500px) {
+  .price-often { display: none; }
 }
 
 @media (max-width: 1380px) {

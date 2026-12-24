@@ -454,7 +454,9 @@
 .evidence-toggle { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 22px; color: var(--ink-dim); }
 .evidence-toggle:hover { color: var(--ink); }
 .evidence-toggle[aria-expanded='true'] { color: var(--ink); }
-.band-label { color: var(--ink-faint); }
+.band-label,
+.story-translated { color: var(--ink-faint); }
+.story-translated { border-bottom: 1px dotted var(--rule-strong); }
 
 /* Four ticks, filled by how well evidenced the story is. */
 .level { display: inline-flex; gap: 2px; }
@@ -489,6 +491,10 @@
 /* --- the evidence behind a story ----------------------------------------- */
 
 .story-detail { margin-top: 12px; padding: 13px 14px; background: var(--sheet); border: 1px solid var(--rule); }
+
+.original { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+/* Arabic script reads small beside Latin at the same size. */
+.original-title { margin-top: 6px; font-size: 18px; line-height: 1.6; text-align: start; }
 
 .score-head { display: flex; align-items: baseline; gap: 10px; }
 .score { font-size: 30px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }

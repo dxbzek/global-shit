@@ -20,7 +20,10 @@ const { outputFiles } = await build({
                export { whereFighting } from './worker/lib/where';
                export { clusterStories } from './worker/lib/dedupe';
                export { deriveStatuses } from './worker/lib/status';
-               export { buildRollup } from './worker/rollup';`,
+               export { buildRollup } from './worker/rollup';
+               export { figuresKept, readAnswer } from './worker/lib/translate';
+               export { parseFeed } from './worker/lib/xml';
+               export { offSubject } from './worker/sources/fetchers';`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -28,7 +31,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup } = await import(
+const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, offSubject } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -260,6 +263,59 @@ for (const group of SAME_WITH_SUMMARIES) {
   const row = (via) => { const { countries, pulse } = buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null); return { rising: countries.get('PE').rising, reports: pulse.reduce((sum, p) => sum + p.reports, 0) }; };
   check(row('bbc-world').rising && row('bbc-world').reports === 4, 'four stories within the hour are a rise');
   check(!row('gdelt-doc').rising && row('gdelt-doc').reports === 0, 'four that a search found within the hour are not');
+}
+
+// Reports in Arabic, before and after they are put into English.
+{
+  const FIGURES = [
+    ['مقتل 40 شخصا', '40 people killed', true],
+    ['مقتل 40 شخصا', 'Forty people killed', true],
+    ['مقتل 40 شخصا', '14 people killed', false],
+    ['بيع 40 ألف قنبلة', 'Sale of 40,000 bombs', true],
+    ['مقتل ٤٠ شخصا', '40 people killed', true],
+    ['مقتل ٤٠ شخصا', '14 people killed', false],
+    ['نزوح 1,250 عائلة', '1,250 families displaced', true],
+    ['صفقة بقيمة 2.8 مليار دولار', 'A deal worth $2.8 billion', true],
+    ['صفقة بقيمة 2.8 مليار دولار', 'A deal worth $28 billion', false],
+    ['مقتل 3 جنود', 'Three soldiers killed', true],
+  ];
+  for (const [arabic, english, want] of FIGURES) check(figuresKept(arabic, english) === want, `figures ${want ? 'kept' : 'changed'}: ${english}`);
+
+  const asked = [
+    { title: 'العراق يستبعد انطلاق الهجمات من أراضيه', summary: 'قالت لجنة التحقيق إن الهجمات لم تنطلق من داخل البلاد.' },
+    { title: 'مقتل 40 شخصا في انهيار جسر', summary: null },
+    { title: 'اليمن يدعو مجلس الأمن إلى تحرك عاجل', summary: 'طالبت الحكومة بإنهاء حصار 12 قرية.' },
+    { title: 'الذهب يتراجع قبيل قرار الفائدة', summary: null },
+  ];
+  const read = readAnswer(
+    ['1H: Iraq rules out attacks launching from its territory.', '1S: The committee said the attacks did not come from inside the country.',
+      '2H: 14 killed in bridge collapse', '3H: Yemen calls on Security Council.. urgent action needed', '3S: The government demanded an end to the siege of 21 villages.',
+      '4H: الذهب يتراجع before the decision'].join('\n'),
+    asked,
+  );
+  check(read[0]?.title === 'Iraq rules out attacks launching from its territory' && read[0].summary?.startsWith('The committee'), 'an answer is read back in order');
+  check(read[1] === null, 'a translation with another death toll is not used');
+  check(read[2]?.title === 'Yemen calls on Security Council: urgent action needed' && read[2].summary === null, 'a wrong summary goes, its headline stays');
+  check(read[3] === null, 'one left half in Arabic is not used');
+  check(readAnswer('I cannot help with that.', asked).every((t) => t === null), 'an answer that is not a translation is not used');
+
+  const hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', year: 'numeric', timeZone: 'UTC' }).formatToParts(new Date(now - 86_400_000));
+  const part = (type) => hijri.find((p) => p.type === type).value;
+  const feedOf = (date) => parseFeed(`<rss><channel><item><title>خبر</title><link>https://24.ae/article/1/</link><pubDate>${date}</pubDate></item></channel></rss>`)[0]?.publishedAt ?? null;
+  const yesterday = new Date(now - 86_400_000).toISOString().slice(0, 10);
+  const got = feedOf(`الخميس, ${part('day')} رجب ${part('year')} 09:50:23 +0400`);
+  check(got === `${yesterday}T05:50:23.000Z`, 'a date in the Islamic calendar is read', `got ${got}`);
+  check(feedOf('الخميس, 15 رجب 1390 09:50:23 +0400') === null, 'one from another year is not guessed at');
+
+  const SECTIONS = [
+    ['https://x.example/a/b', ['رياضة'], true], ['https://x.example/a/b', ['رياضة سعودية', 'الدوري'], true], ['https://www.okaz.com.sa/sport/123', [], true],
+    ['https://x.example/a/b', ['سياسة'], false], ['https://x.example/news/sport-boycott-of-israel', [], false], ['not an address', ['العالم'], false],
+  ];
+  for (const [link, categories, want] of SECTIONS) check(offSubject({ link, categories }) === want, `${want ? 'left out' : 'read'}: ${categories.join(', ') || link}`);
+
+  const arabic = { ...report('Sudan army says it retook Bara in North Kordofan', 'arabic-paper', 0), original: { language: 'ar', title: 'الجيش السوداني' } };
+  const [story] = clusterStories([arabic, report('Sudan army says it has retaken Bara in North Kordofan', 'english-paper', 5)]);
+  check(story.items.length === 2 && !story.primary.original, "a story goes by an outlet's own words before a translation");
 }
 
 // Statuses, from the reports to the colour on the globe.

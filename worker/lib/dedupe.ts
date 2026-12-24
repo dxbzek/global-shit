@@ -472,7 +472,10 @@ const EXPLAINS = /^(?:\W*)(?:what|why|how|who|inside|opinion|watch|analysis|live
  * last, often a reaction or a side of it.
  */
 function lead(cluster: Cluster): NewsItem | undefined {
-  const news = cluster.parts.filter((p) => p.members[0]!.sourceType === 'news');
+  const reports = cluster.parts.filter((p) => p.members[0]!.sourceType === 'news');
+  // An outlet's own words before this app's translation of another's.
+  const untranslated = reports.filter((p) => !p.members[0]!.original);
+  const news = untranslated.length ? untranslated : reports;
   if (news.length < 3) return news[0]?.members[0];
   const newest = Math.max(...news.map((p) => p.newestMs));
   let best = news[0]!;

@@ -199,6 +199,28 @@ export function parseFeedDate(raw: string | null): string | null {
     if (!Number.isNaN(dt.getTime())) return dt.toISOString();
   }
 
+  return hijriDate(trimmed);
+}
+
+const HIJRI = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+/**
+ * A date in the Islamic calendar with an ordinary time, as 24.ae writes it:
+ * "الخميس, 15 رجب 1448 00:50:23 +0400". The month's name is not read: within the
+ * last ten days, which is all a feed holds, a day of the month comes once.
+ */
+function hijriDate(raw: string): string | null {
+  const m = /(\d{1,2})\s+\D+\s+(14\d{2})\s+(\d{2}:\d{2}:\d{2})\s*([+-]\d{2}):?(\d{2})/.exec(raw);
+  if (!m) return null;
+  const [, day, year, time, hours, minutes] = m;
+  for (let ago = -1; ago < 10; ago++) {
+    const date = new Date(Date.now() - ago * 86_400_000);
+    const parts = HIJRI.formatToParts(date);
+    const is = (type: string) => parts.find((p) => p.type === type)?.value;
+    if (Number(is('day')) !== Number(day) || is('year') !== year) continue;
+    const at = new Date(`${date.toISOString().slice(0, 10)}T${time}${hours}:${minutes}`);
+    return Number.isNaN(at.getTime()) ? null : at.toISOString();
+  }
   return null;
 }
 

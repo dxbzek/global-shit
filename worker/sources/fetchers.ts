@@ -1,4 +1,4 @@
-import type { NewsItem, SourceHealth, SourceType } from '../types';
+import type { Language, NewsItem, SourceHealth, SourceType } from '../types';
 import type { Quake } from '../../shared/live';
 import { NEWS_FEEDS, SEARCH_SOURCE, TV_FEEDS, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
@@ -41,6 +41,10 @@ export interface LiveSource {
   retries?: number | undefined;
   retryStatuses?: readonly number[] | undefined;
   parse: (body: string) => Parsed;
+  /** Set where its items have to be translated before anything can be made of them. */
+  language?: Language;
+  /** Whether a translated item is worth carrying. Asked of others in `parse`. */
+  keeps?: (item: NewsItem) => boolean;
 }
 
 /**
@@ -75,7 +79,8 @@ function toNewsItem(
   // judged for staleness, so it is dropped rather than stamped with "now".
   if (!entry.publishedAt) return null;
 
-  const summary = entry.summary ? cleanText(entry.summary).slice(0, 400) : null;
+  // WordPress signs the end of every summary with the headline over again.
+  const summary = entry.summary ? cleanText(entry.summary).replace(/\s*The post .+ appeared first on .+$/, '').slice(0, 400) || null : null;
   const { categories } = categorize(entry.title, summary, [
     ...entry.categories,
     feed.forceCategory ?? '',
@@ -123,12 +128,41 @@ const feedSource = (feed: FeedDef): LiveSource => ({
   conditional: true,
   retries: feed.retries,
   retryStatuses: feed.retryStatuses,
+  ...(feed.language ? { language: feed.language, keeps: (item: NewsItem) => travels(item, feed.only) } : {}),
   parse: (xml) => ({
     items: parseFeed(xml)
+      .filter((entry) => !feed.language || feed.forceCategory !== undefined || !offSubject(entry))
       .map((entry) => toNewsItem(entry, feed))
-      .filter((item): item is NewsItem => item !== null && travels(item, feed.only)),
+      .filter((item): item is NewsItem => item !== null && (feed.language !== undefined || travels(item, feed.only))),
   }),
 });
+
+/** Sections with nothing for a news map: sport, celebrities, recipes, opinion. */
+const OFF_SUBJECT = new Set(
+  (
+    'sport sports variety varieties misc arts art culture lifestyle entertainment ' +
+    'رياضة الرياضة رياضي رياضية كرة الدوري دوري البطولة مونديال ' +
+    'فن الفن فنون وفنون ثقافة الثقافة منوعات مشاهير المشاهير نجوم ترفيه مذاقات سياحة السياحة حياتنا كاريكاتير الكاريكاتير الرأي'
+  ).split(' '),
+);
+
+/**
+ * Whether the outlet itself filed a report under one of those. Asked before a
+ * report is translated, because what is left out does not have to be paid for.
+ */
+export function offSubject(entry: Pick<FeedEntry, 'link' | 'categories'>): boolean {
+  let path = '';
+  try {
+    path = decodeURIComponent(new URL(entry.link).pathname);
+  } catch {
+    // An address that cannot be read says nothing about the section.
+  }
+  // The last part is the headline, and a headline may well mention a sport.
+  const sections = path.split('/').filter(Boolean).slice(0, -1);
+  // Where Okaz keeps its columnists.
+  if (sections[0] === 'articles') return true;
+  return [...sections, ...entry.categories].some((s) => s.toLowerCase().split(/[\s\-_،,]+/).some((w) => OFF_SUBJECT.has(w)));
+}
 
 /** Whether a report from an outlet that covers much besides means something elsewhere. */
 const travels = (item: NewsItem, only: FeedDef['only']): boolean =>

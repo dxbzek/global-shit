@@ -98,6 +98,14 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
       el('span', { text: `${outlets} source${outlets === 1 ? '' : 's'}` }),
       // One outlet is the usual case, and the ticks already say it.
       outlets > 1 ? el('span', { class: 'band-label', text: story.accuracy.bandLabel }) : null,
+      // Here, because pressing it shows what the outlet wrote.
+      story.original
+        ? el('span', {
+            class: 'story-translated',
+            text: 'Translated',
+            title: `Translated from Arabic by machine. ${story.outlet.name} wrote:\n${story.original.title}`,
+          })
+        : null,
     ],
     () => setOpen(detail.hidden),
   );
@@ -223,6 +231,14 @@ export class StoryList {
 /** The auditable part: every component of the score, then every citation. */
 function scoreBreakdown(story: StoryView): DocumentFragment {
   const f = document.createDocumentFragment();
+  if (story.original) {
+    f.append(
+      el('div', { class: 'original' }, [
+        el('p', { class: 'detail', text: `Translated from Arabic by machine. ${story.outlet.name} wrote:` }),
+        el('p', { class: 'original-title', lang: story.original.language, dir: 'rtl', text: story.original.title }),
+      ]),
+    );
+  }
   f.append(
     el('div', { class: 'score-head' }, [
       el('span', { class: 'score num', text: String(story.accuracy.total) }),
@@ -252,7 +268,7 @@ function scoreBreakdown(story: StoryView): DocumentFragment {
           el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer', class: 'citation-outlet' }, [c.outlet]),
           el('time', { datetime: c.publishedAt, class: 'citation-time', text: exactTime(c.publishedAt) }),
           el('span', { class: 'citation-owner', text: c.owner, title: 'Ownership group used for the independence check' }),
-          el('span', { class: 'citation-type', text: SOURCE_TYPE_LABEL[c.type] ?? c.type }),
+          el('span', { class: 'citation-type', text: `${SOURCE_TYPE_LABEL[c.type] ?? c.type}${c.language === 'ar' ? ', in Arabic' : ''}` }),
         ]),
       ),
     ]),

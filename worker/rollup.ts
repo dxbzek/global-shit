@@ -147,6 +147,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
     confidence: s.confidence,
     relevance: s.relevance,
     summary: s.primary.summary,
+    original: s.primary.original ?? null,
     image: pictureOf(s),
     sourceTypes: [...new Set(s.items.map((i) => i.sourceType))],
     accuracy: {

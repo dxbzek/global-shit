@@ -95,6 +95,10 @@ export class LiveStatus {
   }
 }
 
+/** Why the prices are not today's, for a reader who wonders. */
+const PRICES_WHEN =
+  'Official daily prices from the U.S. Energy Information Administration. It publishes each week of them on a Wednesday, so the newest is one to eight days old.';
+
 /** Brent, WTI and natural gas in the top bar, each linked to its source. */
 export function renderMarkets(prices: PriceView[], why: string | null): void {
   const root = $('#markets');
@@ -108,7 +112,7 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
   // The figures run days behind, so the bar says which day they are for: once
   // when they share it, otherwise beside each.
   const oneDay = new Set(prices.map((p) => p.asOf)).size === 1;
-  const day = (p: PriceView): HTMLElement => el('span', { class: 'price-day', text: calendarDay(p.asOf) });
+  const day = (p: PriceView): HTMLElement => el('span', { class: 'price-day', title: PRICES_WHEN, text: calendarDay(p.asOf) });
   root.replaceChildren(
     ...[...prices]
       .sort((a, b) => (order[a.key] ?? 9) - (order[b.key] ?? 9))
@@ -122,7 +126,7 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
             rel: 'noopener noreferrer',
             // The bar is compact, so the unit, the period and the source of
             // each figure are one hover away rather than left out.
-            title: `${p.label}: ${p.value} ${p.unit}\nFor ${p.asOf.slice(0, 10)}, the latest published\nSource: ${p.provenance.source}`,
+            title: `${p.label}: ${p.value} ${p.unit}\nFor ${p.asOf.slice(0, 10)}, the latest published. New ones come out on Wednesdays.\nSource: ${p.provenance.source}`,
           },
           [
             el('span', { class: 'price-label', text: p.label.replace(/ \(.*\)$/, '').replace('Natural gas', 'Nat gas') }),
@@ -135,6 +139,7 @@ export function renderMarkets(prices: PriceView[], why: string | null): void {
         ),
       ),
     ...(oneDay ? [day(prices[0]!)] : []),
+    el('span', { class: 'price-often', title: PRICES_WHEN, text: 'Official, updated weekly' }),
   );
 }
 

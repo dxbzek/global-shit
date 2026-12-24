@@ -124,6 +124,44 @@ check("a paper's own feed corrects the time and brings the picture the search la
   Boolean(found && !found.image && own?.image) && own.id === found.id && own.citations.length === 1,
   `${found ? 'found' : 'never found'}, ${own ? 'corrected' : 'not corrected'}`);
 
+// --- a report in Arabic ------------------------------------------------------
+
+const feedNow = async () => (await get('/api/feed?limit=300&since=24')).stories;
+const asharq = ['asharq.com'];
+const arabicTitle = 'إعادة فتح ميناء بيرا في موزمبيق بعد الإعصار';
+at = Date.now();
+await post('/inject', { title: 'فوز كبير لنادي بيرا في موزمبيق', hosts: asharq, summary: 'مباراة.', section: 'رياضة' });
+await post('/inject', { title: 'مقتل 40 شخصا في انهيار جسر في كينيا', hosts: asharq, summary: 'انهيار جسر.' });
+await post('/inject', { title: arabicTitle, hosts: asharq, summary: 'عادت السفن إلى الميناء.' });
+const beira = await waitFor((m) => m.type === 'delta' && m.stories.some((s) => s.title.startsWith('Beira port reopens')), 25_000);
+const inEnglish = beira?.stories.find((s) => s.title.startsWith('Beira port reopens'));
+check('a report in Arabic is pushed in English', Boolean(inEnglish), `${beira ? beira.receivedAt - at : '-'} ms after publication`);
+check('with the headline the outlet wrote, and marked as Arabic',
+  inEnglish?.original?.title.startsWith(arabicTitle) && inEnglish.original.language === 'ar' && inEnglish.citations[0].language === 'ar',
+  inEnglish?.original?.title);
+check('and is placed by what it says in English', inEnglish?.countries.join() === 'MZ', inEnglish?.countries.join());
+
+await post('/inject', { title: 'Beira port in Mozambique reopens after cyclone damage', hosts: ['www.france24.com'] });
+const both = await until(async () => (await feedNow()).find((s) => s.id === inEnglish?.id && s.outletCount === 2), 20_000);
+check("a story goes by an outlet's own English words before a translation",
+  Boolean(both && !both.original && both.title.includes('cyclone damage')), both?.title);
+
+const wantedTwice = async () => {
+  const asked = await (await fetch(`${FIXTURE}/asked`)).json();
+  return asked.filter((line) => line.includes('مقتل 40')).length === 2 ? asked : null;
+};
+const asked = await until(wantedTwice, 20_000);
+check('a translation that changes a number is asked for again, then left out',
+  Boolean(asked) && !(await feedNow()).some((s) => s.title.includes('bridge collapse')));
+check('sport is not translated at all', Boolean(asked) && !asked.some((line) => line.includes('فوز كبير')));
+
+await post('/fail', { host: 'translate', status: 500 });
+await post('/inject', { title: 'سلطنة عمان تفتتح محطة نفط جديدة في صلالة', hosts: asharq, summary: 'محطة جديدة.' });
+const downNow = await until(async () => (await get('/api/health')).sourcesDown.find((s) => s.id === 'translation'), 20_000);
+await post('/fail', { host: 'translate', status: 0 });
+const terminal = await until(async () => (await feedNow()).find((s) => s.title.startsWith('Oman opens new oil terminal')), 40_000);
+check('when translation stops the report waits, and is not lost', Boolean(downNow && terminal), downNow?.error);
+
 // --- an earthquake ----------------------------------------------------------
 
 at = Date.now();

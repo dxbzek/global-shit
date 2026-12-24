@@ -7,6 +7,7 @@ import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rol
 import { json, respond, TTL, type Snapshot } from './api';
 import { errorMessage, fetchIfChanged, type FetchOptions, type Validators } from './lib/http';
 import { SEARCH_SOURCE } from './lib/outlets';
+import { BATCH, DAILY_NEURONS, translate, type Text } from './lib/translate';
 import { LABELS_VERSION, LIVE_SOURCES, relabel, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
 import { fetchLeaders, fetchRelations } from './sources/wikidata';
 import { fetchPrices } from './sources/markets';
@@ -43,6 +44,21 @@ const MAX_ITEMS = 8000;
  * evidence must not be pushed out by a busy few days of everything else.
  */
 const KEEP_LONGER_MS = 5 * 24 * 3_600_000;
+
+/**
+ * How much sooner a translated report makes way than one in English. There are
+ * hundreds a day, and they must not push out the only report from Fiji.
+ */
+const TRANSLATED_SOONER_MS = 2 * 24 * 3_600_000;
+
+/** Reports older than this are not worth translating any more. */
+const TRANSLATE_WITHIN_MS = 24 * 3_600_000;
+
+/** Questions asked of the translator at once. Each takes 10 to 20 seconds. */
+const TRANSLATE_AT_ONCE = 3;
+
+/** Reports held for translation. More than this and the oldest are let go. */
+const MAX_WAITING = 900;
 
 /** Items dated further ahead than this come from a broken clock. */
 const FUTURE_MS = 2 * 3_600_000;
@@ -123,6 +139,26 @@ interface HubMeta {
   labels?: number;
 }
 
+/** A report that is waiting to be translated. */
+interface Waiting {
+  item: NewsItem;
+  source: string;
+  /** Set once it was answered in a way that could not be trusted. */
+  again?: true;
+}
+
+interface Translation {
+  waiting: Waiting[];
+  /** Reports dealt with, kept or not, by id, so that none is paid for twice. */
+  done: Record<string, number>;
+  /** The UTC day `spent` is for. */
+  day: string;
+  neurons: number;
+  failures: number;
+  restUntil: number;
+  health: SourceHealth | null;
+}
+
 interface Arrival {
   source: LiveSource;
   parsed: Parsed;
@@ -148,6 +184,10 @@ export class PulseHub extends DurableObject<Env> {
   private relations: Cached<Relation[]> | null;
   private conflicts: Cached<ConflictBlock> | null;
   private prices: Cached<PriceQuote[]> | null;
+  private readonly translation: Translation;
+  private translating = false;
+  /** Something is held that is not stored yet. The end of the sweep stores it. */
+  private heldMore = false;
   private loadedItems: Map<string, NewsItem> | null = null;
   private derived: Rollup | null = null;
   private sweeping = false;
@@ -167,6 +207,9 @@ export class PulseHub extends DurableObject<Env> {
     this.relations = this.store.read('relations');
     this.conflicts = this.store.read('conflicts');
     this.prices = this.store.read('prices');
+    this.translation = this.store.read('translation') ?? {
+      waiting: [], done: {}, day: '', neurons: 0, failures: 0, restUntil: 0, health: null,
+    };
 
     // A feed removed from the registry must not keep reporting its last
     // failure forever, which reads as a broken app rather than a shorter list.
@@ -358,6 +401,7 @@ export class PulseHub extends DurableObject<Env> {
       await this.scheduleSweep(now + (backlog ? 1000 : pace.sweepMs));
     }
     this.ctx.waitUntil(this.refreshReference());
+    this.ctx.waitUntil(this.translateWaiting());
   }
 
   /** Asks every source that is due, publishing arrivals as they land. */
@@ -384,6 +428,10 @@ export class PulseHub extends DurableObject<Env> {
       for (let source = queue.shift(); source; source = queue.shift()) {
         const parsed = await this.ask(source);
         if (!parsed) continue;
+        if (source.language) {
+          this.hold(source, parsed.items ?? []);
+          continue;
+        }
         arrivals.push({ source, parsed });
         // One slow publisher must not hold up everyone else's news.
         timer ??= setTimeout(flush, FLUSH_MS);
@@ -401,7 +449,11 @@ export class PulseHub extends DurableObject<Env> {
     this.store.atomically(() => {
       this.store.write('sources', this.sources);
       this.store.write('meta', this.meta);
+      // With the validators above: a feed that says "nothing new" next time
+      // will not send these again.
+      if (this.heldMore) this.store.write('translation', this.translation);
     });
+    this.heldMore = false;
     this.broadcast({
       type: 'beat',
       revision: this.meta.revision,
@@ -474,6 +526,122 @@ export class PulseHub extends DurableObject<Env> {
   }
 
   // -------------------------------------------------------------------------
+  // Translation
+  // -------------------------------------------------------------------------
+
+  /** Puts reports that are not in English aside until they have been translated. */
+  private hold(source: LiveSource, items: NewsItem[]): void {
+    const { waiting, done } = this.translation;
+    const now = Date.now();
+    const held = new Map(waiting.map((w) => [w.item.id, w]));
+    for (const item of items) {
+      const at = Date.parse(item.publishedAt);
+      if (!(at > now - TRANSLATE_WITHIN_MS) || at > now + FUTURE_MS) continue;
+      const already = held.get(item.id);
+      if (already) {
+        // Reworded while it waited: translate what it says now.
+        if (already.source === source.id && already.item.title !== item.title) {
+          already.item = item;
+          this.heldMore = true;
+        }
+        continue;
+      }
+      // One that is carried is translated again if its headline was changed.
+      const was = done[item.id] === undefined ? undefined : this.items.get(item.id);
+      if (done[item.id] !== undefined && (!was?.original || was.via !== source.id || was.original.title === item.title)) continue;
+      const entry: Waiting = { item, source: source.id };
+      held.set(item.id, entry);
+      waiting.push(entry);
+      this.heldMore = true;
+    }
+    waiting.sort((a, b) => Date.parse(b.item.publishedAt) - Date.parse(a.item.publishedAt));
+    waiting.length = Math.min(waiting.length, MAX_WAITING);
+  }
+
+  /**
+   * Translates the newest of what is waiting, and publishes it as one arrival.
+   *
+   * Beside the sweep, because an answer takes ten seconds or more and the news
+   * in English must not wait for it. Every sweep starts one round at most.
+   */
+  private async translateWaiting(): Promise<void> {
+    const state = this.translation;
+    const started = Date.now();
+    const today = new Date(started).toISOString().slice(0, 10);
+    if (state.day !== today) [state.day, state.neurons] = [today, 0];
+    state.waiting = state.waiting.filter((w) => Date.parse(w.item.publishedAt) > started - TRANSLATE_WITHIN_MS);
+    if (this.translating || !state.waiting.length || started < state.restUntil || state.neurons >= DAILY_NEURONS) return;
+    this.translating = true;
+
+    try {
+      const round = state.waiting.slice(0, BATCH * TRANSLATE_AT_ONCE).map((waiting) => ({ waiting, item: waiting.item }));
+      const batches = Array.from({ length: Math.ceil(round.length / BATCH) }, (_, i) => round.slice(i * BATCH, (i + 1) * BATCH));
+      const answers = await Promise.allSettled(
+        batches.map((batch) => translate(this.env, batch.map(({ item }): Text => ({ title: item.title, summary: item.summary })))),
+      );
+
+      const bySource = new Map<string, NewsItem[]>();
+      const over = new Set<Waiting>();
+      const refused = answers.find((a) => a.status === 'rejected');
+      // No answer to any of them is an outage, and everything waits. No answer to
+      // one of them is something in it, which must not hold up the rest for ever.
+      const failed = refused && answers.every((a) => a.status === 'rejected') ? errorMessage(refused.reason) : null;
+      let count = 0;
+      answers.forEach((answer, i) => {
+        if (failed) return;
+        if (answer.status === 'fulfilled') state.neurons += answer.value.neurons;
+        batches[i]!.forEach(({ waiting, item }, n) => {
+          const text = answer.status === 'fulfilled' ? answer.value.texts[n]! : null;
+          // Reworded while the answer was on its way. It waits for the next round.
+          if (waiting.item !== item) return;
+          if (!text && !waiting.again) {
+            waiting.again = true;
+            return;
+          }
+          over.add(waiting);
+          if (!text) return;
+          count += 1;
+          const english = relabel({ ...item, ...text, original: { language: 'ar', title: item.title } });
+          const source = LIVE_SOURCES.find((s) => s.id === waiting.source);
+          if (!source?.keeps?.(english)) return;
+          bySource.set(source.id, [...(bySource.get(source.id) ?? []), english]);
+        });
+      });
+
+      // Filtered, not assigned from `round`: more may have come in meanwhile.
+      state.waiting = state.waiting.filter((w) => !over.has(w));
+      for (const { item } of over) state.done[item.id] = started;
+      for (const [id, at] of Object.entries(state.done)) if (at < started - 2 * TRANSLATE_WITHIN_MS) delete state.done[id];
+
+      state.failures = failed ? state.failures + 1 : 0;
+      state.restUntil = failed ? started + Math.min(30 * 60_000, 30_000 * 2 ** state.failures) * this.scale() : 0;
+      state.health = {
+        id: 'translation',
+        name: 'Arabic translation (Cloudflare Workers AI)',
+        url: 'https://developers.cloudflare.com/workers-ai/',
+        ok: !failed,
+        count,
+        error: failed,
+        ms: Date.now() - started,
+        checkedAt: new Date().toISOString(),
+        failures: state.failures,
+      };
+
+      const arrivals = [...bySource].flatMap(([id, items]) => {
+        const source = LIVE_SOURCES.find((s) => s.id === id);
+        return source ? [{ source, parsed: { items } }] : [];
+      });
+      if (arrivals.length) this.absorb(arrivals);
+      this.store.write('translation', state);
+      this.heldMore = false;
+    } catch (err) {
+      console.error('translation failed:', err);
+    } finally {
+      this.translating = false;
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Arrivals
   // -------------------------------------------------------------------------
 
@@ -532,7 +700,9 @@ export class PulseHub extends DurableObject<Env> {
     for (const [id, item] of merged) next.set(id, item);
     if (next.size > MAX_ITEMS) {
       const worth = (i: NewsItem) =>
-        Date.parse(i.publishedAt) + (i.categories.some((c) => c === 'war' || c === 'disasters') ? KEEP_LONGER_MS : 0);
+        Date.parse(i.publishedAt) +
+        (i.categories.some((c) => c === 'war' || c === 'disasters') ? KEEP_LONGER_MS : 0) -
+        (i.original ? TRANSLATED_SOONER_MS : 0);
       const least = [...next.values()].sort((a, b) => worth(a) - worth(b)).slice(0, next.size - MAX_ITEMS);
       for (const item of least) {
         next.delete(item.id);
@@ -679,7 +849,7 @@ export class PulseHub extends DurableObject<Env> {
   // -------------------------------------------------------------------------
 
   private healthLines(): SourceHealth[] {
-    return LIVE_SOURCES.flatMap((s) => this.sources[s.id]?.health ?? []);
+    return [...LIVE_SOURCES.flatMap((s) => this.sources[s.id]?.health ?? []), ...(this.translation.health ? [this.translation.health] : [])];
   }
 
   private summary(): SourceSummary {

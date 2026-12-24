@@ -192,6 +192,7 @@ export function scoreStory(
     url: i.url,
     publishedAt: i.publishedAt,
     type: i.sourceType,
+    ...(i.original ? { language: i.original.language } : {}),
   }));
 
   const summary = redditOnly

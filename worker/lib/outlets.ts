@@ -1,4 +1,4 @@
-import type { Outlet } from '../types';
+import type { Language, Outlet } from '../types';
 
 /**
  * Outlets we poll directly. Each entry names the publisher, its ownership
@@ -20,6 +20,8 @@ export interface FeedDef {
    * leaves out sport and celebrities. `place`: those that also name a country.
    */
   only?: 'subject' | 'place';
+  /** Set where it is not in English, so that its reports are translated first. */
+  language?: Language;
   /** Feeds that only ever carry one topic pre-tag their items. */
   forceCategory?: string;
   /**
@@ -292,7 +294,51 @@ const LOCAL_FEEDS: FeedDef[] = [  // The Gulf and the Middle East
   local('jamaicaobserver', 'https://www.jamaicaobserver.com/feed/', O('jamaicaobserver.com', 'Jamaica Observer', 'Jamaica Observer', 'JM')),
 ];
 
-export const NEWS_FEEDS: readonly FeedDef[] = [...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS];
+const arabic = (id: string, url: string, outlet: Outlet, only: FeedDef['only'] = 'subject'): FeedDef => ({
+  id, url, outlet, sourceType: 'news', every: only === 'place' ? 900 : 300, only, language: 'ar',
+});
+
+/**
+ * The Arab press in Arabic, translated by lib/translate.ts. Most of what these
+ * report never appears in an English edition, and many have none.
+ *
+ * Al Arabiya, Al Khaleej, Al Mayadeen, Al-Araby Al-Jadeed and others refuse
+ * automated readers, and Al Bayan, Al Ittihad, Al Qabas, Youm7 and others have
+ * no feed that answers. The README lists them.
+ *
+ * A broadcaster's Arabic service has its own name here but the same owner as
+ * its English one, so the two together never confirm a story.
+ */
+const ARABIC_FEEDS: FeedDef[] = [
+  { ...arabic('aljazeera-ar', 'https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9', O('aljazeera.net', 'Al Jazeera Arabic', 'Al Jazeera Media Network', 'QA')), every: 120 },
+  { ...arabic('skynewsarabia', 'https://www.skynewsarabia.com/rss', O('skynewsarabia.com', 'Sky News Arabia', 'International Media Investments', 'AE')), every: 120 },
+  { ...arabic('asharq', 'https://asharq.com/rss.xml', O('asharq.com', 'Asharq News', 'Saudi Research and Media Group', 'SA')), every: 120 },
+  arabic('aawsat-gulf', 'https://aawsat.com/feed/gulf', O('aawsat.com', 'Asharq Al-Awsat', 'Saudi Research and Media Group', 'SA')),
+  arabic('aawsat-arab', 'https://aawsat.com/feed/arab-world', O('aawsat.com', 'Asharq Al-Awsat', 'Saudi Research and Media Group', 'SA')),
+  arabic('bbc-ar', 'https://feeds.bbci.co.uk/arabic/rss.xml', O('bbc.com/arabic', 'BBC News Arabic', 'BBC', 'GB')),
+  arabic('cnn-ar', 'https://arabic.cnn.com/api/v1/rss/rss.xml', O('arabic.cnn.com', 'CNN Arabic', 'Warner Bros. Discovery', 'US')),
+  arabic('france24-ar', 'https://www.france24.com/ar/rss', O('france24.com/ar', 'France 24 Arabic', 'France Medias Monde', 'FR')),
+  arabic('dw-ar', 'https://rss.dw.com/rdf/rss-ar-all', O('dw.com/ar', 'DW Arabic', 'Deutsche Welle', 'DE')),
+  arabic('euronews-ar', 'https://arabic.euronews.com/rss', O('arabic.euronews.com', 'Euronews Arabic', 'Euronews', 'FR')),
+  arabic('un-news-ar', 'https://news.un.org/feed/subscribe/ar/news/all/rss.xml', O('news.un.org', 'UN News', 'United Nations', null)),
+  arabic('anadolu-ar', 'https://www.aa.com.tr/ar/rss/default?cat=live', O('aa.com.tr', 'Anadolu Agency', 'Turkish Government', 'TR')),
+  arabic('alquds', 'https://www.alquds.co.uk/feed/', O('alquds.co.uk', 'Al-Quds Al-Arabi', 'Al-Quds Al-Arabi', 'GB')),
+  arabic('arabi21', 'https://arabi21.com/feed', O('arabi21.com', 'Arabi21', 'Arabi21', 'GB')),
+  arabic('annahar', 'https://www.annahar.com/rss', O('annahar.com', 'An-Nahar', 'An-Nahar', 'LB')),
+  { ...arabic('attaqa', 'https://attaqa.net/feed', O('attaqa.net', 'Attaqa', 'Attaqa', null)), forceCategory: 'energy' },
+  arabic('24ae', 'https://24.ae/rss.aspx', O('24.ae', '24.ae', '24.ae', 'AE'), 'place'),
+  arabic('okaz', 'https://www.okaz.com.sa/rssFeed/0', O('okaz.com.sa', 'Okaz', 'Okaz Organization', 'SA'), 'place'),
+  arabic('sabq', 'https://sabq.org/rss', O('sabq.org', 'Sabq', 'Sabq', 'SA'), 'place'),
+  arabic('yemenmonitor', 'https://www.yemenmonitor.com/feed', O('yemenmonitor.com', 'Yemen Monitor', 'Yemen Monitor', 'YE'), 'place'),
+  arabic('sana', 'https://sana.sy/feed/', O('sana.sy', 'SANA', 'Syrian Government', 'SY'), 'place'),
+  arabic('enabbaladi-ar', 'https://www.enabbaladi.net/feed/', O('enabbaladi.net', 'Enab Baladi', 'Enab Baladi', 'SY'), 'place'),
+  arabic('sudantribune-ar', 'https://sudantribune.net/feed/', O('sudantribune.net', 'Sudan Tribune', 'Sudan Tribune', 'FR'), 'place'),
+  arabic('hespress-ar', 'https://www.hespress.com/feed', O('hespress.com', 'Hespress', 'Hespress', 'MA'), 'place'),
+  arabic('echorouk', 'https://www.echoroukonline.com/feed', O('echoroukonline.com', 'Echorouk', 'Echorouk', 'DZ'), 'place'),
+  arabic('mosaiquefm', 'https://www.mosaiquefm.net/ar/rss', O('mosaiquefm.net', 'Mosaïque FM', 'Mosaïque FM', 'TN'), 'place'),
+];
+
+export const NEWS_FEEDS: readonly FeedDef[] = [...MAIN_FEEDS, ...WORLD_FEEDS, ...LOCAL_FEEDS, ...ARABIC_FEEDS];
 
 /**
  * Broadcaster channels. These supply titles and links to video only, never

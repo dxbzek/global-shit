@@ -334,14 +334,38 @@ of error.
 Opposing parties come only from a conflict dataset naming both sides. They are
 never inferred from reporting.
 
+### Translated reports
+
+Reports in Arabic are put into English by a language model running on
+Cloudflare (`worker/lib/translate.ts`), and three things keep that honest:
+
+- **It is always said.** The story is marked "Translated", its evidence shows
+  the headline the outlet wrote, and its link goes to the Arabic report.
+- **It is checked.** An answer that lost or changed a figure of two or more
+  digits, still has Arabic in it, or is far too short or long is asked for once
+  more and then left out. Forty dead must not become fourteen. A mistake in the
+  words themselves can still get through, which is why the original is there.
+- **It comes second.** Where an outlet reported the same thing in English, the
+  story goes by that outlet's own words.
+
+The model was chosen by reading what several made of the same real headlines.
+Cloudflare's dedicated translator (`m2m100`) turned "Sanders pledges to act"
+into "Sanders refuses to act", so it was not used.
+
+Sport, celebrity and opinion pieces are recognised by the section the outlet
+filed them in and are not translated at all.
+
 ### Prices
 
 Daily spot prices from the EIA, an official statistical agency, read from the
 open copies [DataHub](https://datahub.io/core/oil-prices) refreshes from it every
 day. No key is needed. These are **published spot prices, not live futures**:
-the EIA releases them in weekly batches, so the newest is usually a few days old
-and can be over a week. The market bar and the country page both show the date
-each figure is for.
+the EIA releases them in weekly batches, on Wednesdays, so the newest is one to
+eight days old and nothing can make it newer. The market bar and the country
+page both show the date each figure is for, and the bar says that they are
+official and weekly. Fresher prices come from exchanges, which charge for
+showing them to the public: see
+[what was tested](#sources-tested-and-rejected).
 
 The app shows **no country-level retail fuel prices**. No free source for them
 was verified, so rather than present an international benchmark as a local pump
@@ -377,8 +401,8 @@ is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
 Every source below was tested live. `npm run verify-sources` re-runs those
 tests and prints a sample from each.
 
-**News (RSS)** — about 160 outlets in more than 90 countries, nearly all of them
-separately owned. The list is `worker/lib/outlets.ts`, in three parts:
+**News (RSS)** — about 180 outlets in more than 90 countries, nearly all of them
+separately owned. The list is `worker/lib/outlets.ts`, in four parts:
 
 - **The main ones**, asked every three minutes. BBC News, Al Jazeera, The
   Guardian, NPR, Deutsche Welle, France 24, UN News and South China Morning Post
@@ -390,8 +414,15 @@ separately owned. The list is `worker/lib/outlets.ts`, in three parts:
 - **National papers**, asked every fifteen minutes: Gulf Times, Kuwait Times,
   Saudi Gazette, Times of Oman, News of Bahrain, Jordan News, Naharnet, Iraqi
   News, and the same for Africa, Asia, Europe and Latin America.
+- **The Arab press in Arabic**, translated: Al Jazeera, Sky News Arabia, Asharq
+  News, Asharq Al-Awsat, An-Nahar, Al-Quds Al-Arabi, Arabi21 and the Arabic
+  services of the BBC, CNN, France 24, Deutsche Welle, Euronews, Anadolu and UN
+  News; Okaz, Sabq, 24.ae, Attaqa, SANA, Enab Baladi, Yemen Monitor, Sudan
+  Tribune, Hespress, Echorouk and Mosaïque FM. The biggest are asked every two
+  minutes. An Arabic edition has the same owner as its English one, so the two
+  never confirm each other.
 
-The last two run a good deal of sport, celebrity and local news, so only what is
+All but the main ones run a good deal of sport, celebrity and local news, so only what is
 about one of the app's subjects is kept, and from national papers only what also
 names a country. What matters for the two-owner rule is distinct owners, not
 feeds.
@@ -417,6 +448,12 @@ separately: combined they take ~40s and risk Wikidata's 60s timeout, while each
 half returns in 3–9s.
 
 **Conflicts** — UCDP (now requires a token), optionally ACLED.
+
+**Translation** — [Workers AI](https://developers.cloudflare.com/workers-ai/),
+Cloudflare's own, through the `AI` binding in `wrangler.toml`. It needs no key.
+Every account has 10,000 neurons a day free; the app stops at 8,000 and goes on
+the next day (UTC), which is roughly 3,400 reports. Remove the binding and the
+Arabic reports are left out while everything else works.
 
 **Prices** — the EIA's daily spot series, through DataHub's public-domain copies:
 [oil](https://datahub.io/core/oil-prices) and
@@ -459,6 +496,8 @@ Left out deliberately, rather than left in to fail quietly:
 | Reuters | No public RSS feed; `reutersagency.com` redirects to a dead endpoint |
 | Associated Press | No public RSS feed; third-party relays were unreliable |
 | ReliefWeb | RSS returns 406, "Blocked due to bot activity" |
+| In Arabic: Al Arabiya, Al Khaleej, Al-Araby Al-Jadeed, Al Mayadeen, Al Ayam, Al Jarida, Rai al-Youm, Makkah, NNA, Petra, Maan | Refuse automated readers (403) |
+| In Arabic: Al Bayan, Emarat Al Youm, Al Ittihad, Al Qabas, Al Rai, Al Anba, Al Raya, Al Sharq, Alghad, Addustour, Youm7, Shorouk, Argaam, Shafaq | No feed, or one that is empty |
 | Al Arabiya, Arab News, The New Arab, Arabian Business, Zawya, The Arab Weekly, Muscat Daily, Ahram, The Jordan Times, The Times of Israel, Morocco World News, Daily Sabah | Refuse automated readers (403) |
 | CNBC, The Telegraph, USA Today, Politico Europe | The same |
 | Dawn, The Korea Herald, Philippine Daily Inquirer | Answer everybody but Cloudflare, where this runs (403) |
@@ -467,6 +506,11 @@ Left out deliberately, rather than left in to fail quietly:
 | Stooq | Connection reset on every request |
 | Yahoo Finance | Returns 429 to any non-browser client. Working around a bot check to take data a service is refusing is not something this project does, so the EIA's figures are used instead |
 | EIA's own API | Refuses requests from Cloudflare with "Access Denied" before it reads the key, so the same figures are read from DataHub |
+| OilPriceAPI | Its terms do not allow an exchange's prices to be shown to the public |
+| Pyth, API Ninjas | Need a key |
+| FRED | Refuses this app's name. Its API needs a key and would bring the EIA's figures half a day sooner |
+| DBnomics | Its copy of the EIA's prices stopped in June 2026 |
+| Hyperliquid | Its terms rule out automated reading |
 | GDELT TV API | Returned no clips even with a station filter; YouTube channel feeds cover TV instead |
 
 ---
@@ -513,7 +557,10 @@ npm run test:live
 
 Publishes a story to a stand-in source and checks that it is fetched, clustered,
 scored, matched to its country and pushed over the socket; that a second outlet
-confirms the same story in place; and that unchanged feeds cost a 304. The
+confirms the same story in place; that a report in Arabic arrives in English
+with its original, that a translation with a changed number does not, and that
+nothing is lost while translation is down; and that unchanged feeds cost a 304.
+The translator is a stand-in, so the test costs nothing. The
 sweep, storage and push are the real ones. Only the upstream is sample data,
 and sources are asked ten times as often so it finishes in under a minute.
 
@@ -585,6 +632,7 @@ worker/
     status.ts       Conflict status derivation
     score.ts        Accuracy scoring and band gating
     outlets.ts      Feeds, outlet names and who owns whom
+    translate.ts    Arabic reports into English, and the checks on the result
     where.ts        Which country a headline puts the fighting in
 web/src/
   main.ts           Wires the reader, the news and the views together
@@ -635,6 +683,10 @@ hand-authored.
 - **"As it is published" means as feeds are updated.** The wires are asked once a
   minute while a page is open. An outlet that updates its feed late arrives
   late, and one asked every three to five minutes can be that far behind.
+- **Translation is by machine.** It is accurate on the headlines it was tried on,
+  and it can still misread a name or an idiom. The outlet's own headline is one
+  click away. A report waits up to a minute or so to be translated, and once the
+  day's free allowance is used, until midnight UTC.
 - **Confirmation needs breadth.** A story that one outlet carries, or only sites
   whose owner is not known, reads "Reported".
 - **Country tagging is keyword-based.** It matches names, capitals and

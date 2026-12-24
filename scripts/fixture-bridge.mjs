@@ -102,7 +102,9 @@ const EVENTS = [
   [5200, ['Greece wildfire contained near Athens', 'Wildfire near Athens, Greece contained'], 'Three villages were evacuated.'],
 ];
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const ARABIC_SCRIPT = /[\u0600-\u06ff]/;
+// Arabic letters by their numbers, so that two headlines have two addresses.
+const slug = (s) => s.toLowerCase().replace(new RegExp(ARABIC_SCRIPT, 'g'), (c) => c.charCodeAt(0).toString(36)).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const events = EVENTS.map(([ago, titles, summary]) => ({
   at: START - ago * MIN,
@@ -147,12 +149,45 @@ const SINGLES = [
   'www.thehindu.com',
 ];
 
+/** Feeds that are in Arabic. Some share a host with the English edition. */
+const ARABIC_FEEDS = new Set(
+  [...readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8').matchAll(/arabic\('[^']+', '([^']+)'/g)].map((m) => m[1]),
+);
+
 /** Everybody else the worker reads. Each answers, with nothing worth keeping. */
 const OTHERS = new Set(
   [...readFileSync(new URL('../worker/lib/outlets.ts', import.meta.url), 'utf8').matchAll(/https:\/\/([^/'\s]+)\/[^'\s]*'/g)]
     .map((m) => m[1])
     .filter((host) => !HOSTS.includes(host) && !SINGLES.includes(host) && host !== 'www.youtube.com'),
 );
+
+/**
+ * The translator's stand-in. It knows the headlines below and puts anything
+ * else into the same filler. One of them it gets wrong every time, the way the
+ * real one must not be believed: forty dead become fourteen.
+ */
+const ARABIC = new Map([
+  ['إعادة فتح ميناء بيرا في موزمبيق بعد الإعصار', 'Beira port reopens in Mozambique after cyclone'],
+  ['مقتل 40 شخصا في انهيار جسر في كينيا', '14 people killed in bridge collapse in Kenya'],
+  ['سلطنة عمان تفتتح محطة نفط جديدة في صلالة', 'Oman opens new oil terminal in Salalah'],
+]);
+const asked = [];
+
+function translation(input) {
+  const lines = input.messages.at(-1).content.split('\n');
+  asked.push(...lines);
+  const answer = lines.map((line) => {
+    const [, label, text] = /^(\d+[HS]): (.*)$/.exec(line);
+    return `${label}: ${ARABIC.get(text.replace(' (sample)', '')) ?? 'A quiet item, as the outlet wrote it'} (sample)`;
+  });
+  return { choices: [{ message: { content: answer.join('\n') } }], usage: { neurons: 2 * lines.length } };
+}
+
+/** What an Arabic feed carries: the reports published to it, and one that is always there. */
+const arabicEntries = (host) => [
+  ...events.filter((e) => e.hosts?.includes(host) && ARABIC_SCRIPT.test(e.titles[0])).map((e) => ({ ...e, title: e.titles[0] })),
+  { titles: [], at: START - 300 * MIN, title: 'خبر هادئ من مصدر تجريبي (sample)', summary: 'لا شيء يذكر في هذا الخبر.' },
+];
 
 /** The entries one upstream carries, newest first. */
 function entriesFor(host) {
@@ -168,7 +203,7 @@ function entriesFor(host) {
   const out = [];
   events.forEach((e, i) => {
     if (e.hosts) {
-      if (!e.hosts.includes(host)) return;
+      if (!e.hosts.includes(host) || ARABIC_SCRIPT.test(e.titles[0])) return;
       out.push({ ...e, title: e.titles[0] });
       return;
     }
@@ -194,12 +229,12 @@ const photo = (host, e) =>
 
 const link = (host, e) => `https://example.com/sample/${host}/${slug(e.title)}`;
 
-const rss = (host) =>
-  `<?xml version="1.0"?><rss version="2.0"><channel><title>Sample feed for ${host}</title>${entriesFor(host)
+const rss = (host, entries = entriesFor(host)) =>
+  `<?xml version="1.0"?><rss version="2.0"><channel><title>Sample feed for ${host}</title>${entries
     .map(
       (e) =>
         `<item><title>${esc(e.title)}</title><link>${link(host, e)}</link>${photo(host, e)}` +
-        `<pubDate>${new Date(e.at).toUTCString()}</pubDate><description>${esc(e.summary ?? '')}</description></item>`,
+        `<pubDate>${new Date(e.at).toUTCString()}</pubDate><description>${esc(e.summary ?? '')}</description>${e.section ? `<category>${e.section}</category>` : ''}</item>`,
     )
     .join('')}</channel></rss>`;
 
@@ -315,6 +350,7 @@ function answer(target) {
       .map((e) => ({ title: `Press conference: ${e.titles[0]}`, at: e.at + 25 * MIN, url: `https://www.youtube.com/watch?v=${slug(e.titles[0]).slice(0, 11)}` }));
     return ['application/atom+xml', atom('Sample channel', entries)];
   }
+  if (ARABIC_FEEDS.has(target.href)) return ['application/rss+xml', rss(host, arabicEntries(host))];
   if (HOSTS.includes(host) || SINGLES.includes(host) || OTHERS.has(host)) return ['application/rss+xml', rss(host)];
   return null;
 }
@@ -323,9 +359,9 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
   try {
     if (req.method === 'POST' && url.pathname === '/inject') {
-      const { title, hosts = ['feeds.bbci.co.uk'], summary = 'Injected by the realtime test.', ago = 0 } = await readBody(req);
+      const { title, hosts = ['feeds.bbci.co.uk'], summary = 'Injected by the realtime test.', ago = 0, section } = await readBody(req);
       if (!title) return json(res, { error: 'title is required' }, 400);
-      events.push({ at: Date.now() - ago * MIN, titles: [`${title} (sample)`], summary, hosts });
+      events.push({ at: Date.now() - ago * MIN, titles: [`${title} (sample)`], summary, hosts, section });
       return json(res, { ok: true, events: events.length });
     }
     if (req.method === 'POST' && url.pathname === '/quake') {
@@ -339,6 +375,13 @@ createServer(async (req, res) => {
       else failing.delete(host);
       return json(res, { ok: true, failing: [...failing] });
     }
+    if (req.method === 'POST' && url.pathname === '/translate') {
+      const input = await readBody(req);
+      const failure = failing.get('translate');
+      if (failure) return json(res, { error: 'sample failure' }, failure);
+      return json(res, translation(input));
+    }
+    if (url.pathname === '/asked') return json(res, asked);
     if (url.pathname === '/hits') return json(res, Object.fromEntries(hits));
 
     const raw = url.searchParams.get('url');

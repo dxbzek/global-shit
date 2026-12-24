@@ -458,6 +458,22 @@ async function leftOpen(browser) {
     return `${(took / 1000).toFixed(1)} s after it was published`;
   });
 
+  await check('a translated story says so, and shows what the outlet wrote', async () => {
+    const arabic = 'إعادة فتح ميناء بيرا في موزمبيق بعد الإعصار';
+    await publish('/inject', { title: arabic, hosts: ['asharq.com'], summary: 'عادت السفن إلى الميناء.' });
+    const story = page.locator('#latest .story', { hasText: 'Beira port reopens' });
+    await story.waitFor({ timeout: 30_000 });
+    must((await story.locator('.story-translated').innerText()) === 'Translated', 'it is not marked as a translation');
+    await story.locator('.evidence-toggle').click();
+    const original = story.locator('.original-title');
+    must((await original.innerText()).startsWith(arabic), 'the original headline is not shown');
+    must((await original.getAttribute('dir')) === 'rtl' && (await original.getAttribute('lang')) === 'ar', 'it is not marked as Arabic');
+    must(/in Arabic/.test(await story.locator('.citation').first().innerText()), 'the outlet is not marked as Arabic');
+    await story.scrollIntoViewIfNeeded();
+    await shot('translated');
+    await story.locator('.evidence-toggle').click();
+  });
+
   await check('only large news puts its headline over the map', async () => {
     must(!(await page.locator('.arrival-card', { hasText: 'Lighthouse' }).isVisible()), 'a small story covers the map');
     await publish('/inject', { title: 'Flash floods in Oman force thousands to flee their homes', hosts: ['feeds.bbci.co.uk'] });
