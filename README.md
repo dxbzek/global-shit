@@ -47,7 +47,7 @@ written from memory, and anything a source does not provide reads **No data**.
   country. A headline in the list that names a city leads there too. A story that
   names none stays on its country. See [Which city](#which-city).
 - **Weather.** The cloud button lays rain and cloud over the globe as satellites
-  saw them some twenty minutes ago, and tropical storms by name. A slider goes back
+  saw them about half an hour ago, and tropical storms by name. A slider goes back
   through the last 24 hours, or it plays, and night falls where it had. A score
   from 0 to 100 says how far to trust the part in view, and why. See
   [the weather's score](#the-weathers-score).
@@ -929,8 +929,8 @@ hand-authored.
 - **Cities are found by rules, and only where it is said plainly.** A story about a
   city that says so in other words stays on its country, and now and then one is put
   on a city it only mentions. A city is one point: which street or district is not known.
-- **The weather is what was seen, not what is coming.** It is about twenty minutes
-  old when it arrives and there is no forecast. Light rain, snow and drizzle are
+- **The weather is what was seen, not what is coming.** It is 25 to 35 minutes
+  old while someone is looking, and there is no forecast. Light rain, snow and drizzle are
   often missed. Nobody should go to sea by it.
 - **Wikidata completeness varies.** The African Union returns 54 of 55 members.
   The app shows what the source holds and links to it rather than patching
