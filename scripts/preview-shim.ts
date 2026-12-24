@@ -44,6 +44,7 @@ async function answer(url: URL): Promise<Response> {
     minScore: p.has('minScore') ? Number(p.get('minScore')) : null,
     confirmedOnly: p.get('confirmed') === '1',
     search: p.get('q'),
+    place: p.get('place'),
   };
   const continent = (iso2: string) => countries.find((c: { iso2: string }) => c.iso2 === iso2)?.continent;
   // Ages are counted from the capture, or a week-old preview would be empty.
@@ -65,7 +66,7 @@ async function answer(url: URL): Promise<Response> {
   if (country) {
     const detail = await load(`country/${country}.json`);
     const stories = pick(detail.stories);
-    return reply({ ...detail, stories, newsTotal: stories.length });
+    return reply({ ...detail, stories, newsTotal: stories.length, place: (filter.place && stories[0]?.place) || null });
   }
   return reply(await load(`${url.pathname.replace('/api/', '')}.json`));
 }

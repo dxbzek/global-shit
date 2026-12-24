@@ -140,6 +140,14 @@ check('with the headline the outlet wrote, and marked as Arabic',
   inEnglish?.original?.title.startsWith(arabicTitle) && inEnglish.original.language === 'ar' && inEnglish.citations[0].language === 'ar',
   inEnglish?.original?.title);
 check('and is placed by what it says in English', inEnglish?.countries.join() === 'MZ', inEnglish?.countries.join());
+check('on the very city it happened in', inEnglish?.place?.name === 'Beira' && inEnglish.place.iso2 === 'MZ', JSON.stringify(inEnglish?.place));
+{
+  const { places, stories } = await get('/api/cities');
+  check('which is then among the cities in the news', stories.some(([id, n]) => id === inEnglish?.id && places[n].name === 'Beira'));
+  const { lat, lon } = inEnglish?.place ?? {};
+  const only = await get(`/api/country/MZ?since=168&place=${lat},${lon}`);
+  check("and whose page has that city's news alone", only.place?.name === 'Beira' && only.stories.length > 0 && only.stories.every((s) => s.place?.name === 'Beira'), `${only.newsTotal}`);
+}
 
 await post('/inject', { title: 'Beira port in Mozambique reopens after cyclone damage', hosts: ['www.france24.com'] });
 const both = await until(async () => (await feedNow()).find((s) => s.id === inEnglish?.id && s.outletCount === 2), 20_000);

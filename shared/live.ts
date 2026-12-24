@@ -46,6 +46,20 @@ export interface Citation {
   language?: Language;
 }
 
+/** A city, standing where its mark is on the map. */
+export interface Place {
+  name: string;
+  iso2: string;
+  lon: number;
+  lat: number;
+  /** Thousands of people. */
+  people: number;
+  capital?: true;
+}
+
+/** Where a place is says which it is: a country can have several towns of one name. */
+export const placeKey = ({ lon, lat }: Pick<Place, 'lon' | 'lat'>): string => `${lat},${lon}`;
+
 export interface StoryView {
   id: string;
   title: string;
@@ -59,6 +73,8 @@ export interface StoryView {
   /** When World Pulse first picked the story up. */
   addedAt: string;
   countries: string[];
+  /** The city it happened in, where the reports say. Always in one of `countries`. */
+  place: Place | null;
   categories: string[];
   outletCount: number;
   confidence: 'confirmed' | 'single-source';
@@ -206,7 +222,12 @@ export interface StoryFilter {
   minScore: number | null;
   confirmedOnly: boolean;
   search: string | null;
+  /** Only what happened in this city, by its `placeKey`. */
+  place: string | null;
 }
+
+/** A place's own news goes back this many hours, whatever the range of the feed. */
+export const PLACE_HOURS = 168;
 
 /** Said of a report that names no country, from a paper that covers its own. */
 export const MATCHED_AT_HOME = 'the home of its outlet, because it names no country itself';
@@ -229,6 +250,7 @@ export function matchesFilter(
   if (f.minScore != null && s.accuracy.total < f.minScore) return false;
   if (f.categories.length && !f.categories.some((c) => s.categories.includes(c))) return false;
   if (f.countries.length && !f.countries.some((c) => s.countries.includes(c))) return false;
+  if (f.place && !(s.place && placeKey(s.place) === f.place)) return false;
   if (f.regions.length) {
     const wanted = f.regions.map((r) => r.toLowerCase());
     const inRegion = s.countries.some((c) => {
@@ -247,6 +269,20 @@ export function matchesFilter(
     if (!`${s.title} ${s.summary ?? ''}`.toLowerCase().includes(needle)) return false;
   }
   return true;
+}
+
+/**
+ * Whether a story counts towards the dot on its city. As on a country's page,
+ * that is a week of news and takes in what only matters there.
+ */
+export const matchesInCity = (s: StoryView, f: StoryFilter, continentOf: (iso2: string) => string | null | undefined, now = Date.now()): boolean =>
+  s.place !== null && matchesFilter(s, { ...f, since: PLACE_HOURS, countries: f.countries.length ? f.countries : [s.place.iso2] }, continentOf, now);
+
+/** Every city with news. Each story is its id, the place it is in, when it was last reported and its headline. */
+export interface CitiesResponse {
+  revision: number;
+  places: Place[];
+  stories: Array<[id: string, place: number, latestAt: string, title: string]>;
 }
 
 export function compareStories(sort: SortKey): (a: StoryView, b: StoryView) => number {

@@ -13,10 +13,15 @@ const HEIGHT = 15;
 /** From a town's mark to its name, and how wide the mark is. */
 const GAP = 5;
 const MARK = 7;
+/** The dot of a city in the news is up to this much wider to each side. */
+const NEWS = 4;
 
 export const COUNTRY_FONT = '500 12px Archivo, sans-serif';
 export const TOWN_FONT = '500 11.5px Archivo, sans-serif';
 export const CITY_FONT = '600 12px Archivo, sans-serif';
+
+/** A city in the news has its dot there, which is not part of the name. */
+export type Mark = 'town' | 'capital' | 'news';
 
 export interface Label {
   text: string;
@@ -24,11 +29,13 @@ export interface Label {
   /** How wide the words are, in CSS pixels. */
   width: number;
   /** A town has a mark where it stands, and its name to the right. */
-  mark?: 'town' | 'capital';
+  mark?: Mark;
 }
 
+/** From the left edge of the mark to that of the name. */
+const indent = ({ mark }: Label): number => (mark ? MARK + GAP + (mark === 'news' ? NEWS : 0) : 0);
 /** How wide the whole of it is, less the shadow. */
-export const reach = (label: Label): number => label.width + (label.mark ? MARK + GAP : 0);
+export const reach = (label: Label): number => label.width + indent(label);
 /** From the left edge of the picture to the place itself. */
 export const TOWN_AT = MARGIN + MARK / 2;
 
@@ -50,7 +57,7 @@ export function draw(label: Label, density: number): { image: HTMLCanvasElement;
   ctx.font = label.font;
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
-  const at = [MARGIN + (label.mark ? MARK + GAP : 0), MARGIN + 12] as const;
+  const at = [MARGIN + indent(label), MARGIN + 12] as const;
   // Shadows are measured in the canvas's own pixels, whatever its scale.
   const shadow = (on: boolean) => {
     ctx.shadowColor = on ? 'rgba(0, 0, 0, 0.9)' : 'transparent';
@@ -61,7 +68,7 @@ export function draw(label: Label, density: number): { image: HTMLCanvasElement;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
   ctx.lineWidth = label.mark ? 2.2 : 1.6;
   ctx.strokeText(label.text, ...at);
-  if (label.mark) {
+  if (label.mark && label.mark !== 'news') {
     const [x, y] = [TOWN_AT, MARGIN + HEIGHT / 2];
     const dot = (radius: number, colour: string) => {
       ctx.fillStyle = colour;

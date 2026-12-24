@@ -30,7 +30,7 @@ export default {
     try {
       if (path === '/api/meta') return appMeta(env);
       if (path === '/api/search') return searchCountries(url);
-      if (!/^\/api\/(live|feed|countries|country\/[A-Za-z]{2,3}|prices|quakes|outlets|health|refresh|alerts)$/.test(path)) {
+      if (!/^\/api\/(live|feed|countries|cities|country\/[A-Za-z]{2,3}|prices|quakes|outlets|health|refresh|alerts)$/.test(path)) {
         return notFound();
       }
       return await env.HUB.get(env.HUB.idFromName('world')).fetch(request);

@@ -416,6 +416,44 @@ async function atDesk(browser) {
     return `${far.metres} m to ${near.metres} m`;
   });
 
+  if (FIXTURE) await check('a city in the news has its dot where it stands, and a page of its own news', async () => {
+    const { places } = await (await page.request.get(`${BASE}/api/cities`)).json();
+    const city = places.find((p) => p.name === 'Kharkiv');
+    must(city && Math.abs(city.lat - 49.99) < 0.05 && Math.abs(city.lon - 36.23) < 0.05, `Kharkiv is at ${city?.lat}, ${city?.lon}`);
+    const at = `at=${encodeURIComponent(`${city.lat},${city.lon}`)}`;
+    const scale = () => page.locator('.scale').textContent();
+    // A link to it goes there.
+    await page.goto(`${BASE}/?c=UA&${at}`);
+    await page.locator('#country .city-name', { hasText: 'Kharkiv' }).waitFor();
+    must((await page.locator('#country .story').count()) === 1 && /Kharkiv/.test(await page.locator('#country .story-title').innerText()), 'the page has other news too');
+    await page.waitForTimeout(2500);
+    must(/49\.98° N\s+36\.25° E/.test(await scale()), `the map shows ${await scale()}`);
+    const box = await page.locator('#globe canvas').boundingBox();
+    const middle = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(...middle, { steps: 3 });
+    await page.locator('#hover-card', { hasText: /Kharkiv\s*Ukraine, 1 story in 7 days/ }).waitFor();
+    await shot('city');
+    // Neither the ground round it nor the dot moves a reader who is already there.
+    const view = await scale();
+    await page.mouse.click(middle[0] - 140, middle[1] + 60);
+    await lacks(page, 'at=');
+    await has(page, 'c=UA');
+    await page.mouse.click(...middle);
+    await has(page, at);
+    await page.locator('#country .close').click();
+    await lacks(page, 'c=');
+    await page.waitForTimeout(900);
+    must((await scale()) === view, `the view went from ${view} to ${await scale()}`);
+    // From a headline to its city, and out again to the whole country.
+    await page.goto(BASE);
+    await page.locator('#latest .place-city', { hasText: 'Kharkiv' }).first().click();
+    await has(page, at);
+    await page.locator('#country .city-back').click();
+    await lacks(page, 'at=');
+    await page.locator('#country .eyebrow', { hasText: 'Latest news' }).waitFor();
+    return `${places.length} cities`;
+  });
+
   if (FIXTURE) await check("a small island's page shows its own paper, and which language that is in", async () => {
     await page.goto(`${BASE}/?c=MF`);
     const story = page.locator('#country .story', { hasText: 'Grand-Case school' });

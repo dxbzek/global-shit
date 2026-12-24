@@ -13,6 +13,8 @@ export type { SortKey };
 
 export interface AppState {
   country: string | null;
+  /** The city within it, by its `placeKey`, that the news is narrowed to. */
+  place: string | null;
   categories: string[];
   regions: string[];
   sourceTypes: string[];
@@ -32,6 +34,7 @@ export interface AppState {
 
 export const DEFAULT_STATE: AppState = {
   country: null,
+  place: null,
   categories: [],
   regions: [],
   sourceTypes: [],
@@ -51,6 +54,7 @@ const LIST_KEYS = ['categories', 'regions', 'sourceTypes', 'outlets', 'statuses'
 /** Short query-string names, so a shared link stays readable. */
 const PARAM = {
   country: 'c',
+  place: 'at',
   categories: 'cat',
   regions: 'region',
   sourceTypes: 'src',
@@ -65,6 +69,8 @@ const PARAM = {
   countrySort: 'csort',
 } as const satisfies Record<keyof AppState, string>;
 
+/** Latitude and longitude, as `placeKey` writes them. */
+const PLACE = /^-?\d{1,2}(?:\.\d{1,4})?,-?\d{1,3}(?:\.\d{1,4})?$/;
 const VALID_SINCE = new Set([1, 24, 168]);
 const VALID_SORT = new Set<SortKey>(['newest', 'reported', 'relevant']);
 const VALID_COUNTRY_SORT = new Set(['name', 'status', 'news']);
@@ -82,10 +88,12 @@ export function readState(search = window.location.search): AppState {
   const csort = p.get(PARAM.countrySort);
   const score = Number(p.get(PARAM.minScore));
   const country = p.get(PARAM.country);
+  const place = p.get(PARAM.place);
 
   return {
     // ISO codes are uppercase everywhere internally, whatever the link said.
     country: country && /^[A-Za-z]{2}$/.test(country) ? country.toUpperCase() : null,
+    place: country && place && PLACE.test(place) ? place : null,
     categories: list(PARAM.categories),
     regions: list(PARAM.regions),
     sourceTypes: list(PARAM.sourceTypes),
@@ -107,6 +115,7 @@ export function readState(search = window.location.search): AppState {
 export function toSearch(state: AppState): string {
   const p = new URLSearchParams();
   if (state.country) p.set(PARAM.country, state.country);
+  if (state.country && state.place) p.set(PARAM.place, state.place);
   for (const key of LIST_KEYS) {
     const v = state[key];
     if (v.length) p.set(PARAM[key]!, v.join(','));
@@ -148,10 +157,10 @@ export class Store {
     return this.state;
   }
 
-  /** Merges a patch. `push` controls whether a history entry is created. */
+  /** Merges a patch. `push` controls whether a history entry is created. A city goes with its country. */
   set(patch: Partial<AppState>, push = false): void {
     const previous = this.state;
-    const next = { ...this.state, ...patch };
+    const next = { ...this.state, ...('country' in patch && { place: null }), ...patch };
     const search = toSearch(next);
     if (search === toSearch(previous)) return;
     this.state = next;
@@ -227,6 +236,7 @@ export function storyFilter(s: AppState, watched: ReadonlySet<string>): StoryFil
     minScore: s.minScore,
     confirmedOnly: s.confirmedOnly,
     search: s.search || null,
+    place: null,
   };
 }
 
@@ -242,6 +252,7 @@ export function toApiQuery(f: StoryFilter, extra: Record<string, string> = {}): 
   if (f.minScore != null) p.set('minScore', String(f.minScore));
   if (f.confirmedOnly) p.set('confirmed', '1');
   if (f.search) p.set('q', f.search);
+  if (f.place) p.set('place', f.place);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();
 }

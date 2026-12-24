@@ -2,7 +2,11 @@ import type { Cached, ConflictRecord, Leader, PriceQuote, Relation, SourceHealth
 import {
   compareStories,
   matchesFilter,
+  matchesInCity,
+  placeKey,
+  type CitiesResponse,
   type EarlierReport,
+  type Place,
   type Quake,
   type SortKey,
   type SourceSummary,
@@ -11,6 +15,7 @@ import {
 } from '../shared/live';
 import { countTopics, type ConflictBlock, type Rollup } from './rollup';
 import type { Env } from './env';
+import { cityAt } from './lib/city';
 import { COUNTRIES, COUNTRY_LIST, findCountry } from './lib/match';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from './lib/categorize';
 import { STATUS_LABELS, STATUS_RANK } from './lib/status';
@@ -135,6 +140,7 @@ function parseQuery(url: URL): Query {
       minScore: p.has('minScore') ? n('minScore', 0) : null,
       confirmedOnly: p.get('confirmed') === '1',
       search: p.get('q')?.trim() || null,
+      place: p.get('place')?.trim() || null,
     },
     sort: sort === 'reported' || sort === 'relevant' ? sort : 'newest',
     limit: Math.min(300, Math.max(1, n('limit', 60))),
@@ -152,6 +158,7 @@ const run = (stories: StoryView[], q: Query): StoryView[] =>
 export function respond(path: string, url: URL, s: Snapshot, env: Env): Response {
   if (path === '/api/feed') return feed(url, s);
   if (path === '/api/countries') return countries(url, s);
+  if (path === '/api/cities') return cities(url, s);
   if (path === '/api/prices') return prices(s);
   if (path === '/api/quakes') return quakes(s);
   if (path === '/api/outlets') return outlets(s);
@@ -176,6 +183,22 @@ function feed(url: URL, s: Snapshot): Response {
     pulse: s.rollup.pulse,
     meta: newsMeta(s),
   });
+}
+
+/** What the dots on the cities are drawn from. The page keeps it up to date with what it is pushed. */
+function cities(url: URL, s: Snapshot): Response {
+  const { filter } = parseQuery(url);
+  const now = Date.now();
+  const places = new Map<string, { at: number; place: Place }>();
+  const stories: CitiesResponse['stories'] = [];
+  for (const story of s.rollup.stories) {
+    if (!story.place || !matchesInCity(story, filter, continentOf, now)) continue;
+    const key = placeKey(story.place);
+    let known = places.get(key);
+    if (!known) places.set(key, (known = { at: places.size, place: story.place }));
+    stories.push([story.id, known.at, story.latestAt, story.title]);
+  }
+  return json({ revision: s.revision, places: [...places.values()].map((p) => p.place), stories } satisfies CitiesResponse);
 }
 
 function countries(url: URL, s: Snapshot): Response {
@@ -401,11 +424,13 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
     lines: [...lineTargets, ...adversaries],
     stories: matched.slice(0, COUNTRY_STORIES),
     newsTotal: matched.length,
+    // The city it was narrowed to.
+    place: q.filter.place && cityAt(iso2, q.filter.place),
     // Whatever topic was asked for, so that the page can offer the others.
     topics: countTopics(every),
     everyTopicTotal: every.length,
     // Only for a page that would be all but empty, and never counted as news.
-    earlier: mine.length < 3 ? (s.earlier[iso2] ?? []).filter((e) => !mine.some((x) => x.citations.some((c) => c.url === e.url))) : [],
+    earlier: mine.length < 3 && !q.filter.place ? (s.earlier[iso2] ?? []).filter((e) => !mine.some((x) => x.citations.some((c) => c.url === e.url))) : [],
     benchmarkPrices: s.prices?.data ?? [],
     localPrices: {
       // The app has no verified per-country retail fuel source, so it says so

@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import iso from 'i18n-iso-countries';
+import { rename } from './city-names.mjs';
 import { boxesOf, FIRST, isoOf, isIn } from './country-codes.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -440,6 +441,8 @@ for (const c of known) {
   if (capital || c.population >= LARGE) large.push(row);
   else { cell(cellOf(lon, lat)).places.push(row); small += 1; }
 }
+// Moved by GeoNames' names, so they are only changed for ours now.
+rename([...large, ...[...cells.values()].flatMap((c) => c.places)]);
 const byPeople = (a, b) => (b[5] ?? 0) - (a[5] ?? 0) || b[3] - a[3];
 
 rmSync(out, { recursive: true, force: true });

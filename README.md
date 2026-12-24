@@ -41,6 +41,11 @@ written from memory, and anything a source does not provide reads **No data**.
   it, small ones taking turns, whatever they are about. Countries are coloured by conflict status, dots show where the news is,
   rings show today's earthquakes, and the shadow is where it is night, with its
   city lights. Each layer can be turned off.
+- **News by city.** Come closer and a dot stands on each city a story of the past
+  week happened in, larger where there were more. Point at one for its newest
+  headline; open it for that city's news alone, with a way back to the whole
+  country. A headline in the list that names a city leads there too. A story that
+  names none stays on its country. See [Which city](#which-city).
 - **Controls.** Drag and the ground stays under your finger; let go while moving
   and it glides. The wheel and a pinch zoom towards what you point at, and
   opening a country flies there. Any of it can be caught mid-way.
@@ -349,6 +354,32 @@ of error.
 Opposing parties come only from a conflict dataset naming both sides. They are
 never inferred from reporting.
 
+### Which city
+
+A dot on a city says that it happened there, so a city's name is not enough.
+"Moscow says", "Lincoln Center", "the Paris Agreement" and "Manchester United"
+are not news from any of them. `worker/lib/city.ts` puts a story on a city when
+
+- its headline places something there: "in", "near" or "outside" it, "hits" it,
+  "the port of" it, its airport, its mayor;
+- or its headline begins with a city of 100,000 people or more where no government sits;
+- or, where the headline names no city, its summary places something there, and not
+  in another country than the headline does.
+
+It is left on the country when the name is also a region's, when several cities
+are listed, when a caption dates it to another year, when a club is meant, and when
+two towns share the name and nothing says which: "Springfield" is nowhere,
+"Springfield, Illinois" is. The city has to be in a country the story was already
+matched to. Where reports of one story differ, most of them decide.
+
+That is about one story in eight. The rest name no city or do not say that it
+happened there. Of 60 placed stories read by hand, three or four were really
+about somewhere else, most often because a summary mentions where a person lives
+or where an older deal was signed.
+
+There are 46,571 towns to choose from, the same that are named on the map, from
+GeoNames, under the names English newspapers use (`scripts/city-names.mjs`).
+
 ### Translated reports
 
 Reports in Arabic, and from small countries whose papers write in Catalan,
@@ -559,8 +590,9 @@ reports in other languages are left out while everything else works.
 World Imagery, down to 800 m above the ground. If the satellite tiles cannot
 load, the map underneath still shows. Borders come in four levels of detail; the
 finest, kept to within 12 m of OpenStreetMap's, is cut into squares of ten
-degrees and only the ones in view are loaded. Towns of 5,000 people and up are
-from GeoNames.
+degrees and only the ones in view are loaded. Towns of 5,000 people and up, with
+where they are and how many live there, are from
+[GeoNames](https://www.geonames.org/) (CC BY 4.0).
 
 - The borders are those of April 2022. `scripts/build-shapes.mjs` and
   `scripts/build-borders.mjs` make the files and say where to get the sources,
@@ -752,6 +784,7 @@ worker/
     translate.ts    Reports into English, and the checks on the result
     push.ts         Web Push: signing and encrypting an alert
     where.ts        Which country a headline puts the fighting in
+    city.ts         Which city a story happened in
 web/src/
   main.ts           Wires the reader, the news and the views together
   model.ts          The news on this page, kept current by the live connection
@@ -759,7 +792,7 @@ web/src/
   prefs.ts          Watchlist, layers and last visit, kept in the browser
   alerts.ts         Asks for alerts on this device. public/sw.js shows them
   api.ts            Typed client and the live connection
-  globe.ts          Cesium: imagery, statuses, names, pins, quakes, flight
+  globe.ts          Cesium: imagery, statuses, names, dots, quakes, flight
   land.ts           Countries: fills, borders and coasts, each in several details
   near.ts           Fine borders and towns, loaded for the part in view
   towns.ts, label.ts    Names of towns, and how names are drawn
@@ -768,6 +801,8 @@ web/src/
 scripts/
   build-shapes.mjs      Makes the shapes of countries, by hand, from OpenStreetMap
   build-borders.mjs     The same for the fine borders and the towns
+  build-places.mjs      Gives the worker the towns that are on the map
+  city-names.mjs        What English newspapers call them
   build-countries.mjs   Generates the country registry from those shapes
   build-lights.py       Draws the city lights from NASA's survey
   with-fixture.mjs      Runs the app, or a test, against sample news
@@ -817,6 +852,9 @@ hand-authored.
 - **Country tagging is keyword-based.** It matches names, capitals and
   demonyms, requiring a second signal for ambiguous ones (Turkey, Georgia,
   Chad). Every item shows which rule tagged it, under the score breakdown.
+- **Cities are found by rules, and only where it is said plainly.** A story about a
+  city that says so in other words stays on its country, and now and then one is put
+  on a city it only mentions. A city is one point: which street or district is not known.
 - **Wikidata completeness varies.** The African Union returns 54 of 55 members.
   The app shows what the source holds and links to it rather than patching
   gaps from memory.

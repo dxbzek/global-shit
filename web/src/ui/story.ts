@@ -1,6 +1,6 @@
 import { shortName } from '../names';
-import { LANGUAGES, type Language } from '../../../shared/live';
-import type { Band, StoryView } from '../api';
+import { LANGUAGES, type Language, placeKey } from '../../../shared/live';
+import type { Band, Place, StoryView } from '../api';
 import { button, el, timeEl, exactTime } from './dom';
 
 /**
@@ -36,8 +36,11 @@ export const translatedFrom = (language: Language): string => `Translated from $
 export interface StoryContext {
   countryName: (iso2: string) => string;
   onOpenCountry: (iso2: string) => void;
+  onOpenPlace: (place: Place) => void;
   /** Left out of the row, because the reader is already on its page. */
   omitCountry?: string;
+  /** The same for a city, by its `placeKey`. */
+  omitPlace?: string | null;
   /** The reader is considering a story, or has moved on. */
   onConsider?: (story: StoryView | null) => void;
 }
@@ -48,9 +51,13 @@ export interface StoryContext {
  */
 const weightOf = (s: StoryView): number => (s.outletCount >= 6 ? 3 : s.outletCount >= 3 ? 2 : 1);
 
+/** The city to name on a row. Not one that is called what its country is. */
+const cityOn = ({ place }: StoryView, context: StoryContext): Place | null =>
+  place && placeKey(place) !== context.omitPlace && place.name !== context.countryName(place.iso2) ? place : null;
+
 /** Everything a row displays. If this is unchanged, so is the row. */
-const signature = (s: StoryView, weight: number): string =>
-  [weight, s.image?.url, s.title, s.url, s.latestAt, s.outlet.name, s.outletCount, s.citations.length, s.accuracy.band, s.countries.join(), s.categories.join()].join('\u0000');
+const signature = (s: StoryView, weight: number, context: StoryContext): string =>
+  [weight, cityOn(s, context)?.name, s.image?.url, s.title, s.url, s.latestAt, s.outlet.name, s.outletCount, s.citations.length, s.accuracy.band, s.countries.join(), s.categories.join()].join('\u0000');
 
 /**
  * The outlet's own picture. Its space is held before it loads, so nothing on
@@ -121,6 +128,7 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
   };
 
   const places = story.countries.filter((c) => c !== context.omitCountry);
+  const city = cityOn(story, context);
   // There is room for one. Good news goes by the headline, the others by any report of it.
   const about = story.categories.includes('good') ? 'good' : story.categories.find((c) => CATEGORY_LABEL[c]);
 
@@ -144,12 +152,15 @@ function storyItem(story: StoryView, context: StoryContext, isNew: boolean, open
     weight === 3 && story.summary ? el('p', { class: 'story-summary', text: story.summary }) : null,
     el('div', { class: 'story-foot' }, [
       evidence,
-      places.length
-        ? el('span', { class: 'story-places' }, places.slice(0, 4).map((iso2) =>
-            button({ class: 'place', title: `Open ${context.countryName(iso2)}` }, [shortName(iso2, context.countryName(iso2))], () =>
-              context.onOpenCountry(iso2),
+      places.length || city
+        ? el('span', { class: 'story-places' }, [
+            city ? button({ class: 'place place-city', title: `Go to ${city.name}, ${context.countryName(city.iso2)}` }, [city.name], () => context.onOpenPlace(city)) : null,
+            ...places.slice(0, city ? 3 : 4).map((iso2) =>
+              button({ class: 'place', title: `Open ${context.countryName(iso2)}` }, [shortName(iso2, context.countryName(iso2))], () =>
+                context.onOpenCountry(iso2),
+              ),
             ),
-          ))
+          ])
         : null,
     ]),
     detail,
@@ -201,7 +212,7 @@ export class StoryList {
 
     for (const story of stories) {
       const weight = story.id === lead ? 3 : lead ? 1 : weightOf(story);
-      const sig = signature(story, weight);
+      const sig = signature(story, weight, this.context);
       const isNew = fresh.has(story.id);
       let entry = this.entries.get(story.id);
       if (!entry || entry.signature !== sig || entry.isNew !== isNew) {

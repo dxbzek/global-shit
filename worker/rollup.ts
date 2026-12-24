@@ -1,5 +1,5 @@
 import type { ConflictRecord, NewsItem, Provenance, Story } from './types';
-import { MATCHED_AT_HOME, type Counts, type CountryLive, type PulseSlice, type StoryView } from '../shared/live';
+import { MATCHED_AT_HOME, placeKey, type Counts, type CountryLive, type PulseSlice, type StoryView } from '../shared/live';
 import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
@@ -169,6 +169,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
     firstSeenAt: s.firstSeenAt,
     addedAt: s.addedAt,
     countries: s.countries,
+    place: s.place,
     categories: s.categories,
     outletCount: s.outletCount,
     confidence: s.confidence,
@@ -201,7 +202,7 @@ function toView(s: Story, dataset: Map<string, ConflictRecord>): StoryView {
  * it out here is what stops the whole feed being re-sent on every sweep.
  */
 const signature = (s: StoryView): string =>
-  [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.categories.join(), s.image?.url].join('\u0000');
+  [s.title, s.url, s.latestAt, s.citations.length, s.outletCount, s.countries.join(), s.place && placeKey(s.place), s.categories.join(), s.image?.url].join('\u0000');
 
 const countryKey = (c: CountryLive): string =>
   [c.status, c.basis, c.newsCount24h, c.localCount24h, c.newsCount1h, c.rising, c.reason, Object.entries(c.topics).join()].join('\u0000');

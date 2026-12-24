@@ -5,12 +5,21 @@ import { button, el } from './dom';
 /** Headlines on the globe at once. More than this and they cover each other. */
 const MOST = 3;
 const SHOW_MS = 9000;
-/** Between a country's centre and its headline. */
+/** Between a place and its headline. */
 const GAP = 20;
 /** The same for one straight beside it. Less, so that both fit half a phone's width. */
 const BESIDE = 14;
 /** Kept clear at the edge of the map by a headline that is moved to fit. */
 const EDGE = 8;
+
+/** Where a story is told: in its city if it has one, or else in its country. */
+export interface Scene {
+  iso2: string;
+  at: [number, number];
+  name: string;
+  /** Where its headline leads. */
+  open: () => void;
+}
 
 interface Callout {
   at: [number, number];
@@ -25,7 +34,7 @@ interface Callout {
 /**
  * Marks news on the globe where it happened, as it happens.
  *
- * A ring spreads from the country and, unless another small story is being
+ * A ring spreads from the place and, unless another small story is being
  * told, the headline stands beside it for a few seconds. These are ordinary
  * page elements placed over the canvas, so the type is crisp and they can be
  * clicked, and they are repositioned only when the globe actually redraws.
@@ -38,7 +47,6 @@ export class Arrivals {
   constructor(
     private readonly root: HTMLElement,
     private readonly globe: Globe,
-    private readonly open: (iso2: string) => void,
     /** What lies over the map and must not have a headline under it. */
     private readonly over: HTMLElement[],
   ) {
@@ -50,7 +58,7 @@ export class Arrivals {
     return [...this.shown.values()].some((c) => !c.quiet);
   }
 
-  announce(story: StoryView, iso2: string, centroid: [number, number], countryName: string, quiet: boolean): void {
+  announce(story: StoryView, { iso2, at, name, open }: Scene, quiet: boolean): void {
     // A ring never takes the place of a headline: when news comes in a rush,
     // each would be gone before anyone had read it.
     if (quiet && this.shown.get(iso2)?.quiet === false) return;
@@ -65,14 +73,14 @@ export class Arrivals {
     const node = el('div', { class: 'arrival' }, [
       el('span', { class: 'ripple', 'aria-hidden': 'true' }),
       button({ class: 'arrival-card', tabindex: '-1' }, [
-        el('span', { class: 'arrival-place', text: countryName }),
+        el('span', { class: 'arrival-place', text: name }),
         el('span', { class: 'arrival-title', text: story.title }),
         el('span', { class: 'arrival-outlet', text: `${story.outlet.name}${story.original ? ', translated' : ''}` }),
-      ], () => this.open(iso2)),
+      ], open),
     ]);
     this.root.append(node);
     const card = node.querySelector<HTMLElement>('.arrival-card')!;
-    this.shown.set(iso2, { at: centroid, node, quiet, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
+    this.shown.set(iso2, { at, node, quiet, size: [card.offsetWidth, card.offsetHeight], timer: window.setTimeout(() => this.remove(iso2), SHOW_MS) });
     const map = this.root.getBoundingClientRect();
     this.barred = this.over
       .map((n) => n.getBoundingClientRect())
@@ -92,9 +100,9 @@ export class Arrivals {
   }
 
   /**
-   * Puts each headline by its country wherever there is room, newest first:
+   * Puts each headline by its place wherever there is room, newest first:
    * at a corner of it, else straight above or below, else beside it. One that
-   * would run off the map or touch a newer one is left out, and its country
+   * would run off the map or touch a newer one is left out, and its place
    * keeps only the ring.
    */
   private place(): void {

@@ -34,6 +34,9 @@ export class CountryPanel {
   private detail: CountryDetail | null = null;
   private filtered = false;
   private topics: readonly string[] = [];
+  /** The city its news is narrowed to, by its `placeKey`, and what it is called if that is known yet. */
+  private place: { key: string; name: string | null } | null = null;
+  private list: StoryContext;
 
   constructor(
     private readonly root: HTMLElement,
@@ -41,8 +44,10 @@ export class CountryPanel {
     private readonly context: StoryContext,
     private readonly categories: AppMeta['categories'],
     private readonly onTopics: (topics: string[]) => void,
+    private readonly onWhole: () => void,
     private readonly onClose: () => void,
   ) {
+    this.list = context;
     this.head = el('header', { class: 'pane-head panel-head' });
     this.body = el('div', { class: 'pane-scroll' });
     root.replaceChildren(this.head, this.body);
@@ -58,7 +63,9 @@ export class CountryPanel {
     this.detail = null;
     this.showAll = false;
     this.sections.clear();
-    this.stories = new StoryList({ ...this.context, omitCountry: iso2 }, `Stories about ${name}`);
+    this.place = null;
+    this.list = { ...this.context, omitCountry: iso2 };
+    this.stories = new StoryList(this.list, `Stories about ${name}`);
     this.root.hidden = false;
     this.root.setAttribute('aria-label', name);
     this.renderHead(iso2, name, place);
@@ -67,6 +74,19 @@ export class CountryPanel {
     );
     this.body.scrollTop = 0;
     this.heading?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Narrows the news to a city, or opens it up again. The rest of the page is
+   * about the country either way, and stays where it is.
+   */
+  narrow(place: { key: string; name: string | null } | null): void {
+    this.place = place;
+    this.list.omitPlace = place?.key ?? null;
+    this.showAll = false;
+    this.body.scrollTop = 0;
+    // What was pressed to get here may be gone with the old list.
+    if (this.detail) this.heading?.focus({ preventScroll: true });
   }
 
   close(): void {
@@ -118,7 +138,8 @@ export class CountryPanel {
 
     const { status, leaders, conflicts, relations, lines, meta } = detail;
     this.section('status', [status], () => statusSection(detail));
-    this.section('news', [detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered, detail.earlier], () => this.newsSection(detail));
+    if (this.place && detail.place) this.place.name = detail.place.name;
+    this.section('news', [this.place, detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered, detail.earlier], () => this.newsSection(detail));
     this.section('leaders', [leaders, freshness(meta.leaders)], () => leadersSection(detail));
     this.stories?.update(this.showAll ? detail.stories : detail.stories.slice(0, STORIES_SHOWN));
     this.section('conflicts', [conflicts, status.basis, freshness(meta.conflicts)], () => conflictSection(detail));
@@ -129,9 +150,12 @@ export class CountryPanel {
     const troubled = ['war', 'conflict', 'tension'].includes(status.status);
     // With neither a status nor a conflict on record, the status says it all.
     const quiet = !troubled && !conflicts.length;
-    const order = troubled
+    const order = troubled && !this.place
       ? ['status', 'news', 'leaders', 'conflicts', 'relations', 'prices', 'confidence']
-      : ['news', 'leaders', 'relations', 'status', 'conflicts', 'prices', 'confidence'];
+      : troubled
+        // Whoever asked for a city wants what happened there.
+        ? ['news', 'status', 'leaders', 'conflicts', 'relations', 'prices', 'confidence']
+        : ['news', 'leaders', 'relations', 'status', 'conflicts', 'prices', 'confidence'];
     let after: HTMLElement | null = null;
     for (const id of order) {
       const { node } = this.sections.get(id)!;
@@ -174,19 +198,22 @@ export class CountryPanel {
   }
 
   private newsSection(detail: CountryDetail): HTMLElement {
-    const { filtered, topics } = this;
+    const { filtered, topics, place } = this;
     const n = detail.newsTotal;
     const more = detail.stories.length - STORIES_SHOWN;
     const none = filtered
       ? 'No story here matches the filters on the Latest panel.'
       : topics.length && detail.everyTopicTotal
         ? 'Nothing on this in the last 7 days.'
-        : 'No story in the last 7 days named this country.';
+        : place
+          ? 'No story in the last 7 days was placed here.'
+          : 'No story in the last 7 days named this country.';
     return el('section', { class: 'section' }, [
       el('div', { class: 'section-head' }, [
-        el('h3', { class: 'eyebrow', text: 'Latest news' }),
+        place ? el('h3', { class: 'city-name', text: place.name ?? 'This place' }) : el('h3', { class: 'eyebrow', text: 'Latest news' }),
         el('span', { class: 'detail num', text: `${n} in 7 days${filtered ? ', filtered' : ''}` }),
       ]),
+      place ? button({ class: 'link city-back', 'data-key': 'whole' }, [`All news from ${detail.country.name}`], this.onWhole) : null,
       detail.everyTopicTotal ? this.topicChips(detail) : null,
       n
         ? this.stories!.root

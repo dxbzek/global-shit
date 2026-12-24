@@ -34,7 +34,7 @@ import {
   type ImageryProvider,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
-import type { Quake, StatusId } from '../../shared/live';
+import type { Place, Quake, StatusId } from '../../shared/live';
 import { shortName } from './names';
 import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, widthOf } from './label';
 import { type Box, Near, type PlaceRow } from './near';
@@ -107,6 +107,10 @@ const NAME_DROP = 10;
 const NAME_TOO_CLOSE = 3;
 /** A news dot stands for a whole country, so it goes before it could be taken for a place in it. */
 const PIN_FADES = new NearFarScalar(2.6e5, 0, 6.5e5, 1);
+/** The dots on the cities themselves come in as that one goes, so there is always news on the map. */
+const CITY_PIN_FADES = new NearFarScalar(2.6e6, 1, 3.6e6, 0);
+/** Below this height the name of a city in the news makes room for its dot. */
+const CITY_PINS_BELOW = 3.1e6;
 /** How the satellite pictures are toned: as a backdrop from far off, as they are from close by. */
 const TONED = { brightness: 0.78, saturation: 0.62, contrast: 1.1 };
 const TONE_FADES = [3e5, 4e6] as const;
@@ -160,7 +164,7 @@ czm_material czm_getMaterial(czm_materialInput here) {
   });
 
 /** What the pointer found. Attached to every pickable primitive as its id. */
-export type PickId = { iso2: string } | { quake: string };
+export type PickId = { iso2: string } | { quake: string } | { place: string };
 
 export interface GlobeCountry {
   iso2: string;
@@ -176,6 +180,14 @@ interface Pin {
   count: number;
 }
 
+/** A city in the news. `key` is its `placeKey`. */
+interface CityPin {
+  key: string;
+  place: Place;
+  status: StatusId;
+  count: number;
+}
+
 export interface GlobeOptions {
   container: HTMLElement;
   /** Where data providers are credited. Their terms require it to be visible. */
@@ -187,8 +199,9 @@ export interface GlobeOptions {
   ionToken?: string | null;
   googleKey?: string | null;
   onPickCountry: (iso2: string | null) => void;
+  onPickPlace: (key: string) => void;
   onPickQuake: (id: string) => void;
-  onHover: (hit: { iso2?: string; quake?: string; x: number; y: number } | null) => void;
+  onHover: (hit: { iso2?: string; quake?: string; place?: string; x: number; y: number } | null) => void;
   /** Satellite tiles cannot load. The built-in map underneath still shows. */
   onImageryError: (message: string) => void;
   /** What lies over the map and has to stay legible. No name is put under it. */
@@ -223,6 +236,7 @@ export class Globe {
   private selected: string | null = null;
   private hovered: string | null = null;
   private readonly pins: BillboardCollection;
+  private readonly cityPins: BillboardCollection;
   private readonly rings: BillboardCollection;
   private readonly names: BillboardCollection;
   private readonly towns: Towns;
@@ -247,6 +261,9 @@ export class Globe {
   private density = 1;
   private countries: GlobeCountry[] = [];
   private pinned: Pin[] = [];
+  private pinnedCities: CityPin[] = [];
+  /** The same cities as the towns they are, to be named before any other. */
+  private inNews: ReadonlyMap<string, PlaceRow> = new Map();
   private shaking: Quake[] = [];
   private shakenAt = 0;
   /** How strongly unmarked borders are drawn, in steps, by how close the camera is. */
@@ -309,11 +326,15 @@ export class Globe {
     scene.globe.material = this.earth.material;
 
     // In the order they lie on each other: countries, the open one's outline,
-    // arcs, towns, pins, quakes, names.
+    // arcs, towns, pins, the pins of cities, quakes, names.
     this.land = new Land(
       scene.primitives,
       file,
-      () => this.render(),
+      () => {
+        // The finer border may be there only now, with the globe already at rest.
+        this.showOutline();
+        this.render();
+      },
       () => this.drawOutline(),
     );
     this.near = new Near(file, {
@@ -327,6 +348,7 @@ export class Globe {
     this.lines = scene.primitives.add(new PolylineCollection());
     this.towns = new Towns(scene, scene.primitives, opts.lowDetail ? 34 : 80);
     this.pins = scene.primitives.add(new BillboardCollection({ scene }));
+    this.cityPins = scene.primitives.add(new BillboardCollection({ scene }));
     this.rings = scene.primitives.add(new BillboardCollection({ scene }));
     this.names = scene.primitives.add(new BillboardCollection({ scene }));
 
@@ -383,6 +405,7 @@ export class Globe {
     // half the detail there is room for. Past two a photograph gains nothing.
     this.widget.scene.globe.maximumScreenSpaceError = (this.opts.lowDetail ? 1.6 : 1.3) / Math.min(2, density);
     if (this.pinned.length) this.setPins(this.pinned);
+    if (this.pinnedCities.length) this.setCities(this.pinnedCities);
     if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
     for (const name of this.nameInfo) name.drawn = 0;
     this.towns?.clear();
@@ -705,7 +728,8 @@ export class Globe {
       name.wanted = show;
     }
     for (const box of taken.slice(covers)) box[1] += NAME_DROP + 8;
-    this.towns.place(height < TOWNS_BELOW ? this.viewBox() : null, height, [this.cities, ...this.near.inView().map((square) => square.places)], taken);
+    const news = this.cityPins.show && height < CITY_PINS_BELOW ? this.inNews : undefined;
+    this.towns.place(height < TOWNS_BELOW ? this.viewBox() : null, height, [this.cities, ...this.near.inView().map((square) => square.places)], taken, news);
   }
 
   private coveredAt = -Infinity;
@@ -781,6 +805,7 @@ export class Globe {
         }),
       );
     }
+    this.showOutline();
     this.render();
   }
 
@@ -806,6 +831,31 @@ export class Globe {
         id: { iso2: pin.iso2 } satisfies PickId,
       }).setImage(`pin-${PIN[pin.status].toCssHexString()}-${pixels}`, pinImage(PIN[pin.status], pixels));
     }
+    this.render();
+  }
+
+  /**
+   * One dot per city in the news, in place of the city's own mark. The most common
+   * count by far is one, so they start larger than a country's, to be seen and hit.
+   */
+  setCities(cities: CityPin[]): void {
+    this.pinnedCities = cities;
+    this.cityPins.removeAll();
+    this.inNews = new Map(cities.map(({ key, place: p }) => [key, [p.name, p.lon, p.lat, p.people, p.iso2, ...(p.capital ? [1] : [])] as PlaceRow]));
+    const most = Math.max(1, ...cities.map((c) => c.count));
+    for (const { key, place, status, count } of cities) {
+      const size = 3 * (8 + 6.5 * Math.sqrt((count - 1) / most));
+      const pixels = Math.ceil((size * this.density) / 6) * 6;
+      this.cityPins.add({
+        position: Cartesian3.fromDegrees(place.lon, place.lat),
+        width: size,
+        height: size,
+        translucencyByDistance: CITY_PIN_FADES,
+        id: { place: key } satisfies PickId,
+      }).setImage(`pin-${PIN[status].toCssHexString()}-${pixels}`, pinImage(PIN[status], pixels));
+    }
+    // They are named first, so the names are chosen again.
+    Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
     this.render();
   }
 
@@ -838,7 +888,10 @@ export class Globe {
       this.names.show = this.towns.show = on;
       Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
     }
-    else this.pins.show = on;
+    else {
+      this.pins.show = this.cityPins.show = on;
+      Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
+    }
     this.render();
   }
 
@@ -948,6 +1001,12 @@ export class Globe {
     this.rig.idle(true);
   }
 
+  /** So much further south that a point is in the middle of what is left above a bar. */
+  private lowered(height: number): number {
+    const focal = this.widget.canvas.clientHeight / 2 / Math.tan(this.fovy() / 2);
+    return ((this.coveredBelow() / 2) * height) / focal / EARTH_RADIUS;
+  }
+
   private viewOf({ bbox, centroid }: { bbox: [number, number, number, number]; centroid: [number, number] }): View {
     const [west, south, east, north] = bbox;
     const wide = (east - west + 360) % 360;
@@ -956,12 +1015,9 @@ export class Globe {
     // the way round are framed on the middle of the country itself.
     const spread = wide > 90;
     const height = this.heightFor((spread ? 70 : wide) * Math.cos(CMath.toRadians(middle)), Math.min(60, north - south));
-    // In the middle of what is left above a bar, so that much further south.
-    const focal = this.widget.canvas.clientHeight / 2 / Math.tan(this.fovy() / 2);
-    const lower = ((this.coveredBelow() / 2) * height) / focal / EARTH_RADIUS;
     return {
       lon: CMath.negativePiToPi(CMath.toRadians(spread ? centroid[0] : west + wide / 2)),
-      lat: CMath.clamp(CMath.toRadians(spread ? centroid[1] : middle) - lower, -1.4, 1.4),
+      lat: CMath.clamp(CMath.toRadians(spread ? centroid[1] : middle) - this.lowered(height), -1.4, 1.4),
       height,
     };
   }
@@ -971,6 +1027,13 @@ export class Globe {
     this.leaveHome();
     this.framed = { bbox, centroid };
     this.rig.fly(this.viewOf(this.framed));
+  }
+
+  /** Goes to a city, near enough to see the whole of it and what lies round it, or no nearer than now. */
+  visit({ lon, lat, people }: Place, asHigh = false): void {
+    this.leaveHome();
+    const height = Math.min(this.rig.view.height, asHigh ? Infinity : CMath.clamp(4e4 * (people / 100) ** 0.35, 2.5e4, 2e5));
+    this.rig.fly({ lon: CMath.toRadians(lon), lat: CMath.clamp(CMath.toRadians(lat) - this.lowered(height), -1.4, 1.4), height });
   }
 
   /** Moves to a point, coming no closer than a regional view. */
@@ -1018,13 +1081,14 @@ export class Globe {
     const id: unknown = (this.widget.scene.pick(at, reach, reach) as { id?: unknown } | undefined)?.id;
     // Fill instances carry a plain "UA:3"; everything else an object.
     if (typeof id === 'string') return { iso2: id.slice(0, 2) };
-    return id && typeof id === 'object' && ('iso2' in id || 'quake' in id) ? (id as PickId) : null;
+    return id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'place' in id) ? (id as PickId) : null;
   }
 
   private tap(x: number, y: number): void {
     // A fingertip covers more than a cursor does.
     const hit = this.pick(new Cartesian2(x, y), this.opts.lowDetail ? 17 : 7);
     if (hit && 'quake' in hit) this.opts.onPickQuake(hit.quake);
+    else if (hit && 'place' in hit) this.opts.onPickPlace(hit.place);
     else this.opts.onPickCountry(hit?.iso2 ?? null);
   }
 
@@ -1052,7 +1116,7 @@ export class Globe {
   /** Marks what is under the pointer, or what a list says should be marked. */
   point(hit: PickId | null, onGlobe = true): void {
     if (onGlobe) this.widget.canvas.style.cursor = hit ? 'pointer' : '';
-    const iso2 = hit && 'iso2' in hit ? hit.iso2 : null;
+    const iso2 = !hit ? null : 'place' in hit ? (this.inNews.get(hit.place)?.[4] ?? null) : 'iso2' in hit ? hit.iso2 : null;
     if (this.hovered !== iso2) {
       this.hovered = iso2;
       this.repaint();
@@ -1072,8 +1136,13 @@ function over(a: Color, b: Color): Color {
 const MOST_PIXELS = 3e6;
 
 /** A dot with light around it, and a little shadow so it reads over desert and ice. */
+const pinImages = new Map<string, HTMLCanvasElement>();
 function pinImage(colour: Color, pixels: number): HTMLCanvasElement {
+  const key = `${colour.toCssHexString()}-${pixels}`;
+  const drawn = pinImages.get(key);
+  if (drawn) return drawn;
   const canvas = document.createElement('canvas');
+  pinImages.set(key, canvas);
   canvas.width = canvas.height = pixels;
   const ctx = canvas.getContext('2d')!;
   // Laid out on a square of 144.

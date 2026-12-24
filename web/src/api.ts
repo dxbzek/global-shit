@@ -2,18 +2,20 @@
 
 import type {
   Band,
+  CitiesResponse,
   CountryLive,
   Counts,
   DeltaMessage,
   EarlierReport,
   LiveMessage,
+  Place,
   PulseSlice,
   Quake,
   SourceSummary,
   StoryView,
 } from '../../shared/live';
 
-export type { Band, Citation, CountryLive, Counts, DeltaMessage, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
+export type { Band, Citation, CountryLive, Counts, DeltaMessage, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
 
 export interface Meta {
   updatedAt: string | null;
@@ -97,6 +99,8 @@ export interface CountryDetail {
   lines: RelationLine[];
   stories: StoryView[];
   newsTotal: number;
+  /** The city it was narrowed to. */
+  place: Place | null;
   /** The same stories by topic, whichever topic was asked for. */
   topics: Record<string, number>;
   everyTopicTotal: number;
@@ -160,6 +164,7 @@ const send = <T>(method: 'POST' | 'DELETE', path: string, body: unknown): Promis
 export const api = {
   meta: () => get<AppMeta>('/api/meta'),
   feed: (query: string) => get<FeedResponse>(`/api/feed?${query}`),
+  cities: (query: string) => get<CitiesResponse>(`/api/cities${query ? `?${query}` : ''}`),
   countries: () => get<{ revision: number; countries: CountryRow[]; meta: Meta }>('/api/countries'),
   country: (iso2: string, query = '') => get<CountryDetail>(`/api/country/${iso2}?${query}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),

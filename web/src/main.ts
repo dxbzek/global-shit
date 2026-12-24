@@ -7,15 +7,15 @@ import './styles/layout.css';
 import './styles/components.css';
 
 import { Globe, type ImagerySource, type Layer } from './globe';
-import { api, subscribeLive, ApiError, type AppMeta, type Quake, type StoryView } from './api';
-import { Model, type Change } from './model';
+import { api, subscribeLive, ApiError, type AppMeta, type Place, type Quake, type StoryView } from './api';
+import { Model, type Change, type City } from './model';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
 import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist } from './prefs';
-import type { StatusId } from '../../shared/live';
+import { PLACE_HOURS, placeKey, type StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
-import { Arrivals } from './ui/arrivals';
+import { Arrivals, type Scene } from './ui/arrivals';
 import { CountriesView, storiesToday } from './ui/countries';
 import { FeedView } from './ui/feed';
 import { CountryPanel } from './ui/panel';
@@ -48,6 +48,9 @@ const TITLE = document.title;
 const MAJOR_QUAKE = 6;
 /** Countries that get a dot. One for every country would be confetti. */
 const MOST_PINS = 45;
+
+/** Below this height, in metres, the cities in the news are fetched: a little before their dots show. */
+const CITIES_FROM = 4.6e6;
 
 /** Arrow keys move the globe when nothing else has the focus. */
 const PAN: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
@@ -104,6 +107,35 @@ async function boot(): Promise<void> {
   const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
   const open = (iso2: string) => store.set({ country: iso2 }, true);
   const close = () => store.set({ country: null }, true);
+  /** The city asked for last. The address only says where it is. */
+  let asked: Place | null = null;
+  /** What is being opened was picked on the globe, so the reader is there and the view is theirs. */
+  let there = false;
+  /** The same of what is open. Closing it then leaves the view alone too. */
+  let stayed = false;
+  const stay = (change: () => void) => {
+    there = true;
+    change();
+    there = false;
+  };
+  const openPlace = (place: Place) => {
+    const key = placeKey(place);
+    asked = place;
+    // Asked for again after wandering off: it is only a matter of going back.
+    if (store.get().country === place.iso2 && store.get().place === key) {
+      if (!there) globe.visit(place);
+    } else store.set({ country: place.iso2, place: key }, true);
+  };
+  /** Every city in the news, by its `placeKey`. */
+  let cities: ReadonlyMap<string, City> = new Map();
+  /** Where a story happened, as exactly as is known. */
+  const sceneOf = (s: StoryView): Scene | null => {
+    const country = s.countries.map((c) => model.countries.get(c)).find(Boolean);
+    const { place } = s;
+    if (!place) return country ? { iso2: country.iso2, at: country.centroid, name: country.name, open: () => open(country.iso2) } : null;
+    const home = nameOf(place.iso2);
+    return { iso2: place.iso2, at: [place.lon, place.lat], name: place.name === home ? home : `${place.name}, ${home}`, open: () => openPlace(place) };
+  };
   // A story under the pointer lights up its country, so the list and the globe
   // read as one thing. It waits a moment: a pointer crossing the list is not
   // asking about everything it passes.
@@ -111,12 +143,12 @@ async function boot(): Promise<void> {
   const onConsider = (story: StoryView | null) => {
     window.clearTimeout(considering);
     considering = window.setTimeout(() => {
-      const at = story?.countries.map((c) => model.countries.get(c)).find(Boolean);
-      globe.point(at ? { iso2: at.iso2 } : null, false);
-      if (at && !store.get().country && !globe.project(at.centroid)) globe.turnTowards(at.centroid);
+      const scene = story && sceneOf(story);
+      globe.point(scene ? { iso2: scene.iso2 } : null, false);
+      if (scene && !store.get().country && !globe.project(scene.at)) globe.turnTowards(scene.at);
     }, story ? 220 : 60);
   };
-  const context: StoryContext = { countryName: nameOf, onOpenCountry: open, onConsider };
+  const context: StoryContext = { countryName: nameOf, onOpenCountry: open, onOpenPlace: openPlace, onConsider };
 
   const feed = new FeedView($('#latest'), store, meta, lastVisit, context);
   const countriesView = new CountriesView(
@@ -133,7 +165,7 @@ async function boot(): Promise<void> {
     topics = chosen;
     const iso2 = store.get().country;
     if (iso2) void loadCountry(iso2);
-  }, close);
+  }, () => store.set({ place: null }, true), close);
   $('#today').textContent = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const pulse = new PulseStrip();
   $('#pulse').append(pulse.root);
@@ -164,14 +196,25 @@ async function boot(): Promise<void> {
     imagery: meta.imagery.active as ImagerySource,
     onPickCountry: (iso2) => {
       hideQuake();
-      if (iso2) open(iso2);
-      else if (store.get().country) close();
+      const { country, place } = store.get();
+      // The ground round a city: back to its country's news, from where the reader is.
+      if (iso2 && iso2 === country && place) stay(() => store.set({ place: null }, true));
+      else if (iso2) open(iso2);
+      else if (country) close();
+    },
+    onPickPlace: (key) => {
+      hideQuake();
+      const city = cities.get(key);
+      if (city) stay(() => openPlace(city.place));
     },
     onPickQuake: showQuake,
     onHover: showHover,
     onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
     over: [scale.root, $('.map-tools'), rounds.root],
-    onView: (view) => scale.show(view),
+    onView: (view) => {
+      scale.show(view);
+      if (view.height < CITIES_FROM) model.approach();
+    },
   });
   /** Those inside the filters, as on the globe. */
   const renderRounds = () => {
@@ -187,7 +230,7 @@ async function boot(): Promise<void> {
     const row = model.countries.get(iso2);
     if (row) globe.flyTo(row.bbox, row.centroid);
   };
-  const arrivals = new Arrivals($('#arrivals'), globe, open, [rounds.root, $('.map-tools'), $('#side-left'), $('#side-right')]);
+  const arrivals = new Arrivals($('#arrivals'), globe, [rounds.root, $('.map-tools'), $('#side-left'), $('#side-right')]);
   installMapTools(globe);
 
   // -------------------------------------------------------------------------
@@ -217,6 +260,7 @@ async function boot(): Promise<void> {
       globe.setStatuses(statusMap(store.get()));
     }
     if (change.feed || change.countries) setPins();
+    if (change.cities || change.countries) setCities();
     if (change.quakes) {
       globe.setQuakes(model.quakes, now());
       $('#quake-count').textContent = String(model.quakes.length);
@@ -244,20 +288,20 @@ async function boot(): Promise<void> {
     const opened = store.get().country;
     const large = (s: StoryView) => s.outletCount > 1 || s.countries.some((c) => c === opened || watchlist.has(c));
     const placed = matching
-      .filter((s) => s.countries[0] && model.countries.has(s.countries[0]))
-      .sort((a, b) => Number(large(b)) - Number(large(a)))
+      .flatMap((s) => {
+        const scene = sceneOf(s);
+        return scene ? [{ s, scene, large: large(s) }] : [];
+      })
+      .sort((a, b) => Number(b.large) - Number(a.large))
       .slice(0, 3);
     // Something is always arriving, so small stories take turns. What a story is
     // about has no say in it: when it had, the map told of nothing but disaster.
     // One on the far side of a globe the reader is holding still does not use up a turn.
-    const next = arrivals.telling ? undefined : placed.find((s) => globe.canShow(model.countries.get(s.countries[0]!)!.centroid));
-    const told = placed.filter((s) => large(s) || s === next);
-    for (const s of placed) {
-      const at = model.countries.get(s.countries[0]!)!;
-      arrivals.announce(s, at.iso2, at.centroid, at.name, !told.includes(s));
-    }
+    const next = arrivals.telling ? undefined : placed.find((p) => globe.canShow(p.scene.at));
+    const told = placed.filter((p) => p.large || p === next);
+    for (const p of placed) arrivals.announce(p.s, p.scene, !told.includes(p));
     // Turn to the news only when none of it is already in view.
-    const places = told.map((s) => model.countries.get(s.countries[0]!)!.centroid);
+    const places = told.map((p) => p.scene.at);
     if (places[0] && !places.some((at) => globe.project(at))) globe.turnTowards(places[0]);
 
     const watched = published.filter((s) => s.countries.some((c) => watchlist.has(c)));
@@ -284,6 +328,17 @@ async function boot(): Promise<void> {
           return c ? [{ iso2, centroid: c.centroid, status: c.status, count }] : [];
         }),
     );
+  }
+
+  let citiesDrawn = '[]';
+  function setCities(): void {
+    const all = model.cities();
+    cities = new Map(all.map((c) => [c.key, c]));
+    const pins = all.map(({ key, place, count }) => ({ key, place, count, status: model.countries.get(place.iso2)?.status ?? ('unknown' as const) }));
+    const looks = JSON.stringify(pins);
+    if (looks === citiesDrawn) return;
+    citiesDrawn = looks;
+    globe.setCities(pins);
   }
 
   /** A country outside the filters loses its colour, never gains a false one. */
@@ -345,7 +400,8 @@ async function boot(): Promise<void> {
   async function loadCountry(iso2: string): Promise<void> {
     const run = ++countryRun;
     const asked = topics;
-    const filter = { ...storyFilter(store.get(), watchlist.all), countries: [], regions: [], categories: asked, since: 168 };
+    const { place } = store.get();
+    const filter = { ...storyFilter(store.get(), watchlist.all), countries: [], regions: [], categories: asked, since: PLACE_HOURS, place };
     const filtered =
       filter.sourceTypes.length + filter.outlets.length > 0 ||
       filter.confirmedOnly || filter.minScore !== null || filter.search !== null;
@@ -354,7 +410,8 @@ async function boot(): Promise<void> {
       if (run !== countryRun || store.get().country !== iso2) return;
       const fresh = panel.storyIds.size === 0;
       panel.update(detail, asked, filtered);
-      if (fresh) announce(`${detail.country.name}: ${detail.status.status === 'unknown' ? '' : `${detail.status.label}. `}${detail.newsTotal} stories.`);
+      if (fresh || detail.place?.name !== said) announce(`${detail.place ? `${detail.place.name}, ` : ''}${detail.country.name}: ${detail.status.status === 'unknown' ? '' : `${detail.status.label}. `}${detail.newsTotal} stories.`);
+      said = detail.place?.name;
       const lines = JSON.stringify(detail.lines.map((l) => l.iso2));
       if (lines !== drawn) {
         drawn = lines;
@@ -371,6 +428,8 @@ async function boot(): Promise<void> {
     }
   }
   let drawn = '';
+  /** The city last read out. */
+  let said: string | undefined;
 
   function showCountry(iso2: string | null): void {
     window.clearTimeout(refreshTimer);
@@ -387,7 +446,8 @@ async function boot(): Promise<void> {
       const hadFocus = $('#country').contains(document.activeElement);
       panel.close();
       if (lent) setSides({ right: false });
-      globe.goHome();
+      if (!stayed) globe.goHome();
+      stayed = false;
       if (hadFocus && opener?.isConnected) opener.focus({ preventScroll: true });
       opener = null;
       return;
@@ -397,12 +457,27 @@ async function boot(): Promise<void> {
     }
     $('#hint').hidden = true;
     introduced.set();
-    if (sheet.position === 'low') sheet.set('half');
     if (!shown.right) setSides({ right: true }, true);
     const row = model.countries.get(iso2);
     topics = store.get().categories;
     panel.open(iso2, row?.name ?? iso2, [row?.capital, row?.continent].filter(Boolean).join(', '));
-    frame(iso2);
+    showPlace(iso2);
+  }
+
+  /** What of the open country is asked for: the news of one city, or all of it. */
+  function showPlace(iso2: string): void {
+    const { place } = store.get();
+    const [lat, lon] = (place ?? '').split(',').map(Number) as [number, number];
+    const city = !place ? null : asked && placeKey(asked) === place ? asked : (cities.get(place)?.place ?? null);
+    panel.narrow(place ? { key: place, name: city?.name ?? null } : null);
+    if (sheet.position === 'low') sheet.set('half');
+    stayed = there;
+    if (!place) {
+      if (!there) frame(iso2);
+    } else if (!there || small.matches) {
+      // On a phone the page rises over half the map, and the city with it.
+      globe.visit(city ?? { name: '', iso2, lon, lat, people: 300 }, there);
+    }
     void loadCountry(iso2);
   }
 
@@ -435,16 +510,23 @@ async function boot(): Promise<void> {
     $('#quake-card').hidden = true;
   }
 
-  function showHover(hit: { iso2?: string; quake?: string; x: number; y: number } | null): void {
+  function showHover(hit: { iso2?: string; quake?: string; place?: string; x: number; y: number } | null): void {
     const card = $('#hover-card');
+    const city = hit?.place ? cities.get(hit.place) : undefined;
     const row = hit?.iso2 ? model.countries.get(hit.iso2) : undefined;
     const quake = hit?.quake ? model.quakes.find((q) => q.id === hit.quake) : undefined;
-    if (!hit || small.matches || (!row && !quake)) {
+    if (!hit || small.matches || (!row && !quake && !city)) {
       card.hidden = true;
       return;
     }
     card.replaceChildren(
-      ...(row
+      ...(city
+        ? [
+            el('strong', { text: city.place.name }),
+            el('span', { text: `${nameOf(city.place.iso2)}, ${city.count} ${city.count === 1 ? 'story' : 'stories'} in 7 days` }),
+            el('span', { class: 'hover-title', text: city.title }),
+          ]
+        : row
         ? [
             el('strong', { text: row.name }),
             ...(row.status === 'unknown' ? [] : [el('span', { 'data-status': row.status }, [el('span', { class: 'dot' }), row.statusLabel])]),
@@ -466,7 +548,8 @@ async function boot(): Promise<void> {
 
   store.subscribe((next, was) => {
     if (next.country !== was.country) showCountry(next.country);
-    const same = { ...was, country: next.country, statuses: next.statuses, countrySort: next.countrySort };
+    else if (next.country && next.place !== was.place) showPlace(next.country);
+    const same = { ...was, country: next.country, place: next.place, statuses: next.statuses, countrySort: next.countrySort };
     const filtersChanged = (Object.keys(next) as Array<keyof AppState>).some((k) => next[k] !== same[k]);
     if (filtersChanged) {
       // What was asked for is in the column that is hidden.
@@ -594,6 +677,7 @@ async function boot(): Promise<void> {
   window.setInterval(() => {
     refreshTimes();
     model.expire();
+    setCities();
     feed.renderList(model);
   }, 30_000);
 }

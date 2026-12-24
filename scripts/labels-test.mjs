@@ -16,6 +16,7 @@ import { build } from 'esbuild';
 const { outputFiles } = await build({
   stdin: {
     contents: `export { matchCountries } from './worker/lib/match';
+               export { cityAt, cityOf } from './worker/lib/city';
                export { categorize, activeHostilityTerms } from './worker/lib/categorize';
                export { whereFighting } from './worker/lib/where';
                export { clusterStories } from './worker/lib/dedupe';
@@ -24,7 +25,7 @@ const { outputFiles } = await build({
                export { figuresKept, readAnswer } from './worker/lib/translate';
                export { parseFeed } from './worker/lib/xml';
                export { notNews, offSubject, relabel, LIVE_SOURCES } from './worker/sources/fetchers';
-               export { matchesFilter } from './shared/live';`,
+               export { matchesFilter, placeKey } from './shared/live';`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -32,7 +33,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, notNews, offSubject, relabel, LIVE_SOURCES, matchesFilter } = await import(
+const { matchCountries, cityAt, cityOf, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, notNews, offSubject, relabel, LIVE_SOURCES, matchesFilter, placeKey } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -253,6 +254,47 @@ for (const c of CASES) {
 }
 console.log(`${CASES.length - failed} of ${CASES.length} headlines labelled correctly`);
 
+/**
+ * Which city a story is put on. The second is null where it belongs on the
+ * country: a city that is named, and is not where it happened.
+ */
+const CITIES = [
+  // Placed by the headline
+  ['Police say firebomb hurled at cops in pro-Netanyahu riot in Jerusalem', 'Jerusalem'],
+  ['Minister defends anti-smuggling efforts after balloon hits plane at Kaunas Airport', 'Kaunas', null, 'LT'],
+  ['Hezbollah supporters protest in Beirut amid stand-off with Lebanese government', 'Beirut'],
+  ['Technical services in Raqqa implement six box culverts on the Balikh River to mitigate flood effects', 'Raqqa'],
+  ['Peru mobilizes 3 helicopters and 115 rescuers for the emergency of the mudslide in Puno', 'Puno'],
+  ['Hong Kong to tighten grip on claw machines with licences for devices and premises', 'Hong Kong'],
+  ['Yerevan Council Rejects Proposed Resin-Material Plant Over Residential Proximity', 'Yerevan'],
+  // Placed by the summary
+  ['Russia launches heavy missile attack on Ukraine hours before Christmas ceasefire', 'Zaporizhzhia', 'In the city of Zaporizhzhia, nine people were killed in overnight and morning attacks.'],
+  ['Syrian court sentences ex-military police chief to death for torture', 'Damascus', 'A criminal court in Damascus on Wednesday sentenced the former head of the military police.'],
+  // Two towns, one name
+  ['Fire kills three in Springfield, Illinois', 'Springfield', null, 'US', (p) => p.lon < -89 && p.lon > -90],
+  ['Fire kills three in Springfield', null, null, 'US'],
+  ['Fire in London, Ontario kills two', 'London', null, 'CA', (p) => p.iso2 === 'CA'],
+  // Named, and somewhere else
+  ['Moscow says it will respond to new EU sanctions', null],
+  ["US drone seized near Tehran's Qeshm Island, claims IRGC", null],
+  ['Seoul weighs response after North Korea fires missile', null],
+  ['Fifteen killed in strikes across Zaporizhzhia region, Ukraine says', null],
+  ['Israeli strikes kill nine in Gaza, medics say', null],
+  ['Paris Agreement at ten: what has France done?', null, null, 'FR'],
+  ['Manchester United beat Chelsea to go third in the Premier League', null, null, 'GB'],
+  ['Multiple casualties in tanker attack off Oman as UAE condemns Iran', null, 'Drones intercepted over Riyadh and other regions: Saudi-led coalition.'],
+  ['Two held over blast in Syria', 'Damascus', 'The explosion hit a market in Damascus on Tuesday.'],
+  ['Britain sends more aid to Ukraine', null, 'The minister, who was born in London, said the aid would be sent at once.'],
+  ['Francesca receives French award', null, 'She was given it in Paris on 7 December 2019.', 'FR'],
+];
+for (const [title, name, summary = null, only, where] of CITIES) {
+  const { countries } = matchCountries(title, summary);
+  const place = cityOf(title, summary, only ? [...new Set([only, ...countries])] : countries, null, new Date().toISOString());
+  const ok = (place?.name ?? null) === name && (!where || where(place));
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name ?? 'no city'}: ${title}${ok ? '' : `\n      put on ${place ? `${place.name}, ${place.iso2} (${placeKey(place)})` : 'the country'}`}`);
+}
+
 /** A report as it comes out of ingest. */
 const now = Date.now();
 const report = (title, owner, n = 0, summary = null) => {
@@ -267,6 +309,23 @@ const check = (ok, name, detail = '') => {
   if (!ok) failed += 1;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
 };
+
+// A story is where most of its reports that name a city put it.
+{
+  const kyiv = cityOf('Missiles hit Kyiv', null, ['UA']);
+  const odesa = cityOf('Missiles hit Odesa', null, ['UA']);
+  const paris = cityOf('Leaders meet in Paris', null, ['FR']);
+  const title = 'Russian missiles kill twelve in Ukraine overnight, emergency service says';
+  const placed = (...places) => clusterStories(places.map((place, n) => ({ ...report(title, `paper-${n}`, n), ...(place && { place }) })))[0];
+  check(placed(odesa, kyiv, kyiv).place?.name === 'Kyiv', 'a story is in the city most of its reports name');
+  check(placed(null, null, kyiv).place?.name === 'Kyiv', 'one report in three that names the city is enough');
+  check(placed(null, null, null).place === null, 'a story that names no city stays on its country');
+  check(placed(paris, paris, null).place === null, 'nor is it put in a country it is not about');
+  check(cityAt('UA', placeKey(kyiv))?.name === 'Kyiv' && cityAt('FR', placeKey(kyiv)) === null, 'a city is found again by where it stands, and only in its country');
+  const inKyiv = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: placeKey(kyiv) };
+  const [here, there] = [placed(kyiv), placed(odesa)];
+  check(matchesFilter(here, inKyiv, () => 'Europe') && !matchesFilter(there, inKyiv, () => 'Europe'), 'the news of one city is only that');
+}
 
 // All together, as the hub sees them, so each group is also tested against the rest.
 const everything = [...SAME_EVENT, ...DIFFERENT_EVENTS.flat().map((t) => [t])];
@@ -345,7 +404,7 @@ for (const group of SAME_WITH_SUMMARIES) {
   check(read('hindustantimes', 'Parliament passes budget after long debate').length === 0, 'elsewhere, one that names none is left out');
   const { countries, stories } = buildRollup([{ ...home, seenAt: home.publishedAt }], null);
   check(countries.get('MW').topics.politics === 1, "it counts among its country's stories", JSON.stringify(countries.get('MW').topics));
-  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null };
+  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: null };
   const shown = (narrowed) => matchesFilter(stories[0], { ...all, ...narrowed }, () => 'Africa');
   check(!shown({}) && shown({ countries: ['MW'] }) && shown({ regions: ['Africa'] }), "and is in its country's news and not in everybody's");
 
@@ -442,7 +501,7 @@ for (const group of SAME_WITH_SUMMARIES) {
     ).items[0];
   const chess = read('iomtoday', 'More than 60 youngsters take part in chess tournament');
   check(chess?.local && chess.countries.join() === 'IM' && !chess.categories.length, 'a small island keeps its small news');
-  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null };
+  const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: null };
   const [shown] = buildRollup([{ ...chess, via: 'iomtoday', seenAt: chess.publishedAt }], null).stories;
   check(!matchesFilter(shown, all, () => 'Europe') && matchesFilter(shown, { ...all, countries: ['IM'] }, () => 'Europe'), 'on its own page and nowhere else');
   const { countries: counted } = buildRollup([{ ...chess, via: 'iomtoday', seenAt: chess.publishedAt }], null);

@@ -1,4 +1,5 @@
-import type { NewsItem, Story } from '../types';
+import { placeKey } from '../../shared/live';
+import type { NewsItem, Place, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
 import { ownerCounted, wasSearched } from './outlets';
 
@@ -525,6 +526,8 @@ function toStory(cluster: Cluster): Story {
   const primaryCountries = [
     ...new Set(members.map((m) => m.primaryCountry).filter((c): c is string => c !== null)),
   ];
+  const place = placeOf(members, primary, countries);
+
   // A story is about whatever its reports are about, but it is good news only by
   // the headline it is shown under: one report in forty said the truce had begun,
   // and "missile attacks kill at least 20" was filed as good news for it.
@@ -556,6 +559,7 @@ function toStory(cluster: Cluster): Story {
     items: [...members].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)),
     countries,
     primaryCountries,
+    place,
     categories,
     outletCount: newsOwners.size,
     latestAt: latest.publishedAt,
@@ -564,6 +568,24 @@ function toStory(cluster: Cluster): Story {
     confidence,
     relevance,
   };
+}
+
+/**
+ * The city most of the reports that name one put it in. The report the story is
+ * shown under has the last word between two, and one in a country the story is
+ * not filed under is some other matter that a report brought up.
+ */
+function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: readonly string[]): Place | null {
+  const votes = new Map<string, { place: Place; votes: number }>();
+  for (const { place, id } of members) {
+    if (!place || !countries.includes(place.iso2)) continue;
+    const known = votes.get(placeKey(place)) ?? { place, votes: 0 };
+    known.votes += id === primary.id ? 1.5 : 1;
+    votes.set(placeKey(place), known);
+  }
+  let best: { place: Place; votes: number } | null = null;
+  for (const v of votes.values()) if (!best || v.votes > best.votes) best = v;
+  return best && best.votes >= members.length * NAMED_BY ? best.place : null;
 }
 
 /** Distinct ownership groups among a story's text-news members. */

@@ -1,7 +1,7 @@
 import type { AppState } from './state';
 import { storyFilter, toApiQuery } from './state';
-import { api, type CountryRow, type Counts, type DeltaMessage, type PulseSlice, type Quake, type StoryView } from './api';
-import { compareStories, matchesFilter } from '../../shared/live';
+import { api, type CountryRow, type Counts, type DeltaMessage, type Place, type PulseSlice, type Quake, type StoryView } from './api';
+import { compareStories, matchesFilter, matchesInCity, PLACE_HOURS, placeKey } from '../../shared/live';
 import { now } from './clock';
 
 /**
@@ -19,6 +19,7 @@ const LIMIT = 300;
 export interface Change {
   feed: boolean;
   countries: boolean;
+  cities: boolean;
   quakes: boolean;
   /** Reloaded rather than patched, so anything may be different. */
   reloaded: boolean;
@@ -33,8 +34,20 @@ export interface Change {
 interface Wanted {
   feed: boolean;
   countries: boolean;
+  cities: boolean;
   quakes: boolean;
 }
+
+/** A city in the news, and what was last reported from it. */
+export interface City {
+  key: string;
+  place: Place;
+  count: number;
+  latestAt: string;
+  title: string;
+}
+
+const NOTHING: Wanted = { feed: false, countries: false, cities: false, quakes: false };
 
 export class Model {
   revision = -1;
@@ -50,7 +63,11 @@ export class Model {
   pending = true;
   error: string | null = null;
 
-  private wanted: Wanted = { feed: false, countries: false, quakes: false };
+  /** The story in each city, once anybody has come near enough to see one. */
+  private inCities: Map<string, { place: Place; latestAt: string; title: string }> | null = null;
+  private nearCities = false;
+
+  private wanted: Wanted = NOTHING;
   private run = 0;
   private loading = false;
   private held: DeltaMessage[] = [];
@@ -73,15 +90,18 @@ export class Model {
       feed: this.wanted.feed || Boolean(what.feed),
       countries: this.wanted.countries || Boolean(what.countries),
       quakes: this.wanted.quakes || Boolean(what.quakes),
+      // The filters of the feed are theirs too.
+      cities: this.wanted.cities || (this.nearCities && Boolean(what.feed || what.cities)),
     };
     const wanted = this.wanted;
     const run = ++this.run;
     this.loading = true;
     try {
-      const [feed, countries, quakes] = await Promise.all([
+      const [feed, countries, quakes, cities] = await Promise.all([
         wanted.feed ? api.feed(toApiQuery(this.filter(), { sort: this.state().sort, limit: String(LIMIT) })) : null,
         wanted.countries ? api.countries() : null,
         wanted.quakes ? api.quakes() : null,
+        wanted.cities ? api.cities(toApiQuery({ ...this.filter(), since: null })) : null,
       ]);
       if (run !== this.run) return;
 
@@ -94,10 +114,11 @@ export class Model {
       }
       if (countries) this.countries = new Map(countries.countries.map((c) => [c.iso2, c]));
       if (quakes) this.quakes = quakes.quakes;
+      if (cities) this.inCities = new Map(cities.stories.map(([id, at, latestAt, title]) => [id, { place: cities.places[at]!, latestAt, title }]));
       // The oldest answer sets the baseline. Pushes carry whole values, so
       // applying one that part of this already includes does no harm.
       this.revision = Math.min(
-        ...[feed?.revision, countries?.revision].filter((r) => r !== undefined),
+        ...[feed?.revision, countries?.revision, cities?.revision].filter((r) => r !== undefined),
         ...(feed && countries ? [] : [this.revision]),
       );
       this.error = null;
@@ -119,9 +140,33 @@ export class Model {
   }
 
   private settle(done: Wanted): void {
-    if (this.wanted === done) this.wanted = { feed: false, countries: false, quakes: false };
+    if (this.wanted === done) this.wanted = NOTHING;
     this.loading = false;
     this.pending = false;
+  }
+
+  /** The dots on cities are only fetched by a reader who has come close enough to see them. */
+  approach(): void {
+    if (this.nearCities) return;
+    this.nearCities = true;
+    void this.load({ cities: true });
+  }
+
+  /** Every city in the news, the one with the most first. */
+  cities(): City[] {
+    const since = now() - PLACE_HOURS * 3_600_000;
+    const cities = new Map<string, City>();
+    for (const { place, latestAt, title } of this.inCities?.values() ?? []) {
+      if (Date.parse(latestAt) < since) continue;
+      const key = placeKey(place);
+      const city = cities.get(key);
+      if (!city) cities.set(key, { key, place, count: 1, latestAt, title });
+      else {
+        city.count += 1;
+        if (latestAt > city.latestAt) Object.assign(city, { latestAt, title });
+      }
+    }
+    return [...cities.values()].sort((a, b) => b.count - a.count || (a.latestAt < b.latestAt ? 1 : -1));
   }
 
   /** Reloads unless this page is already at `revision`. */
@@ -156,6 +201,17 @@ export class Model {
     const arrived: StoryView[] = [];
     const touched = { countries: new Set(delta.countries.map((c) => c.iso2)), ids: new Set(delta.removed) };
 
+    let cities = false;
+    const move = (id: string, story: StoryView | null) => {
+      if (!this.inCities) return;
+      cities = this.inCities.delete(id) || cities;
+      if (!story?.place || !matchesInCity(story, filter, this.continentOf, now())) return;
+      this.inCities.set(id, { place: story.place, latestAt: story.latestAt, title: story.title });
+      cities = true;
+    };
+    for (const id of delta.removed) move(id, null);
+    for (const story of delta.stories) move(story.id, story);
+
     const drop = (id: string) => {
       if (byId.delete(id)) this.total -= 1;
     };
@@ -176,6 +232,7 @@ export class Model {
     this.onChange({
       feed: true,
       countries: delta.countries.length > 0,
+      cities,
       quakes: delta.quakes !== undefined,
       reloaded: false,
       arrived,

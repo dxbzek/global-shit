@@ -1,6 +1,6 @@
 /** Shared shapes for every data type the worker caches and serves. */
 
-import type { Language } from '../shared/live';
+import type { Language, Place } from '../shared/live';
 
 export type Category =
   | 'war'
@@ -11,7 +11,7 @@ export type Category =
   | 'good'
   | 'press';
 
-export type { Language } from '../shared/live';
+export type { Language, Place } from '../shared/live';
 
 export type SourceType = 'news' | 'reddit' | 'tv' | 'press';
 
@@ -57,6 +57,8 @@ export interface NewsItem {
    * derived from this alone, never from the full country list.
    */
   primaryCountry: string | null;
+  /** The city it puts its story in, if it says. */
+  place?: Place;
   categories: Category[];
   summary: string | null;
   /** The picture its feed supplied, if any. */
@@ -95,6 +97,8 @@ export interface Story {
   countries: string[];
   /** Leading title-matched countries across the cluster's members. */
   primaryCountries: string[];
+  /** The city it happened in, by most of the reports that say. */
+  place: Place | null;
   categories: Category[];
   /** Distinct ownership groups covering this story. */
   outletCount: number;

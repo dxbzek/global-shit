@@ -40,7 +40,7 @@ const AMBIGUOUS = new Set([
   'victoria', 'santiago', 'san jose', 'san juan', 'kingston',
   'hamilton', 'georgetown', 'stanley', 'douglas', 'plymouth', 'jamestown',
   'male', 'moroni', 'saint-denis', 'the valley', 'st. george\'s',
-  'saint-martin', 'st martin', 'st. martin',
+  'saint-martin', 'saint-pierre', 'st martin', 'st. martin',
 ]);
 
 /**

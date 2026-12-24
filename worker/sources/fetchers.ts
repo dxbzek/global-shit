@@ -3,6 +3,7 @@ import { MATCHED_AT_HOME, type Quake } from '../../shared/live';
 import { NEWS_FEEDS, PLACE_SEARCH, SEARCH_SOURCE, TV_FEEDS, homeOf, resolveOutlet, type FeedDef } from '../lib/outlets';
 import { cleanText, hostOf, parseFeed, parseFeedDate, type FeedEntry } from '../lib/xml';
 import { categorize } from '../lib/categorize';
+import { cityOf } from '../lib/city';
 import { matchCountries, type MatchResult } from '../lib/match';
 import { hash } from '../lib/dedupe';
 import { HttpError } from '../lib/http';
@@ -50,11 +51,11 @@ export interface LiveSource {
 }
 
 /**
- * Version of the labelling rules in lib/match.ts and lib/categorize.ts. Labels
+ * Version of the labelling rules in lib/match.ts, lib/city.ts and lib/categorize.ts. Labels
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 10;
+export const LABELS_VERSION = 11;
 
 /**
  * A report that names no country, from a paper that covers its own. It counts
@@ -74,9 +75,12 @@ export function relabel(item: NewsItem): NewsItem {
   // A feed's own section also sets categories, and is not kept on the item, so
   // earlier ones stay. Good news is the exception: it is only ever earned.
   const earlier = item.categories.filter((c) => c !== 'good');
+  const { place: _, ...rest } = item;
+  const place = cityOf(item.title, item.summary, countries, home, item.publishedAt);
   return {
-    ...item,
+    ...rest,
     countries,
+    ...(place && { place }),
     primaryCountry: primary,
     matchedBy,
     categories: [...new Set([...categories, ...earlier])].slice(0, 3),
@@ -106,6 +110,7 @@ function toNewsItem(
     ? categorize('', null, [...sectionsOf(entry), ...entry.categories].map(inEnglish))
     : categorize(title, summary, [...entry.categories, feed.forceCategory ?? '']);
   const { countries, primary, matchedBy } = atHome(matchCountries(title, summary, home), home);
+  const place = cityOf(title, summary, countries, home, entry.publishedAt);
 
   const sourceType: SourceType = feed.sourceType === 'tv'
     // A broadcaster video whose title reads as a briefing is filed as a press
@@ -125,6 +130,7 @@ function toNewsItem(
     outlet: feed.outlet,
     sourceType,
     countries,
+    ...(place && { place }),
     primaryCountry: primary,
     categories: finalCategories,
     summary,
