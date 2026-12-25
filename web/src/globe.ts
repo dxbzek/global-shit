@@ -174,6 +174,9 @@ czm_material czm_getMaterial(czm_materialInput here) {
 /** What the pointer found. Attached to every pickable primitive as its id. */
 export type PickId = { iso2: string } | { quake: string } | { place: string };
 
+/** A country, to fit in the view, or a city, to be seen from so high. */
+type Framed = { bbox: [number, number, number, number]; centroid: [number, number] } | { lon: number; lat: number; height: number };
+
 export interface GlobeCountry {
   iso2: string;
   name: string;
@@ -271,7 +274,7 @@ export class Globe {
   private readonly rig: Rig;
   private tileset: Cesium3DTileset | null = null;
   /** What the camera is framing, so it can be framed again when the room for it changes. */
-  private framed: 'home' | { bbox: [number, number, number, number]; centroid: [number, number] } | null = 'home';
+  private framed: 'home' | Framed | null = 'home';
   /** Device pixels drawn for each CSS pixel. */
   private density = 1;
   private countries: GlobeCountry[] = [];
@@ -1125,7 +1128,12 @@ export class Globe {
     return ((this.coveredBelow() / 2) * height) / focal / EARTH_RADIUS;
   }
 
-  private viewOf({ bbox, centroid }: { bbox: [number, number, number, number]; centroid: [number, number] }): View {
+  private viewOf(framed: Framed): View {
+    if ('height' in framed) {
+      const { lon, lat, height } = framed;
+      return { lon: CMath.toRadians(lon), lat: CMath.clamp(CMath.toRadians(lat) - this.lowered(height), -1.4, 1.4), height };
+    }
+    const { bbox, centroid } = framed;
     const [west, south, east, north] = bbox;
     const wide = (east - west + 360) % 360;
     const middle = (north + south) / 2;
@@ -1151,7 +1159,8 @@ export class Globe {
   visit({ lon, lat, people }: Place, asHigh = false): void {
     this.leaveHome();
     const height = Math.min(this.rig.view.height, asHigh ? Infinity : CMath.clamp(4e4 * (people / 100) ** 0.35, 2.5e4, 2e5));
-    this.rig.fly({ lon: CMath.toRadians(lon), lat: CMath.clamp(CMath.toRadians(lat) - this.lowered(height), -1.4, 1.4), height });
+    this.framed = { lon, lat, height };
+    this.rig.fly(this.viewOf(this.framed));
   }
 
   /** Moves to a point, coming no closer than a regional view. */

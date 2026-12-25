@@ -638,6 +638,9 @@ async function atDesk(browser) {
     await has(page, 'at=51.5');
     await page.locator('.scale').waitFor();
     await page.waitForTimeout(2500);
+    // With the columns away the map is wider, and the city still in the middle of it.
+    await page.keyboard.press('f');
+    await page.waitForTimeout(1500);
     const before = await page.locator('.scale').textContent();
     must(!asked.length && !(await names()), `from high up ${asked.length} squares were asked for`);
     for (let i = 0; i < 8; i++) {
@@ -646,7 +649,7 @@ async function atDesk(browser) {
     }
     await page.waitForFunction(() => Number(document.querySelector('#globe').dataset.streets) > 0, null, { timeout: 25_000 });
     // What was in the middle of the open part of the map still is.
-    must(/51\.[45]\d+° N\s+0\.1\d+° W/.test(await page.locator('.scale').textContent()), `from ${before} to ${await page.locator('.scale').textContent()}`);
+    must(/51\.50\d+° N\s+0\.12\d+° W/.test(await page.locator('.scale').textContent()), `from ${before} to ${await page.locator('.scale').textContent()}`);
     await page.waitForTimeout(1200);
     const shown = await names();
     await shot('streets');
@@ -667,6 +670,7 @@ async function atDesk(browser) {
     await page.locator('#layers-toggle').click();
     await page.waitForFunction(() => Number(document.querySelector('#globe').dataset.streets) > 0, null, { timeout: 25_000 });
     page.off('request', listen);
+    await page.keyboard.press('f');
     return `${shown} names from ${count - 1} squares`;
   });
 
