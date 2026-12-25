@@ -300,6 +300,30 @@ for (const [n, to] of [
   check('reduced motion zooms at once', Math.abs(t.rig.view.height - 1e6) < 1);
 }
 {
+  // Under a bar across the bottom, the middle of what is seen is above the middle of the view.
+  const city = { lon: 120.982 / deg, lat: 14.604 / deg };
+  for (const reducedMotion of [false, true]) {
+    const t = make({ ...city, height: 25_000 }, { reducedMotion });
+    const from = screen(t.rig.view, city.lon, city.lat);
+    const at = { x: from[0], y: from[1] - 60 };
+    const place = { lon: city.lon, lat: city.lat + ((60 / f) * 25_000) / R };
+    for (let i = 0; i < 5; i++) {
+      t.rig.zoomBy(0.56, at);
+      t.run(180);
+    }
+    t.run(1500);
+    const p = screen(t.rig.view, place.lon, place.lat);
+    check(`zooming in keeps what is above a bar where it is${reducedMotion ? ', with reduced motion too' : ''}`, Math.hypot(p[0] - at.x, p[1] - at.y) < 1.5 && t.rig.view.height < 1500, `${p.map((n) => n.toFixed(1))} wanted ${at.x},${at.y}`);
+  }
+  const t = make({ ...city, height: 25_000 });
+  t.rig.hold(-1.5, { x: 375, y: 305 });
+  t.run(1500);
+  t.rig.hold(0);
+  t.run(800);
+  const p = screen(t.rig.view, city.lon, city.lat + ((60 / f) * 25_000) / R);
+  check('and so does holding the button', Math.hypot(p[0] - 375, p[1] - 305) < 1.5 && t.rig.view.height < 4000, `${p.map((n) => n.toFixed(1))} at ${t.rig.view.height.toFixed(0)} m`);
+}
+{
   // At 1.5 km a pixel is two metres, far less than what once counted as standing still.
   const low = { lon: 55.309 / deg, lat: 25.27 / deg, height: 1500 };
   const t = make({ ...low });

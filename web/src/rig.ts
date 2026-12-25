@@ -197,18 +197,28 @@ export class Rig {
     };
   }
 
-  /** Multiplies the height, easing there. Clicks in quick succession add up. */
-  zoomBy(factor: number, lag = 0.16): void {
+  /**
+   * Multiplies the height, easing there. Clicks in quick succession add up. What
+   * is under `at` stays there, which is the middle of the view if left out.
+   */
+  zoomBy(factor: number, at?: { x: number; y: number }): void {
     this.take();
     this.anchor = null;
-    this.lag = lag;
+    this.lag = 0.16;
     this.goal.height = this.within(this.goal.height * factor);
-    if (this.o.reducedMotion) this.jump({ ...this.goal });
+    if (at) this.anchorAt(at.x, at.y);
+    if (!this.o.reducedMotion) return;
+    if (!at) this.jump({ ...this.goal });
+    this.view.height = this.goal.height;
+    this.moved = true;
   }
 
   /** Keeps zooming until called with 0. */
-  hold(speed: number): void {
-    if (speed) this.take();
+  hold(speed: number, at?: { x: number; y: number }): void {
+    if (speed) {
+      this.take();
+      if (at) this.anchorAt(at.x, at.y);
+    }
     this.climb = this.o.reducedMotion ? 0 : speed;
   }
 

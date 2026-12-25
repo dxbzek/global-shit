@@ -19,6 +19,11 @@ const NEWS = 4;
 export const COUNTRY_FONT = '500 12px Archivo, sans-serif';
 export const TOWN_FONT = '500 11.5px Archivo, sans-serif';
 export const CITY_FONT = '600 12px Archivo, sans-serif';
+export const STREET_FONT = '500 11px Archivo, sans-serif';
+export const MAIN_STREET_FONT = '600 11.5px Archivo, sans-serif';
+
+/** Room already taken on screen: middle, half as wide, half as high. */
+export type Taken = Array<[x: number, y: number, halfWide: number, halfHigh: number]>;
 
 /** A city in the news has its dot there, which is not part of the name. */
 export type Mark = 'town' | 'capital' | 'news';
@@ -30,6 +35,8 @@ export interface Label {
   width: number;
   /** A town has a mark where it stands, and its name to the right. */
   mark?: Mark;
+  /** Has to be read over roofs and cars, not over fields and sea: more dark round it. */
+  firm?: boolean;
 }
 
 /** From the left edge of the mark to that of the name. */
@@ -47,9 +54,9 @@ export function widthOf(text: string, font: string): number {
 }
 
 /** The picture, and its size in CSS pixels. */
-export function draw(label: Label, density: number): { image: HTMLCanvasElement; width: number; height: number } {
+export function draw(label: Label, density: number, finer = FINER): { image: HTMLCanvasElement; width: number; height: number } {
   const image = document.createElement('canvas');
-  const scale = density * FINER;
+  const scale = density * finer;
   image.width = Math.ceil((reach(label) + MARGIN * 2) * scale);
   image.height = Math.ceil((HEIGHT + MARGIN * 2) * scale);
   const ctx = image.getContext('2d')!;
@@ -65,8 +72,8 @@ export function draw(label: Label, density: number): { image: HTMLCanvasElement;
   };
   const ink = 'rgba(243, 239, 231, 0.96)';
   shadow(true);
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-  ctx.lineWidth = label.mark ? 2.2 : 1.6;
+  ctx.strokeStyle = label.firm ? 'rgba(0, 0, 0, 0.78)' : 'rgba(0, 0, 0, 0.5)';
+  ctx.lineWidth = label.firm ? 3.4 : label.mark ? 2.2 : 1.6;
   ctx.strokeText(label.text, ...at);
   if (label.mark && label.mark !== 'news') {
     const [x, y] = [TOWN_AT, MARGIN + HEIGHT / 2];

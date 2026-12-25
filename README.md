@@ -50,6 +50,10 @@ written from memory, and anything a source does not provide reads **No data**.
   headline; open it for that city's news alone, with a way back to the whole
   country. A headline in the list that names a city leads there too. A story that
   names none stays on its country. See [Which city](#which-city).
+- **Street names.** Closer still, each street has its name along it: the great roads
+  from about 10 km up, every street from about 2 km. In English or in Latin letters
+  where OpenStreetMap has that, and else as the street's own signs have it. The
+  switch for names in the map layers hides them.
 - **Weather.** The cloud button lays rain and cloud over the globe as satellites
   saw them about half an hour ago, and tropical storms by name. A slider goes back
   through the last 24 hours, or it plays, and night falls where it had. A score
@@ -665,6 +669,18 @@ where they are and how many live there, are from
   Triangle, is nobody's.
 - `npm run test:map` holds the result against Wikidata.
 
+**Streets** — OpenStreetMap's, from [OpenFreeMap](https://openfreemap.org/), which
+serves the whole world's map to any website, free, with no key and no limit, in
+[OpenMapTiles](https://www.openmaptiles.org/)' layout. It promises nothing in
+return: if it is down, the globe is as it was without them.
+
+- The page fetches the squares in view itself, 100 to 500 KB each, once it is close
+  and has stopped moving. The browser keeps them.
+- Only names are read. Stairs, station halls, drives to a door, ferries, exits and
+  streets not yet built are left out.
+- A name is only put where its street is straight for as long as the name, so a
+  short or winding one has none until the reader is closer.
+
 **Weather** — all from NOAA, which gives it to the public to use as desired:
 
 - Rain: [Enterprise Rain Rate](https://registry.opendata.aws/noaa-ghe/), made from
@@ -723,6 +739,7 @@ Left out deliberately, rather than left in to fail quietly:
 | DBnomics | Its copy of the EIA's prices stopped in June 2026 |
 | Hyperliquid | Its terms rule out automated reading |
 | Reddit | Closed its feeds in November 2026, and its API to new requests |
+| OpenStreetMap's own map tiles | Meant for its own site first, and may be closed to others without notice. OpenFreeMap has the same data for everybody |
 | Bluesky | Lets anybody read an account or a topic, but not search posts, which this would need |
 | Lemmy.ml | Its `robots.txt` rules out all automated reading. Lemmy.World's does not |
 | GDELT TV API | Returned no clips even with a station filter; YouTube channel feeds cover TV instead |
@@ -780,6 +797,14 @@ npm run test:search
 
 Types into the search box without a browser: names in full, in part and
 misspelt, and what has to come first for each.
+
+```bash
+npm run test:streets
+```
+
+Reads map tiles made for the test, and checks what counts as a street, that one cut
+into pieces is put together again, and that names stand along their streets, clear
+of each other and never upside down.
 
 ```bash
 npm run test:live
@@ -897,7 +922,10 @@ web/src/
   air.ts            The air round the edge, at an eighth of the engine's cost
   land.ts           Countries: fills, borders and coasts, each in several details
   near.ts           Fine borders and towns, loaded for the part in view
-  towns.ts, label.ts    Names of towns, and how names are drawn
+  streets.ts        Names of streets, close to the ground
+  street-map.ts     Reads streets from a map tile, and finds room for their names
+  towns.ts          Names of towns
+  marks.ts, label.ts    What those share: coming and going, and how a name is drawn
   earth.ts          Day, night, city lights and the glow round the edge
   sky.ts            Rain and cloud: drawing them, and going through the day
   find.ts           What was meant by what is typed in the search box

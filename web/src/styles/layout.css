@@ -229,7 +229,7 @@
 .credits .cesium-credit-logoContainer { display: none !important; }
 /* Cesium pins its own box to the corner of the page; it belongs in this line. */
 .credits .cesium-widget-credits { display: inline; position: static; padding: 0; color: inherit; font-size: inherit; text-shadow: none; }
-.credits[data-imagery='esri']::before { content: 'Satellite imagery: Esri. '; }
+.credits[data-imagery='esri']::before { content: 'Satellite: Esri. '; }
 .credits[data-fallback]::before { content: 'Satellite imagery is not loading. '; }
 .credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credits .cesium-credit-expand-link { margin-left: 4px; cursor: pointer; }

@@ -1,15 +1,6 @@
-import {
-  type Billboard,
-  BillboardCollection,
-  Cartesian2,
-  Cartesian3,
-  Color,
-  HorizontalOrigin,
-  PrimitiveCollection,
-  type Scene,
-  SceneTransforms,
-} from 'cesium';
-import { CITY_FONT, draw, type Label, reach, TOWN_AT, TOWN_FONT, widthOf } from './label';
+import { Cartesian2, Cartesian3, HorizontalOrigin, type PrimitiveCollection, type Scene, SceneTransforms } from 'cesium';
+import { CITY_FONT, reach, type Taken, TOWN_AT, TOWN_FONT, widthOf } from './label';
+import { type Hung, type Mark, Marks } from './marks';
 import type { Box, PlaceRow } from './near';
 import { placeKey } from '../../shared/live';
 
@@ -21,11 +12,6 @@ import { placeKey } from '../../shared/live';
  * capital, then the larger.
  */
 
-/** Room already taken on screen: middle, half as wide, half as high. */
-export type Taken = Array<[x: number, y: number, halfWide: number, halfHigh: number]>;
-
-/** Seconds a name takes to come or go. */
-const FADE = 0.22;
 /** Above this height there are none. */
 export const TOWNS_BELOW = 4.6e6;
 const LARGE = 1000;
@@ -40,38 +26,19 @@ export function leastPeople(height: number): number {
 const within = ({ west, south, east, north }: Box, lon: number, lat: number): boolean =>
   lat >= south && lat <= north && (west <= east ? lon >= west && lon <= east : lon >= west || lon <= east);
 
-interface Mark {
-  label: Label;
-  position: Cartesian3;
-  billboard: Billboard | null;
-  alpha: number;
-  wanted: boolean;
+interface TownMark extends Mark {
   /** What its name leads to: the city's news if it has any, or else its country. */
   id: { place: string } | { iso2: string } | undefined;
 }
 
-export class Towns {
-  private readonly holder = new PrimitiveCollection();
-  private marks: BillboardCollection;
-  private readonly up = new Map<string, Mark>();
-  private pictures = new Set<string>();
-
+export class Towns extends Marks<TownMark> {
   constructor(
-    private readonly scene: Scene,
+    scene: Scene,
     into: PrimitiveCollection,
     /** At most this many at once. */
     private readonly most: number,
   ) {
-    into.add(this.holder);
-    this.marks = this.holder.add(new BillboardCollection({ scene }));
-  }
-
-  /** Drawn again from nothing, as when the screen's sharpness changes. */
-  clear(): void {
-    this.up.clear();
-    this.pictures.clear();
-    this.holder.removeAll();
-    this.marks = this.holder.add(new BillboardCollection({ scene: this.scene }));
+    super(scene, into, MOST_PICTURES);
   }
 
   /**
@@ -82,7 +49,7 @@ export class Towns {
   place(view: Box | null, height: number, lists: PlaceRow[][], taken: Taken, news: ReadonlyMap<string, PlaceRow> = new Map()): void {
     for (const mark of this.up.values()) mark.wanted = false;
     if (!view || height > TOWNS_BELOW) return;
-    if (this.pictures.size > MOST_PICTURES) this.clear();
+    this.tidy();
 
     const least = leastPeople(height);
     const rows = [...news.values()].filter((row) => within(view, row[1], row[2]));
@@ -119,52 +86,9 @@ export class Towns {
     }
   }
 
-  /** Brings names in and out gently. Returns whether any is still on its way. */
-  fade(dt: number, density: number): boolean {
-    let moved = false;
-    for (const [key, mark] of this.up) {
-      const to = mark.wanted ? 1 : 0;
-      if (mark.alpha === to && mark.billboard) continue;
-      mark.alpha = to ? Math.min(1, mark.alpha + dt / FADE) : Math.max(0, mark.alpha - dt / FADE);
-      moved = true;
-      if (!mark.alpha) {
-        if (mark.billboard) this.marks.remove(mark.billboard);
-        this.up.delete(key);
-        continue;
-      }
-      mark.billboard ??= this.add(mark, density);
-      mark.billboard.color = Color.WHITE.withAlpha(mark.alpha);
-    }
-    return moved;
-  }
-
-  private add({ label, position, id }: Mark, density: number): Billboard {
-    const { image, width, height } = draw(label, density);
-    const billboard = this.marks.add({
-      position,
-      width,
-      height,
-      horizontalOrigin: HorizontalOrigin.LEFT,
-      // The mark stands on the place, not the picture's edge.
-      pixelOffset: new Cartesian2(-TOWN_AT, 0),
-      id,
-    });
-    const name = `town-${label.mark}-${label.font}-${label.text}-${density}`;
-    billboard.setImage(name, image);
-    this.pictures.add(name);
-    return billboard;
-  }
-
-  /** What is named now, for the checks. */
-  get named(): string[] {
-    return [...this.up.values()].filter((m) => m.wanted).map((m) => m.label.text);
-  }
-
-  set show(on: boolean) {
-    this.holder.show = on;
-  }
-  get show(): boolean {
-    return this.holder.show;
+  protected hang({ id }: TownMark): Hung {
+    // The mark stands on the place, not the picture's edge.
+    return { horizontalOrigin: HorizontalOrigin.LEFT, pixelOffset: new Cartesian2(-TOWN_AT, 0), id };
   }
 }
 
@@ -172,7 +96,7 @@ const scratch = new Cartesian2();
 const keyOf = (row: PlaceRow, inNews: boolean): string => `${row[0]}|${row[1]}|${row[2]}|${inNews}`;
 const placeOf = ([, lon, lat]: PlaceRow): string => placeKey({ lon, lat });
 
-function make([text, lon, lat, thousands, , capital]: PlaceRow, inNews: boolean): Mark {
+function make([text, lon, lat, thousands, , capital]: PlaceRow, inNews: boolean): TownMark {
   const font = capital || thousands >= LARGE ? CITY_FONT : TOWN_FONT;
   return {
     label: { text, font, width: widthOf(text, font), mark: inNews ? 'news' : capital ? 'capital' : 'town' },

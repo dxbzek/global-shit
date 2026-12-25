@@ -37,9 +37,10 @@ import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Place, Quake, StatusId } from '../../shared/live';
 import { lightenAir } from './air';
 import { shortName } from './names';
-import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, widthOf } from './label';
+import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, type Taken, widthOf } from './label';
 import { type Box, Near, type PlaceRow } from './near';
-import { type Taken, Towns, TOWNS_BELOW } from './towns';
+import { Streets } from './streets';
+import { Towns, TOWNS_BELOW } from './towns';
 import { Earth, Halo, sunDirection } from './earth';
 import { Land, type Look, NEAR_BELOW, smooth, withoutSpikes } from './land';
 import { Pace } from './pace';
@@ -104,6 +105,8 @@ const PIN: Record<StatusId, Color> = {
 const EARTH_RADIUS = 6_378_137;
 /** As near as a country is framed, in metres: the Vatican, with the streets round it. */
 const CLOSEST_COUNTRY = 2500;
+/** Above this height the globe itself is in the middle, and zooming leaves it there. */
+const ZOOM_ASIDE_BELOW = 6e6;
 /** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
 /** Pixels between a country's centre and its name. */
@@ -245,6 +248,8 @@ export class Globe {
   private readonly rings: BillboardCollection;
   private readonly names: BillboardCollection;
   private readonly towns: Towns;
+  private readonly streets: Streets;
+  private metresPerPixel = Infinity;
   private readonly near: Near;
   private cities: PlaceRow[] = [];
   private citiesAsked = false;
@@ -339,7 +344,7 @@ export class Globe {
     this.sky = new SkyLayer(scene, this.earth.material, () => this.render());
 
     // In the order they lie on each other: countries, the open one's outline,
-    // arcs, towns, pins, the pins of cities, quakes, names.
+    // arcs, streets, towns, pins, the pins of cities, quakes, names.
     this.land = new Land(
       scene.primitives,
       file,
@@ -359,6 +364,11 @@ export class Globe {
     });
     this.outlines = scene.primitives.add(new PrimitiveCollection());
     this.lines = scene.primitives.add(new PolylineCollection());
+    this.streets = new Streets(scene, scene.primitives, {
+      most: opts.lowDetail ? 40 : 110,
+      mostPictures: opts.lowDetail ? 160 : 420,
+      onStreets: () => this.placeAgain(),
+    });
     this.towns = new Towns(scene, scene.primitives, opts.lowDetail ? 34 : 80);
     this.pins = scene.primitives.add(new BillboardCollection({ scene }));
     this.cityPins = scene.primitives.add(new BillboardCollection({ scene }));
@@ -422,6 +432,7 @@ export class Globe {
     if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
     for (const name of this.nameInfo) name.drawn = 0;
     this.towns?.clear();
+    this.streets?.clear();
     Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
   }
   private sharp = false;
@@ -494,11 +505,12 @@ export class Globe {
       const toned = Math.max(0.001, smooth(TONE_FADES[0], TONE_FADES[1], view.height));
       for (const [key, to] of Object.entries(TONED)) this.satellite[key as keyof typeof TONED] = 1 + (to - 1) * toned;
     }
+    this.metresPerPixel = across / this.widget.canvas.clientHeight;
     this.opts.onView({
       lon: CMath.toDegrees(view.lon),
       lat: CMath.toDegrees(view.lat),
       height: view.height,
-      metresPerPixel: across / this.widget.canvas.clientHeight,
+      metresPerPixel: this.metresPerPixel,
     });
   }
 
@@ -536,6 +548,8 @@ export class Globe {
     }
     const box = height < NEAR_BELOW ? this.viewBox() : null;
     if (box) this.near.look(box);
+    // Streets only where the reader stops: their squares are large. Google's globe has its own ground.
+    if (!this.rig.busy) this.streets.look(this.tileset ? null : box, this.metresPerPixel);
     this.land.setHeight(height, box !== null && this.near.complete);
     this.showOutline();
     this.placeAgain();
@@ -562,6 +576,7 @@ export class Globe {
     if (this.rig.step(now)) this.render();
     if (this.fadeNames(dt)) this.render();
     if (this.towns.fade(dt, this.density)) this.render();
+    if (this.streets.fade(dt, this.density)) this.render();
     // Squares are asked for on the way down too, a few times a second.
     if (busy && this.rig.view.height < NEAR_BELOW && now - this.lookedNear > 350) {
       this.lookedNear = now;
@@ -814,6 +829,16 @@ export class Globe {
     for (const box of taken.slice(covers)) box[1] += NAME_DROP + 8;
     const news = this.cityPins.show && height < CITY_PINS_BELOW ? this.inNews : undefined;
     this.towns.place(height < TOWNS_BELOW ? this.viewBox() : null, height, [this.cities, ...this.near.inView().map((square) => square.places)], taken, news);
+    const { lon, lat } = this.rig.view;
+    this.streets.place(
+      this.tileset ? null : { lon: CMath.toDegrees(lon), lat: CMath.toDegrees(lat) },
+      this.metresPerPixel,
+      { width: canvas.clientWidth, height: canvas.clientHeight },
+      taken,
+      !this.rig.busy,
+    );
+    // For the checks, which cannot read a picture.
+    this.opts.container.dataset['streets'] = String(this.streets.named.length);
   }
 
   private coveredAt = -Infinity;
@@ -969,8 +994,9 @@ export class Globe {
       this.earth.setNight(on);
     } else if (layer === 'quakes') this.rings.show = on;
     else if (layer === 'names') {
-      this.names.show = this.towns.show = on;
+      this.names.show = this.towns.show = this.streets.show = on;
       Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
+      if (on) this.lookNear();
     }
     else {
       this.pins.show = this.cityPins.show = on;
@@ -1135,12 +1161,19 @@ export class Globe {
   }
 
   zoom(direction: 1 | -1, small = false): void {
-    this.rig.zoomBy((small ? 0.9 : 0.56) ** direction);
+    this.rig.zoomBy((small ? 0.9 : 0.56) ** direction, this.middleShown());
   }
 
   /** Zooms for as long as a button is held; 0 lets go. */
   holdZoom(direction: 1 | -1 | 0): void {
-    this.rig.hold(direction * -1.5);
+    this.rig.hold(direction * -1.5, this.middleShown());
+  }
+
+  /** The middle of what is not under a bar, which is where a city or a country was put. */
+  private middleShown(): { x: number; y: number } | undefined {
+    const below = this.coveredBelow();
+    const { clientWidth, clientHeight } = this.widget.canvas;
+    return below && this.rig.view.height < ZOOM_ASIDE_BELOW ? { x: clientWidth / 2, y: (clientHeight - below) / 2 } : undefined;
   }
 
   pan(right: number, up: number): void {
@@ -1170,7 +1203,11 @@ export class Globe {
   // -------------------------------------------------------------------------
 
   private pick(at: Cartesian2, reach: number): PickId | null {
+    // A street's name leads nowhere: what is under it is what was meant.
+    const { show } = this.streets;
+    this.streets.show = false;
     const id: unknown = (this.widget.scene.pick(at, reach, reach) as { id?: unknown } | undefined)?.id;
+    this.streets.show = show;
     // Fill instances carry a plain "UA:3"; everything else an object.
     if (typeof id === 'string') return { iso2: id.slice(0, 2) };
     return id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'place' in id) ? (id as PickId) : null;

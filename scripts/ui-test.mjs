@@ -18,6 +18,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { argv, env, exit } from 'node:process';
 import { chromium } from 'playwright';
+import { streetTile } from './street-tile.mjs';
 
 const BASE = argv.slice(2).find((a) => a.startsWith('http')) ?? env.APP_URL ?? 'http://127.0.0.1:8787';
 /** Set by with-fixture.mjs. Without it, nothing can be published on demand. */
@@ -26,7 +27,7 @@ const OUT = env.UI_TEST_OUT ?? 'test-results';
 mkdirSync(OUT, { recursive: true });
 
 /** Optional extras from other hosts. Losing one must not break the app. */
-const EXTERNAL = /photos\.example\.com|flagcdn\.com|arcgisonline\.com|cesium\.com|googleapis\.com|gstatic\.com/;
+const EXTERNAL = /photos\.example\.com|openfreemap\.org|flagcdn\.com|arcgisonline\.com|cesium\.com|googleapis\.com|gstatic\.com/;
 
 /** What a request says while this test has the reader's network switched off. */
 const UNPLUGGED = /ERR_INTERNET_DISCONNECTED/;
@@ -39,6 +40,18 @@ const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450
 const servePhotos = (context) =>
   context.route(/photos\.example\.com/, (route) =>
     route.fulfill(/lost/.test(route.request().url()) ? { status: 404 } : { contentType: 'image/svg+xml', body: PICTURE }));
+
+/** Stands in for the map with the streets: the same square everywhere, with a few streets in it. */
+const SQUARE = streetTile(
+  Array.from({ length: 12 }, (_, i) => ({ class: i % 4 ? 'minor' : 'primary', name: `Sample Street ${i + 1}`, lines: [i % 2 ? [[0, 300 * i + 200], [4096, 300 * i + 400]] : [[300 * i + 200, 0], [300 * i + 300, 4096]]] })),
+);
+const serveStreets = (context) =>
+  FIXTURE && context.route(/openfreemap\.org/, (route) =>
+    route.fulfill(
+      route.request().url().endsWith('/planet')
+        ? { json: { tiles: ['https://tiles.openfreemap.org/planet/sample/{z}/{x}/{y}.pbf'] }, headers: { 'access-control-allow-origin': '*' } }
+        : { body: SQUARE, contentType: 'application/x-protobuf', headers: { 'access-control-allow-origin': '*' } },
+    ));
 
 function reader(who, page) {
   page.setDefaultTimeout(20_000);
@@ -112,6 +125,7 @@ const count = async (page) => Number.parseInt(await page.locator('.pane-latest .
 async function atDesk(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   if (FIXTURE) await servePhotos(context);
+  await serveStreets(context);
   const page = await context.newPage();
   const { check, shot } = reader('desk', page);
 
@@ -208,7 +222,7 @@ async function atDesk(browser) {
   });
 
   await check('imagery is credited on screen', async () => {
-    must(/OpenStreetMap contributors.*GeoNames.*NASA/s.test(await page.locator('#credits').textContent()), 'no credit');
+    must(/OpenStreetMap.*OpenMapTiles.*GeoNames.*NASA/s.test(await page.locator('#credits').textContent()), 'no credit');
     // Cesium pins its credits to the corner of the page unless told otherwise.
     const stray = await page.evaluate(() => {
       const line = document.querySelector('.stage-foot').getBoundingClientRect();
@@ -613,6 +627,49 @@ async function atDesk(browser) {
     return `${far.metres} m to ${near.metres} m`;
   });
 
+  await check('close to the ground streets have their names, and only there', async () => {
+    const asked = [];
+    const listen = (r) => /openfreemap/.test(r.url()) && asked.push(r.url());
+    page.on('request', listen);
+    const names = () => page.locator('#globe').evaluate((el) => Number(el.dataset.streets));
+    await page.goto(BASE);
+    await page.locator('#search-input').fill('london');
+    await page.locator('.search-result', { hasText: /^\s*London/ }).first().click();
+    await has(page, 'at=51.5');
+    await page.locator('.scale').waitFor();
+    await page.waitForTimeout(2500);
+    const before = await page.locator('.scale').textContent();
+    must(!asked.length && !(await names()), `from high up ${asked.length} squares were asked for`);
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('+');
+      await page.waitForTimeout(300);
+    }
+    await page.waitForFunction(() => Number(document.querySelector('#globe').dataset.streets) > 0, null, { timeout: 25_000 });
+    // What was in the middle of the open part of the map still is.
+    must(/51\.[45]\d+° N\s+0\.1\d+° W/.test(await page.locator('.scale').textContent()), `from ${before} to ${await page.locator('.scale').textContent()}`);
+    await page.waitForTimeout(1200);
+    const shown = await names();
+    await shot('streets');
+    must(asked.filter((url) => url.endsWith('/planet')).length === 1 && asked.every((url) => /\/planet(\/.+\/1[34]\/\d+\/\d+\.pbf)?$/.test(url)), asked.slice(0, 4).join());
+    // The switch for names is theirs too, and what is hidden is not fetched.
+    await page.locator('#layers-toggle').click();
+    await page.locator('#layers-menu label', { hasText: 'street names' }).click();
+    const count = asked.length;
+    await page.locator('.brand').click();
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(300);
+    }
+    await page.waitForTimeout(800);
+    must(asked.length === count, 'streets are fetched with names switched off');
+    await page.locator('#layers-toggle').click();
+    await page.locator('#layers-menu label', { hasText: 'street names' }).click();
+    await page.locator('#layers-toggle').click();
+    await page.waitForFunction(() => Number(document.querySelector('#globe').dataset.streets) > 0, null, { timeout: 25_000 });
+    page.off('request', listen);
+    return `${shown} names from ${count - 1} squares`;
+  });
+
   if (FIXTURE) await check('a city in the news has its dot where it stands, and a page of its own news', async () => {
     const { places } = await (await page.request.get(`${BASE}/api/cities`)).json();
     const city = places.find((p) => p.name === 'Kharkiv');
@@ -715,6 +772,7 @@ async function atDesk(browser) {
 async function onPhone(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   if (FIXTURE) await servePhotos(context);
+  await serveStreets(context);
   const device = await withPushService(context);
   const page = await context.newPage();
   const { check, shot } = reader('phone', page);
@@ -890,6 +948,7 @@ async function onPhone(browser) {
 async function leftOpen(browser) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 640 } });
   await servePhotos(context);
+  await serveStreets(context);
   // As if the reader had been here before, an hour ago.
   await context.addInitScript(() => localStorage.setItem('world-pulse:last-here', JSON.stringify(Date.now() - 3_600_000)));
   const page = await context.newPage();
@@ -992,6 +1051,7 @@ async function leftOpen(browser) {
     const near = await browser.newContext({ viewport: { width: 1000, height: 640 }, reducedMotion: 'reduce' });
     try {
       await servePhotos(near);
+      await serveStreets(near);
       const above = await near.newPage();
       await above.goto(`${BASE}/?c=UA&at=${city.lat},${city.lon}`);
       await above.locator('#live[data-state="live"]').waitFor();
