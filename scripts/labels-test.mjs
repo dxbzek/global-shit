@@ -298,6 +298,79 @@ for (const [title, name, summary = null, only, where] of CITIES) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name ?? 'no city'}: ${title}${ok ? '' : `\n      put on ${place ? `${place.name}, ${place.iso2} (${placeKey(place)})` : 'the country'}`}`);
 }
 
+const check = (ok, name, detail = '') => {
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
+};
+
+/**
+ * The headline does not say where, and the summary names a city. The first is
+ * the city, or null where the summary only mentions it. All of them ran in the
+ * week before Christmas 2026, and what is long ago depends on that.
+ */
+const RAN = '2026-12-25T12:00:00Z';
+const MENTIONED = [
+  // The headline is about another country
+  [null, 'Vanuatu gets $US20 million for loss and damage; NZ$6 million for drought', "The funding was approved last week at the 10th meeting of the fund's board in Manila"],
+  [null, "2026, the year Canada's prime minister earned international stardom", 'Catapulted onto the international stage by his speech in Davos, Switzerland, in January, Mark Carney cast himself as a symbol of resistance to Donald Trump.'],
+  [null, "Is Iran's influence in the Middle East waning?", 'Drone strike near Baghdad kills commander of an Iran-aligned Iraqi armed group.'],
+  // and it happened there all the same
+  ['Athens', 'Saudi Arabia steps up European defence diplomacy amid escalating Houthi attacks', 'Saudi Defence Minister Prince Khalid bin Salman meets Greek Prime Minister Kyriakos Mitsotakis in Athens on December 22.'],
+  ['Dubai', "Britain's Cameron beats Mayer to retain world titles", 'Britain\'s Chantelle Cameron beat Mikaela Mayer by unanimous decision in their rematch to retain her WBO and WBA super-welterweight world titles in Dubai on Thursday.'],
+  ['Ankara', 'Turkey, Uzbekistan sign 83-point action plan targeting $10 billion in trade', 'Turkey and Uzbekistan on Thursday signed an 83-point action plan in Ankara to increase annual trade between the two countries to $10 billion.'],
+  ['Tbilisi', 'Armenian FM in Georgia: We discussed developments in Armenia-Turkey, Armenia-Azerbaijan processes', 'Ararat Mirzoyan stated this during the press conference following his meeting with Georgian Foreign Minister Maka Botchorishvili, in Tbilisi.'],
+  ['Pokhara', 'Home Minister Sudan Gurung visits Pokhara for Tamu Lhosar', 'Kathmandu, December 25 Home Minister Sudan Gurung has arrived in Pokhara, his secretariat said on Friday. During his stay in Nepal'],
+  // The government, and not the city it sits in
+  [null, 'Trump questions suspected Russian sabotage behind Serbia blasts', "President Donald Trump on Thursday questioned whether Russia was responsible for deadly blasts this month at an explosives plant in Serbia, continuing his pattern of deference toward Moscow and the country's leader."],
+  [null, 'Western Equatoria set to graduate former rebel fighters, police recruits ahead of polls', 'Rimbasa said the South Sudan government has discussed the graduation during meetings with national leaders in Juba.'],
+  [null, 'As Christmas ceasefire holds, a look at where the Ukraine war stands', 'Officials in Kyiv and Moscow say a two-day Christmas ceasefire is holding.'],
+  ['Riyadh', 'Saudi air defences shoot down Houthi drone', 'Saudi forces destroyed a drone launched by the Houthi militia towards Riyadh.'],
+  [null, "Finland says downed object 'highly likely' Russian missile", 'It carried explosives, President Alexander Stubb said on Friday, sparking widespread anger at Moscow.'],
+  [null, 'US Senate confirms Keith Noreika as ambassador to Lithuania', "The Senate has confirmed attorney Keith Noreika as the country's next ambassador to Lithuania, the US Embassy in Vilnius said Monday."],
+  // Where somebody works, or will live
+  [null, 'Xiang Biao on why China needs a rethink to give young people purpose', 'Xiang Biao is a social anthropologist who serves as a director of the Max Planck Institute for Social Anthropology in Halle, Germany.'],
+  [null, 'China must build up home-grown AI for ethnic minority languages: expert', 'The call by Liang Xiaobo, a professor at the National University of Defence Technology in Changsha, comes as generative AI reshapes information security in China.'],
+  ['Changsha', 'Chinese scientists combine more than 10,000 laser beams in world first', 'Researchers at the National University of Defence Technology in Changsha in Hunan province have combined 10,621 laser beams in mid-air.'],
+  [null, 'Ancient Greeks Turned Warships Into Floating Stables to Transport Horses', 'A study published in The Annual of the British School at Athens, examines how ships were changed for the task in Greece.'],
+  [null, "Viktor Biyagov becomes Armenia's new ambassador to UK", "Biyagov's respective diplomatic residence will be in London."],
+  [null, 'High freight rates keep bulk carriers away from ship-breaking yards', 'It makes no sense for owners to send vessels for demolition, said Zhong Zhechao, an independent shipping analyst in Shenzhen.'],
+  ['Dubai', 'Paul knocked out before farcical KSI confrontation', 'Jake Paul was knocked out before squaring up to fellow YouTuber KSI on a farcical night in Dubai.'],
+  // Long before the news
+  [null, 'Jack Draper to miss Australian Open as he continues recovery from arm injury', 'The American crowd saw him last. Draper has not competed since August, when he lost his opening match in Cincinnati.'],
+  [null, 'Berisha: 2026, year of renewed hope for Albanians', 'Berisha likened the birth of Christ to the birth of hope, while praising recent protests in Tirana, which he led.'],
+  [null, 'Nagenthran slams government over deteriorating law and order in Tamil Nadu', 'Referring to the recent murder of a woman in Coimbatore, the Tamil Nadu BJP chief raised questions about safety in India.'],
+  ['Austin', 'Venezuelan man shot by ICE in Texas released from federal custody', 'Federal authorities have released a Venezuelan man who was shot by an ICE agent during a September traffic stop in north Austin, Texas.'],
+  ['Taiz', 'Houthi attacks damage 121 houses since October', "Houthi attacks have damaged 121 houses in the Yemeni city of Taiz since October."],
+  ['Ho Chi Minh City', 'Vinafis Expo 2027 to attract over 250 exhibitors', 'The event is scheduled to take place in Ho Chi Minh City, Vietnam, from March 31 to April 2, 2027.'],
+  [null, 'US, China extend trade truce for 6 months', 'The truce will run on, Donald Trump said on Wednesday, days after he met with Chinese leader Xi Jinping in Miami.'],
+  ['Ankara', 'Türkiye, Iraq sign financing deal for joint water projects', 'Türkiye and Iraq signed a deal on Dec. 24 to finance joint water projects following talks in Ankara.'],
+  // A good way off
+  [null, "Ningbo joins trillion-yuan export club as China's trade machine defies pushback", 'In a historic first for the city south of Shanghai, exports crossed 1.02 trillion yuan.'],
+  [null, 'Gabon: Oligui Nguema inaugurates the Kinguélé Aval dam and its 35 MW', 'Built on the Mbei River, some 90 kilometers east of Libreville, the plant will serve the capital.'],
+  ['Belgrade', 'Blasts at Serbian arms plant kill 20', 'The explosions about 20 km south of Belgrade injured dozens more.'],
+  // Many things at once, or one person's own story
+  [null, 'We can be heroes: the inspiring people we met around the world in 2026', 'As a young man, he left his Kenyan countryside home. But in Nairobi he found a new calling.'],
+  [null, 'Recap: Iran steps up diplomatic and military messaging over Hormuz', 'Meanwhile, tensions have continued across the region, including a reported Houthi drone launched towards Riyadh, Saudi Arabia.'],
+  [null, 'Today in Austria: A roundup of the latest news on Thursday', 'Heavy rain brings a risk of flooding over Christmas, more than 30,000 people in Vienna are off sick.'],
+  [null, 'Oil settles flat for the week even as Iran escalates ship attacks', 'Ships in the Strait of Hormuz near Bandar Abbas in Iran.'],
+  [null, "Sound and light: that's what I'm looking forward to in 2027", 'There is a store just streets away from my apartment in Paris, France, that I go into regularly.'],
+  ['Sarajevo', 'Barbarez: I Turned Down Offers from Other National Teams', "Bosnia and Herzegovina head coach Sergej Barbarez spoke at the Football Association's New Year press conference in Sarajevo."],
+  // Two countries at once, a country called after its city, and what two capitals have between them
+  [null, "Matan Kahana is trying to bridge Israel's divides - and repair ties with US Democrats", 'The new Knesset speaker wants a hearing for the Israeli Right in Washington and for Diaspora Jews in Jerusalem.'],
+  [null, 'Gareth Guadalupe prepares creation of new party to recover confidence of Santomeans', 'He prepares to launch a new political party in São Tomé and Príncipe.'],
+  [null, 'Brazil finally says sorry to 9 Chinese citizens jailed and tortured in 1964 coup', 'The apology closes a painful chapter in Beijing–Brasilia relations after more than six decades.'],
+  // Said by the headline itself
+  [null, 'New York governor extends moratorium on datacenters until end of 2027'],
+  ['Nablus', 'Settlers burn vehicles south of Nablus, and condemnation of the harassment of an elderly Jerusalem woman'],
+  [null, 'All elected presidents of Artsakh should be under arrest, whether in Baku or Yerevan'],
+];
+for (const [name, title, summary = null] of MENTIONED) {
+  const place = cityOf(title, summary, matchCountries(title, summary).countries, null, RAN);
+  check((place?.name ?? null) === name, `${name ?? 'no city'}: ${title}`, `put on ${place ? `${place.name}, ${place.iso2}` : 'the country'}`);
+}
+check(matchCountries('Another Devastating Fire Destroys Several Structures in Wellington', null, 'SL').countries.join() === 'SL', 'to a paper in Freetown, Wellington is not in New Zealand');
+check(matchCountries('Home Minister Sudan Gurung visits Pokhara', null, 'NP').countries.join() === 'NP', 'a minister called Sudan is not the country');
+
 /** A report as it comes out of ingest. */
 const now = Date.now();
 const report = (title, owner, n = 0, summary = null) => {
@@ -307,10 +380,6 @@ const report = (title, owner, n = 0, summary = null) => {
     outlet: { domain: `${owner}.example`, name: owner, owner, country: null }, sourceType: 'news',
     countries, primaryCountry: primary, categories: [], summary, matchedBy: 'test',
   };
-};
-const check = (ok, name, detail = '') => {
-  if (!ok) failed += 1;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
 };
 
 // A story is where most of its reports that name a city put it.
@@ -324,6 +393,14 @@ const check = (ok, name, detail = '') => {
   check(placed(null, null, kyiv).place?.name === 'Kyiv', 'one report in three that names the city is enough');
   check(placed(null, null, null).place === null, 'a story that names no city stays on its country');
   check(placed(paris, paris, null).place === null, 'nor is it put in a country it is not about');
+  {
+    // The ship was struck at a port in Yemen, and a few of the reports told of a drone sent towards Riyadh.
+    const riyadh = cityOf('Missiles hit Riyadh', null, ['SA']);
+    const ship = "Vessel struck at Yemen's Ras Isa port, military sources say";
+    const told = (...places) => clusterStories(places.map((place, n) => ({ ...report(ship, `ship-${n}`, n), countries: n ? ['YE', 'SA'] : ['YE'], ...(place && { place }) })))[0];
+    check(told(null, riyadh, null, null).place === null, 'one report in four does not move a story to a country its headline does not name');
+    check(told(null, riyadh, riyadh, null).place?.name === 'Riyadh', 'half of them do');
+  }
   check(cityAt('UA', placeKey(kyiv))?.name === 'Kyiv' && cityAt('FR', placeKey(kyiv)) === null, 'a city is found again by where it stands, and only in its country');
   const inKyiv = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: placeKey(kyiv) };
   const [here, there] = [placed(kyiv), placed(odesa)];

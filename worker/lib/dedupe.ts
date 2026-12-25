@@ -573,7 +573,9 @@ function toStory(cluster: Cluster): Story {
 /**
  * The city most of the reports that name one put it in. The report the story is
  * shown under has the last word between two, and one in a country the story is
- * not filed under is some other matter that a report brought up.
+ * not filed under is some other matter that a report brought up. Half of them
+ * have to say so where that report names no such country: a drone sent towards
+ * Riyadh was in one report in three of the ship struck at a port in Yemen.
  */
 function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: readonly string[]): Place | null {
   const votes = new Map<string, { place: Place; votes: number }>();
@@ -585,7 +587,8 @@ function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: rea
   }
   let best: { place: Place; votes: number } | null = null;
   for (const v of votes.values()) if (!best || v.votes > best.votes) best = v;
-  return best && best.votes >= members.length * NAMED_BY ? best.place : null;
+  const enough = best && primary.countries.includes(best.place.iso2) ? NAMED_BY : 0.5;
+  return best && best.votes >= members.length * enough ? best.place : null;
 }
 
 /** Distinct ownership groups among a story's text-news members. */

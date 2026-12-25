@@ -187,9 +187,19 @@ export interface MatchResult {
    * in the headline is usually a destination, a commentator or a bystander.
    */
   primary: string | null;
+  /** Every country the TITLE names in any way, the weakest too. */
+  inTitle: string[];
+  /**
+   * Those it has as a noun: "Serbia" and "Belgrade", and not "Serbian", which
+   * is as often who did it as where. `US` and `UK` are read as either, so they
+   * are left out.
+   */
+  nouns: string[];
   /** Short description of why, shown in the UI so a tag can be judged. */
   matchedBy: string;
 }
+
+const isNoun = (m: Matcher): boolean => (m.kind === 'name' || m.kind === 'capital') && m.needle.length > 2;
 
 /**
  * Finds the countries a headline is about.
@@ -209,6 +219,8 @@ export function matchCountries(title: string, summary?: string | null, home?: st
   const titleHits = new Map<string, number>();
   /** Where in the headline each country is first named. */
   const firstAt = new Map<string, number>();
+  const named = new Set<string>();
+  const nouns = new Set<string>();
   const contextual: Array<{ m: Matcher; inTitle: boolean }> = [];
   /** Countries only a place points to, and how strongly. */
   const placed = new Map<string, { gain: number; reason: string }>();
@@ -219,6 +231,8 @@ export function matchCountries(title: string, summary?: string | null, home?: st
     const inSummary = s !== null && findWord(s, m) >= 0;
     if (!inTitle && !inSummary) continue;
     if (inTitle) claim(t, m.lower);
+    if (inTitle) named.add(m.iso2);
+    if (inTitle && !m.requireContext && isNoun(m)) nouns.add(m.iso2);
     if (inSummary) claim(s, m.lower);
 
     if (m.requireContext) {
@@ -251,6 +265,7 @@ export function matchCountries(title: string, summary?: string | null, home?: st
     if (!supported) continue;
     // Beside anything American, Georgia is the state.
     if (m.lower === 'georgia' && (scores.has('US') || placed.has('US')) && !/tbilisi|georgian|russia/.test(t.whole + (s?.whole ?? ''))) continue;
+    if (inTitle && isNoun(m)) nouns.add(m.iso2);
     const gain = (m.weight - 1) * (inTitle ? 2 : 1);
     scores.set(m.iso2, (scores.get(m.iso2) ?? 0) + gain);
     if (!reasons.has(m.iso2)) {
@@ -267,7 +282,7 @@ export function matchCountries(title: string, summary?: string | null, home?: st
     reasons.set(iso2, reason);
   }
 
-  if (!scores.size) return { countries: [], primary: null, matchedBy: 'no country matched' };
+  if (!scores.size) return { countries: [], primary: null, inTitle: [], nouns: [], matchedBy: 'no country matched' };
 
   // Keep the strong matches. A story mentioning eight countries in passing is
   // not "about" all eight, so only those within range of the best score stay.
@@ -287,6 +302,8 @@ export function matchCountries(title: string, summary?: string | null, home?: st
   return {
     countries: kept.map(([iso]) => iso),
     primary: primary && kept.some(([iso]) => iso === primary) ? primary : null,
+    inTitle: [...named],
+    nouns: [...nouns],
     matchedBy: kept.map(([iso]) => `${iso}: ${reasons.get(iso)}`).join('; '),
   };
 }

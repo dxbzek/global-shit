@@ -55,14 +55,14 @@ export interface LiveSource {
  * are stored with each item, so raise this when the rules change and the hub
  * relabels what it already holds. Otherwise a mistake outlives its fix by a week.
  */
-export const LABELS_VERSION = 12;
+export const LABELS_VERSION = 13;
 
 /**
  * A report that names no country, from a paper that covers its own. It counts
  * as news from there and never as evidence of a conflict: `primary` stays null.
  */
 const atHome = (match: MatchResult, country: string | null | undefined): MatchResult =>
-  match.countries.length || !country ? match : { countries: [country], primary: null, matchedBy: MATCHED_AT_HOME };
+  match.countries.length || !country ? match : { countries: [country], primary: null, inTitle: [], nouns: [], matchedBy: MATCHED_AT_HOME };
 
 /** Which feeds are the paper of a place, and of which. */
 const HOMES = new Map(NEWS_FEEDS.map((f) => [f.id, homeOf(f)]));

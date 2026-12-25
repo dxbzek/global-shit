@@ -997,7 +997,11 @@ hand-authored.
   Chad). Every item shows which rule tagged it, under the score breakdown.
 - **Cities are found by rules, and only where it is said plainly.** A story about a
   city that says so in other words stays on its country, and now and then one is put
-  on a city it only mentions. A city is one point: which street or district is not known.
+  on a city it only mentions. A summary's city counts for less than a headline's: not
+  where it is a government ("anger at Moscow"), somebody's place of work, long before the
+  news, a good way off, or in a country the headline is not about. On 95 reports the
+  rules had not been written from, 5 were put on the wrong city by their summary and 6
+  more could be argued about. A city is one point: which street or district is not known.
 - **The weather is what was seen, not what is coming.** It is 25 to 35 minutes
   old while someone is looking, and there is no forecast. Light rain, snow and drizzle are
   often missed. Nobody should go to sea by it.

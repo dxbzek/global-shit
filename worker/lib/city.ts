@@ -1,5 +1,5 @@
 import { TOWNS } from './cities.generated';
-import { COUNTRY_LIST } from './match';
+import { COUNTRY_LIST, matchCountries } from './match';
 import { fold } from '../../shared/fold';
 import { type Place, placeKey } from '../../shared/live';
 
@@ -12,6 +12,10 @@ import { type Place, placeKey } from '../../shared/live';
  * "outside", "the city of"), or a headline that is plainly about a city that is
  * not where a government sits. Anything less stays on the country, where it is
  * right if not exact.
+ *
+ * A summary tells more than the news: where the fund met that is paying, where
+ * the expert works, what happened there in August. So a city that only it names
+ * has to be in a country the headline is about, and none of those.
  */
 
 interface Town extends Place {
@@ -103,7 +107,51 @@ const FIRED_ON = new RegExp(`(?:^|[^\\p{L}])(?:attacks?|strikes?|raids?|airstrik
 const PLACED_KIND = new RegExp(`(?:^|[^\\p{L}])(?:${PLACING}|to)\\s+(?:[\\p{L}'’-]+\\s+){0,5}${KIND}(?:\\s+of)?\\s+$`, 'iu');
 const OF_THE = new RegExp(`(?:^|[^\\p{L}])(?:${KIND}|mayor|residents|people|streets|outskirts|parts|centre|center|suburbs?|skies|port|siege|battle|fall|km|miles?|kilomet(?:re|er)s?)\\s+(?:${DIRECTION}\\s+)?(?:of|from)\\s+${QUALIFIED}$`, 'iu');
 /** "In" that places a person, a belief or a reporter, and not the news. */
-const NOT_THE_NEWS = /(?:^|\P{L})(?:born|raised|based|headquartered|educated|studied|studying|lives?|living|grew up|listed|registered|confidence|faith|trust|interests?|believes?|reporters?|journalists?|correspondents?|reuters|afp|ap|cnn|bbc|writes?|reporting|emily)\s+(?:in|at|near|outside)\s+(?:the\s+)?$/iu;
+const NOT_THE_NEWS = /(?:^|\P{L})(?:born|raised|based|headquartered|educated|studied|studying|lives?|living|grew up|listed|registered|confidence|faith|trust|interests?|believes?|reporters?|journalists?|correspondents?|reuters|afp|ap|cnn|bbc|writes?|reporting|emily|residence (?:will be|is))\s+(?:in|at|near|outside)\s+(?:the\s+)?$/iu;
+
+/**
+ * Where somebody works or studied: "a director of the Max Planck Institute for
+ * Social Anthropology in Halle", "an independent shipping analyst in Shenzhen".
+ * One person's calling, and then nothing they did: "a student shot dead in
+ * Lagos" is the news, and so are "researchers at the university in Changsha".
+ */
+const WHERE_THEY_WORK = new RegExp(
+  '(?:^|\\P{L})(?:[Pp]rofessor|[Ll]ecturer|[Dd]ean|[Dd]irector|[Rr]esearcher|[Ff]ellow(?=\\s+(?:at|of|in|with)\\s)|[Aa]nalyst|[Ee]conomist|[Ss]trategist|[Hh]istorian|[Aa]nthropologist|[Cc]urator|[Ss]tudent|[Gg]raduate|[Ee]xpert|[Ss]cholar|[Ll]awyer|[Cc]onsultant|(?:[Ff]ormer |[Ee]x-)[Mm]ayor)' +
+    // Names, and small words that are not verbs.
+    "(?:,?\\s+(?:\\p{Lu}[\\p{L}'’&-]*|(?!(?:shot|dead|found|hurt|held|was|were|is|are|has|had|who|that|to|said|told|after|when|while)\\s)\\p{Ll}+(?<!(?:ed|ing|s))|is|was(?=\\s+a\\s)|studies|affairs|relations|politics|economics|sciences|arts|sports|markets|rights)){0,16}" +
+    '\\s+(?:in|at|near|of)\\s+$',
+  'u',
+);
+/** "The British School at Athens", which is a school. */
+const IN_ITS_NAME = /(?:School|University|College|Institute|Academy)\s+(?:at|of)\s+$/;
+/** What came before the news, and is told to explain it. */
+const BEFORE_THE_NEWS =
+  /(?:^|\P{L})(?:recent(?:ly)?|previous(?:ly)?|earlier this (?:month|year)|last (?:month|year|spring|summer|autumn|fall|winter))\s+(?:[\p{L}\p{N}.'’-]+\s+){0,6}(?:in|at|near|outside|on)\s+(?:the\s+)?$/iu;
+/** "Days after he met with Xi in Miami", "following talks between their leaders in Miami": the news is what came of it. */
+const SINCE_THEN =
+  /(?:^|\P{L})(?:(?:days|weeks|months|years|a (?:week|month|year)|decades) after|(?:following|since) (?:\p{L}+ ){0,3}?(?:talks|discussions|negotiations|meetings?|summits?|visits?) (?:between|among|during|by))\b[^,.;:]*\s(?:in|at|near)\s+(?:the\s+)?$/iu;
+/** Said of where a government sits, it is the government. */
+const GOVERNS = /(?:^|\P{L})(?:leaders(?:hip)?|officials|envoys?|ambassadors?|diplomats?|governments?|authorities|administration|politicians|policy-?makers|lawmakers|regime|rulers?|all(?:y|ies)|power(?:\s+\p{L}+)?|influence)\s+in\s+$/iu;
+/** "The US Embassy in Vilnius said." What happens to one, or before it, is there. */
+const ITS_EMBASSY = /\b(?:embassy|consulate|mission)\s+in\s+$/iu;
+const SAID = /^,?\s+(?:has\s+)?(?:said|says|confirmed|announced|told|added|wrote|noted|stated)\b/i;
+const TOWARDS = /(?:^|\P{L})towards?\s+$/iu;
+/** "Sparking widespread anger at Moscow." */
+const ANGER_AT = /(?:^|\P{L})(?:anger|angry|fury|furious|outrage|frustrat(?:ion|ed)|annoyance|criticism|swipes?|jabs?)\s+(?:at|with|of|against)\s+$/iu;
+const MOVING = /\b(?:launched|fired|head(?:s|ed|ing)?|advanc\w+|mov(?:es|ed|ing)|edg(?:es|ed|ing)|march\w*|drones?|missiles?|rockets?|travel\w*|fl(?:ew|ies|ying)|driv\w+|convoys?|troops)\b/i;
+/** "Some 90 kilometres east of Libreville" is not in it. */
+const SO_FAR = new RegExp(`(\\d[\\d,.]*)[\\s-]*(km|kms|kilomet(?:re|er)s?|miles?)\\s+(?:\\([^)]*\\)\\s+)?(?:to\\s+the\\s+)?(?:${DIRECTION}\\s+)?(?:of|from|outside|off)\\s+(?:(?:his|her|their|its|my|our)\\s+\\p{L}+\\s+(?:in|at)\\s+)?${QUALIFIED}$`, 'iu');
+const NEAR_KM = 30;
+function isFar(before: string): boolean {
+  // The city south of Shanghai is Ningbo.
+  if (new RegExp(`\\bcity\\s+(?:to\\s+the\\s+)?${DIRECTION}\\s+of\\s+$`, 'iu').test(before)) return true;
+  // "Just miles from Bethlehem", of Gaza.
+  if (/(?:^|[^\p{L}\d\s-])?(?:just|only|mere|few|some|many|hundreds of|thousands of)\s+(?:km|kilomet(?:re|er)s|miles)\s+(?:away\s+)?from\s+$/iu.test(before)) return true;
+  const [, n, unit] = SO_FAR.exec(before) ?? [];
+  return n !== undefined && Number(n.replace(/,/g, '')) * (/^mi/i.test(unit!) ? 1.6 : 1) > NEAR_KM;
+}
+/** "South of Nablus", which in a headline is where it happened. */
+const BESIDE = new RegExp(`(?:^|\\P{L})${DIRECTION}\\s+of\\s+$`, 'iu');
 
 /** What a city's name begins, and is not the city. */
 const WIDER = words(`
@@ -132,6 +180,8 @@ const LOCAL = words(`
   sewage sewers beach beaches residence aquarium planetarium slum slums square runway taxiway rush commuter nightlife homeowners
   council councillor councillors governor firefighters hospitals commuters shoppers crowds landlord skyline
 `);
+/** What New York has that is the state's. */
+const OF_THE_STATE = words('governor state legislature lawmakers senate senator assembly court attorney');
 /** What a capital has that is nowhere near it, because it is the country's. */
 const BEYOND = words('island islands sea strait gulf border borders embassy army navy troops forces');
 const DAYS = words('monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday');
@@ -183,6 +233,8 @@ interface Reading {
   states: Set<string>;
   /** When it was published. */
   when: number;
+  /** Its headline is of a court case. */
+  inCourt: boolean;
 }
 
 /** Which of the towns of one name is meant, or null if it cannot be told. */
@@ -221,7 +273,13 @@ const read = (text: string): Word[] =>
     return { text: word, at, end: at + word.length, capital: /^\p{Lu}/u.test(word) };
   });
 
-type Grade = 'placed' | 'named';
+interface Found {
+  town: Town;
+  grade: 'placed' | 'named';
+  sentence: string;
+  /** The day is given with it. */
+  dated: boolean;
+}
 
 /** Where governments sit that are not capitals of a country here. */
 const SEATS = words('erbil benghazi geneva hargeisa ramallah pretoria');
@@ -233,9 +291,29 @@ const EARLIER_MS = 10 * 86_400_000;
 /** Told as history, as in "arrives at the airport in Lod on September 11, 2005". */
 function longAgo(sentence: string, when: number): boolean {
   const year = new Date(when).getUTCFullYear();
-  if ([...sentence.matchAll(/\b(?:1[5-9]|20)\d\d\b/g)].some(([y]) => +y < year - (new Date(when).getUTCMonth() < 2 ? 1 : 0))) return true;
+  if ([...sentence.matchAll(/\b(?:1[5-9]|20)\d\d(?=s?\b)/g)].some(([y]) => +y < year - (new Date(when).getUTCMonth() < 2 ? 1 : 0))) return true;
   return [...sentence.matchAll(DAY)].some(([, d1, m1, m2, d2, y]) => Date.UTC(+y!, MONTHS.indexOf((m1 ?? m2)!.toLowerCase()), +(d1 ?? d2)!) < when - EARLIER_MS);
 }
+/** Months before a report that something in it happened, and it is another matter. The months to come are nearer than these. */
+const OLD_FROM = 2;
+const OLD_TO = 9;
+const MONTH = new RegExp(`(?:(in|since|on|the|a|an|from|of|during|until|last|early|mid|late|\\d{1,2})[\\s-]+)?\\b(${MONTHS.map((m) => m[0]!.toUpperCase() + m.slice(1)).join('|')})\\b(?=(?:[^.;]{0,24}?\\b(20\\d\\d)\\b)?)`, 'g');
+const TO_COME = /\b(?:will|scheduled|planned|upcoming|next|due|set to|to be held|to take place|until)\b/i;
+/** Told of a month long gone, as in "since August, when he lost his opening match in Cincinnati". */
+function monthsAgo(near: string, sentence: string, when: number): boolean {
+  const now = new Date(when);
+  return [...near.matchAll(MONTH)].some(([, led, month, year]) => {
+    // A march and "may" are words too.
+    if (!led && /^Ma/.test(month!)) return false;
+    const ago = now.getUTCMonth() - MONTHS.indexOf(month!.toLowerCase());
+    if (year) return (now.getUTCFullYear() - +year) * 12 + ago >= OLD_FROM;
+    return !TO_COME.test(sentence) && (ago + 12) % 12 >= OLD_FROM && (ago + 12) % 12 <= OLD_TO;
+  });
+}
+/** "In Athens on December 22", "in Dubai on Thursday": that is the event, whoever the headline is about. */
+const DATED = new RegExp(`^,?\\s+(?:on\\s+|late\\s+|early\\s+)*(?:${[...DAYS].join('|')}|${MONTHS.map((m) => `${m}\\s+\\d`).join('|')}|\\d{1,2}\\s+(?:${MONTHS.join('|')}))`, 'i');
+/** What a court hears happened long before, and mostly in the same city. */
+const IN_COURT = /\b(?:courts?|sentence[sd]?|convict(?:ed|ion|s)?|jail(?:ed|s)?|trial|charge[sd]|verdict|guilty|acquitt(?:ed|al)|custody|released|prosecut\w+|lawsuit|appeals?)\b/i;
 const sentenceAround = (text: string, at: number): string => {
   const from = Math.max(text.lastIndexOf('. ', at) + 1, 0);
   const to = text.indexOf('. ', at);
@@ -243,7 +321,15 @@ const sentenceAround = (text: string, at: number): string => {
 };
 
 /** "In Shanghai, Guangzhou and Chongqing": in none of them more than another. "In Antalya, Turkey, and" is another matter. */
-function isListed(rest: string): boolean {
+function isListed(rest: string, iso2: string): boolean {
+  // "Commitments adopted in The Hague and Ankara", "trading in Tokyo and Shanghai".
+  const [, other] = /^\s+and\s+(?:in\s+)?(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?)/u.exec(rest) ?? [];
+  if (other) {
+    const towns = [other, other.split(' ')[0]!].map((n) => townsCalled(fold(n))).find((t) => t.length) ?? [];
+    if (towns.some((t) => t.capital || t.people >= 1000) && !towns.some((t) => t.iso2 === iso2)) return true;
+  }
+  // Nor in "Beijing–Brasilia relations", or "in Baku or Yerevan".
+  if (/^(?:\s+or\s+|\s?[–—-]\s?(?=\p{Lu}[\p{L}]+\s+(?:relations|ties|talks|axis|flights?|route|line)))\p{Lu}/u.test(rest)) return true;
   const [, second] = /^,\s+(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?)(?:,|\s+and|\s+&)\s+\p{Lu}/u.exec(rest) ?? [];
   if (!second) return false;
   const name = fold(second);
@@ -255,12 +341,12 @@ const ELSEWHERE: Town = { name: '', iso2: '', lon: 0, lat: 0, people: 0, state: 
 const elsewhere = (wider: Set<Town>) => wider.add(ELSEWHERE);
 
 /** Every city a piece of text names, in order, and how sure it is that the news is there. */
-function citiesIn(text: string, reading: Reading, headline: boolean, wider: Set<Town>): Array<{ town: Town; grade: Grade }> {
+function citiesIn(text: string, reading: Reading, headline: boolean, wider: Set<Town>): Found[] {
   const all = read(text);
   const lettered = all.filter((w) => /^\p{L}{4,}/u.test(w.text));
   // "Fire In Lagos Kills Three": capitals say nothing about what is a name.
   const titled = lettered.length > 3 && lettered.filter((w) => w.capital).length / lettered.length > 0.75;
-  const found: Array<{ town: Town; grade: Grade }> = [];
+  const found: Found[] = [];
   const touching = (a: Word | undefined, b: Word | undefined) => Boolean(a && b && /^\s+$/.test(text.slice(a.end, b.at)));
 
   for (let i = 0; i < all.length; i++) {
@@ -272,7 +358,13 @@ function citiesIn(text: string, reading: Reading, headline: boolean, wider: Set<
       if (n > 1 && !last.capital && !/^\d/.test(last.text)) continue;
       const owned = /['’]s$/.test(last.text);
       const name = fold(run.map((w) => w.text).join(' ').replace(/['’]s$/, ''));
-      if (name.length < 3 || !townsCalled(name).length) continue;
+      if (name.length < 3) continue;
+      if (!townsCalled(name).length) {
+        // São Tomé and Príncipe is not São Tomé.
+        if (n === 1 || !COUNTRY_NAMES.has(name)) continue;
+        i += n - 1;
+        break;
+      }
 
       const next = all[i + n];
       const prev = all[i - 1];
@@ -293,7 +385,7 @@ function citiesIn(text: string, reading: Reading, headline: boolean, wider: Set<
         break;
       }
       if (!CITY_STATES.has(town.iso2) && COUNTRY_NAMES.has(name)) break;
-      if (!owned && WIDER.has(after) && !(after === 'city' && !next!.capital)) {
+      if (!owned && (WIDER.has(after) || (name === 'new york' && OF_THE_STATE.has(after))) && !(after === 'city' && !next!.capital)) {
         // "Zaporizhzhia region" in a headline is also what its summary means by "Zaporizhzhia".
         wider.add(town);
         break;
@@ -308,20 +400,35 @@ function citiesIn(text: string, reading: Reading, headline: boolean, wider: Set<
       // So is "near Tehran's Qeshm Island", a day's drive from it.
       const beyond = all.slice(i + 1, i + 4).some((w) => BEYOND.has(fold(w.text)));
       const theirs = owned && town.capital && !CITY_STATES.has(town.iso2) && (beyond || (!next?.capital && !LOCAL.has(next ? fold(next.text) : '')));
-      const placed = !theirs && (placing || FIRED_ON.test(before) || (after === 'city' && !next!.capital) || PLACED_KIND.test(before) || OF_THE.test(before)) && !NOT_THE_NEWS.test(before);
+      const placed = !theirs && (placing || FIRED_ON.test(before) || (after === 'city' && !next!.capital) || PLACED_KIND.test(before) || OF_THE.test(before) || (headline && BESIDE.test(before))) && !NOT_THE_NEWS.test(before);
       // "Across the Dnipro" is the river, and "in the Congo" is not a town.
       if (prev && /^the$/i.test(prev.text) && touching(prev, start)) break;
-      if (isListed(text.slice(last.end))) break;
-      if (longAgo(sentenceAround(text, run[0]!.at), reading.when)) break;
+      if (isListed(text.slice(last.end), town.iso2)) break;
+      const sentence = sentenceAround(text, run[0]!.at);
+      const dated = DATED.test(text.slice(last.end));
+      if (longAgo(sentence, reading.when)) break;
+      if (isFar(before) || IN_ITS_NAME.test(before)) break;
+      if (!headline) {
+        const lead = before.slice(-220);
+        if (WHERE_THEY_WORK.test(lead) || BEFORE_THE_NEWS.test(lead) || SINCE_THEN.test(lead)) break;
+        if (owned && /^\s+(?:recent|last|previous|former)\b/i.test(text.slice(last.end))) break;
+        if (ITS_EMBASSY.test(before) && SAID.test(text.slice(last.end))) break;
+        const governs = town.capital || SEATS.has(name);
+        if (governs && (GOVERNS.test(before) || ANGER_AT.test(before) || (TOWARDS.test(before) && !MOVING.test(before.slice(-60))))) break;
+        const said = sentence.indexOf(run[0]!.text);
+        // "Since October", after it, is until now.
+        const near = `${sentence.slice(Math.max(0, said - 60), said)}| ${sentence.slice(said, said + 45).replace(/\bsince\s+\p{Lu}\p{L}+/u, '')}`;
+        if (!reading.inCourt && monthsAgo(near, sentence, reading.when)) break;
+      }
       if (placed && (!doubtful || inFull || PLAIN_AFTER_IN.has(name))) {
-        found.push({ town, grade: 'placed' });
+        found.push({ town, grade: 'placed', sentence, dated });
       } else if (headline && !doubtful && town.people >= KNOWN_ALONE && !SPORT.test(text) && !NOT_THE_NEWS.test(before)) {
         const local = LOCAL.has(after);
         // Where a government sits is how papers say the government. Any other city
         // is only what a headline is about if it begins with it: "a boost from Abidjan".
         const begins = !prev || /(?:[:;.,!?|]\s+|["“‘]|\s[–—-]\s+)$/.test(before);
         const whole = CITY_STATES.has(town.iso2);
-        if (local || whole || (begins && !town.capital && !SEATS.has(name) && !titled)) found.push({ town, grade: 'named' });
+        if (local || whole || (begins && !town.capital && !SEATS.has(name) && !titled)) found.push({ town, grade: 'named', sentence, dated });
       }
       break;
     }
@@ -345,6 +452,34 @@ function countriesPlaced(title: string): Set<string> {
   return found;
 }
 
+/** A headline over many things, or none: a summary's first city is one of them. */
+const MANY_THINGS =
+  /^(?:re-?cap|digest|today in|briefing|things to do|opinion|editorial|comment|column|experience|letter from)\b|\bneed to know\b|\b(?:video news|news in brief|year in (?:review|pictures)|around the world)\b|\bround-?up\b|\btop \d+\b|\b\d+ (?:figures|things|moments|stories|reasons|ways|photos|pictures|highlights|takeaways|charts)\b/i;
+/** Prices are everywhere's, and what comes with them is a picture of a port or the time in Beijing. */
+const MARKETS =
+  /\b(?:oil|crude|brent|gold|fuel|stocks?|shares|markets?)\b(?:\s+[\p{L}]+){0,2}\s+(?:settles?|slides?|slips?|falls?|fell|drops?|rises?|rose|jumps?|surges?|soars?|eases?|mixed|flat|steady|declines?|gains?|climbs?|rebounds?|recovers?|tumbles?|plunges?)\b/iu;
+/** One person's own story, which happened wherever they were. What is quoted is somebody else's. */
+const QUOTED = /["“][^"”]*["”]|(?<![\p{L}])['‘][^'’]*(?:['’]\p{L}[^'’]*)*['’](?!\p{L})/gu;
+/** "Barbarez: I turned down offers" is what Barbarez said. */
+const SPEAKER = /^(?:\p{Lu}[\p{L}.'’-]+\s?){1,4}:\s/u;
+const PERSONAL = /(?<![\p{L}\p{N}.'’-])(?:I|I['’](?:m|ve|d|ll)|[Mm]y|[Mm]e)(?![\p{L}\p{N}.'’-])/u;
+
+/** The city a summary puts the news in, for a headline that does not say. */
+function citySummarised(title: string, told: string, reading: Reading, wider: Set<Town>): Town | null {
+  if (MANY_THINGS.test(title) || MARKETS.test(title) || new RegExp(`\\bin ${new Date(reading.when).getUTCFullYear()}\\W*$`).test(title)) return null;
+  if (!SPEAKER.test(title) && PERSONAL.test(title.replace(QUOTED, ' '))) return null;
+  const said = countriesPlaced(title);
+  const cities = citiesIn(told, reading, false, wider);
+  const first = cities.find((c) => !said.size || said.has(c.town.iso2));
+  if (!first) return null;
+  // "Wants a hearing for the Israeli right in Washington and for Jews abroad in Jerusalem."
+  if (cities.some((c) => c.sentence === first.sentence && c.town.iso2 !== first.town.iso2)) return null;
+  // A headline about Vanuatu is not news from Manila, wherever the money was voted.
+  const { inTitle, nouns } = matchCountries(title, null, reading.home);
+  if (nouns.length && !inTitle.includes(first.town.iso2) && !first.dated) return null;
+  return first.town;
+}
+
 /**
  * The city a report's news is in. The headline is believed before the summary,
  * and of the summary only what places something.
@@ -352,11 +487,10 @@ function countriesPlaced(title: string): Set<string> {
 export function cityOf(title: string, summary: string | null | undefined, countries: readonly string[], home?: string | null, publishedAt?: string): Place | null {
   if (!countries.length) return null;
   const told = (summary ?? '').slice(0, 400);
-  const reading: Reading = { countries, home, states: statesNamed(`${title} . ${told}`), when: publishedAt ? Date.parse(publishedAt) : Date.now() };
+  const reading: Reading = { countries, home, states: statesNamed(`${title} . ${told}`), when: publishedAt ? Date.parse(publishedAt) : Date.now(), inCourt: IN_COURT.test(title) };
   const wider = new Set<Town>();
   const inTitle = citiesIn(title, reading, true, wider);
-  const said = countriesPlaced(title);
-  const first = inTitle.find((c) => c.grade === 'placed') ?? inTitle[0] ?? citiesIn(told, reading, false, wider).find((c) => !said.size || said.has(c.town.iso2));
-  if (!first || wider.has(first.town) || wider.has(ELSEWHERE)) return null;
-  return asPlace(first.town);
+  const town = (inTitle.find((c) => c.grade === 'placed') ?? inTitle[0])?.town ?? citySummarised(title, told, reading, wider);
+  if (!town || wider.has(town) || wider.has(ELSEWHERE)) return null;
+  return asPlace(town);
 }
