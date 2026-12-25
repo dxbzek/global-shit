@@ -262,7 +262,10 @@ export class Rig {
         this.glide = [east * keep, north * keep];
       }
       // Eases in and out, so taking hold or letting go never shows as a step.
-      this.turnSpeed += ((this.idling && !this.still ? IDLE_TURN : 0) - this.turnSpeed) * share(dt, this.idling ? 1.4 : 0.12);
+      const turns = this.idling && !this.still;
+      this.turnSpeed += ((turns ? IDLE_TURN : 0) - this.turnSpeed) * share(dt, turns ? 1.4 : 0.12);
+      // Slower than this nobody sees it move, but each step of it is a whole picture to draw.
+      if (!turns && Math.abs(this.turnSpeed) < 1e-3) this.turnSpeed = 0;
       if (Math.abs(this.turnSpeed) > 1e-5) {
         this.goal.lon = wrap(this.goal.lon + this.turnSpeed * dt);
         this.view.lon = wrap(this.view.lon + this.turnSpeed * dt);

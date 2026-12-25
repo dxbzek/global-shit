@@ -343,6 +343,19 @@ for (const [n, to] of [
   check('but goes round to the news, and stays there', Math.abs(t.rig.view.lon - start.lon - 1.2) < 1e-6, `${((t.rig.view.lon - start.lon) * deg).toFixed(2)} degrees round`);
 }
 {
+  // Four frames a second, as on the computers this is for.
+  const t = make({ ...start }, { idle: true });
+  t.rig.idle(true);
+  t.run(6000);
+  t.rig.still = true;
+  let frames = 0;
+  for (; frames < 100; frames++) {
+    clock += 250;
+    if (!t.rig.step(clock)) break;
+  }
+  check('a slow computer is soon done turning', frames <= 8, `${frames} more frames`);
+}
+{
   const { outputFiles } = await build({ entryPoints: ['web/src/pace.ts'], write: false, format: 'esm', bundle: true, logLevel: 'error' });
   const { Pace } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
   /** Frames on a computer that needs so long for all the pixels, on top of what has nothing to do with them. */

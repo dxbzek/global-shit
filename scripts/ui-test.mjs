@@ -44,10 +44,13 @@ function reader(who, page) {
   page.setDefaultTimeout(20_000);
   page.on('pageerror', (err) => problems.push(`${who}: ${err.message}`));
   page.on('console', (msg) => {
+    // Real outlets take pictures down or keep them to themselves. The page leaves those out, which has a check of its own.
+    if (!FIXTURE && msg.location().url && !msg.location().url.startsWith(BASE)) return;
     if (msg.type() !== 'error' || UNPLUGGED.test(msg.text()) || EXTERNAL.test(msg.location().url) || EXTERNAL.test(msg.text())) return;
     problems.push(`${who}: ${msg.text().slice(0, 200)}`);
   });
   page.on('requestfailed', (req) => {
+    if (!FIXTURE && !req.url().startsWith(BASE)) return;
     // Aborted means this test navigated away mid-request.
     if (EXTERNAL.test(req.url()) || req.failure()?.errorText === 'net::ERR_ABORTED' || UNPLUGGED.test(req.failure()?.errorText)) return;
     problems.push(`${who}: ${req.url()} ${req.failure()?.errorText}`);
@@ -118,7 +121,8 @@ async function atDesk(browser) {
     must((await page.locator('#countries .country-row').count()) > 200, 'the country list is not complete');
     await page.locator('#markets .price').nth(2).waitFor();
     const markets = await page.locator('#markets').innerText();
-    must(/Brent crude\s+78\.42/.test(markets) && /Nat gas\s+2\.86/.test(markets), `prices read "${markets}"`);
+    const prices = FIXTURE ? /Brent crude\s+78\.42[^]*Nat gas\s+2\.86/ : /Brent crude\s+\d+\.\d\d[^]*Nat gas\s+\d+\.\d\d/;
+    must(prices.test(markets), `prices read "${markets}"`);
     must((await page.locator('#markets .price-day').count()) === 1, 'the bar does not say which day the prices are for');
     const box = await page.locator('#globe canvas').boundingBox();
     must(box && box.width > 400 && box.height > 400, `globe is ${JSON.stringify(box)}`);
@@ -211,7 +215,8 @@ async function atDesk(browser) {
     const after = await count(page);
     await page.locator('.applied-tag', { hasText: 'Politics' }).click();
     await lacks(page, 'cat=');
-    await page.waitForFunction((n) => Number.parseInt(document.querySelector('.pane-latest .pane-count').textContent, 10) >= n, before);
+    // Real news also drops out after a day, even while this is running.
+    await page.waitForFunction((n) => Number.parseInt(document.querySelector('.pane-latest .pane-count').textContent, 10) >= n, FIXTURE ? before : Math.floor(before * 0.97));
     return `${before} to ${after} and back`;
   });
 
@@ -651,7 +656,7 @@ async function onPhone(browser) {
     must((await page.locator('#latest .story-title').first().boundingBox()).y < 700, 'the first headline is off screen');
   });
 
-  await check('a headline on the map keeps clear of the bar below it', async () => {
+  if (FIXTURE) await check('a headline on the map keeps clear of the bar below it', async () => {
     // Low on the globe, where the first choice of place is under the bar.
     await fetch(`${FIXTURE}/inject`, { method: 'POST', body: JSON.stringify({ title: 'Landslide in Nigeria buries dozens of houses', hosts: ['feeds.bbci.co.uk'] }) });
     const card = page.locator('.arrival-card', { hasText: 'Nigeria' });
