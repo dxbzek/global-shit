@@ -234,6 +234,28 @@ async function atDesk(browser) {
       await lacks(page, param);
     });
   }
+
+  await check('a source is on offer only while it has news in the time range', async () => {
+    const said = [];
+    for (const [hours, range] of [[1, '1 hour'], [168, '7 days'], [24, '24 hours']]) {
+      await page.locator('.filters .chip', { hasText: range }).click();
+      let offered, stocked;
+      // Real news comes and goes between the two questions, so it may take a second look.
+      for (let tries = 0; tries < 10 && (!offered || offered !== stocked); tries += 1) {
+        await page.waitForTimeout(tries ? 1000 : 100);
+        const totals = await Promise.all(['news', 'tv', 'press'].map(async (sourceType) => {
+          const answer = await page.request.get(`${BASE}/api/feed?${new URLSearchParams({ since: String(hours), sourceType, limit: '1' })}`);
+          return [sourceType, (await answer.json()).total];
+        }));
+        stocked = totals.filter(([, n]) => n).map(([id]) => `src-${id}`).join(', ');
+        offered = (await page.locator('.filters [data-key^="src-"]').evaluateAll((chips) => chips.map((c) => c.dataset.key))).join(', ');
+      }
+      must(offered === stocked, `within ${range} it offers ${offered} and has ${stocked}`);
+      said.push(`${range}: ${offered.replaceAll('src-', '')}`);
+    }
+    if (FIXTURE) must(new Set(said.map((s) => s.split(': ')[1])).size > 1, `nothing was ever hidden: ${said}`);
+    return said.join('; ');
+  });
   await page.locator('.filters-toggle').click();
 
   await check('statuses filter and sorts reorder the country list', async () => {
@@ -631,10 +653,14 @@ async function atDesk(browser) {
     await page.goto(`${BASE}/?src=reddit`);
     await page.waitForFunction(() => document.querySelectorAll('.pane-latest .story').length > 5, null, { timeout: 20_000 });
     must((await page.locator('.applied-tag').count()) === 0, 'it filters by a source that no longer exists');
+  });
+
+  await check('a source that was chosen stays on offer when it has nothing', async () => {
+    await page.goto(`${BASE}/?src=tv&since=1`);
+    await page.locator('.applied-tag', { hasText: 'TV' }).waitFor();
+    await page.waitForFunction(() => /\d/.test(document.querySelector('.pane-latest .pane-count').textContent), null, { timeout: 20_000 });
     await page.locator('.filters-toggle').click();
-    const names = await page.locator('.filters [aria-label="Source"] .chip').allTextContents();
-    must(names.join() === 'News,TV,Press conferences', `the sources are ${names}`);
-    return names.join(', ');
+    must((await page.locator('.filters [data-key="src-tv"]').getAttribute('aria-pressed')) === 'true', 'it cannot be turned off where it was turned on');
   });
 
   await check('nothing scrolls sideways', async () => {

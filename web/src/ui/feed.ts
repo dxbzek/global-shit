@@ -1,4 +1,4 @@
-import type { AppMeta, StoryView } from '../api';
+import type { AppMeta, Counts, StoryView } from '../api';
 import type { Model } from '../model';
 import { DEFAULT_STATE, hasActiveFilters, type AppState, type Store } from '../state';
 import { now } from '../clock';
@@ -43,6 +43,10 @@ export class FeedView {
   private readonly restHeading: HTMLElement;
   private readonly filtersId = 'feed-filters';
   private filtersOpen = false;
+  /** When each kind of source last had a story, once that is known. */
+  private newest: Counts['newest'] | undefined;
+  /** The kinds of source on offer when the filters were last drawn. */
+  private offered = '';
   /** Arrived while the page was open, and when. */
   private readonly fresh = new Map<string, number>();
   /** Arrived above the fold while the reader was further down. */
@@ -144,6 +148,8 @@ export class FeedView {
     if (model.pending) return;
     const state = this.store.get();
     for (const [id, at] of this.fresh) if (now() - at > NEW_MS) this.fresh.delete(id);
+    this.newest = model.counts?.newest;
+    if (this.offered !== this.sources().join()) this.renderControls();
 
     const { stories, total } = model;
     this.summary.textContent = model.asking ? 'Searching' : model.error && !stories.length ? '' : `${total} ${total === 1 ? 'story' : 'stories'}`;
@@ -222,6 +228,15 @@ export class FeedView {
   // Controls
   // -------------------------------------------------------------------------
 
+  /** The kinds of source with a story in the time range, and any already chosen. */
+  private sources(): string[] {
+    const { since, sourceTypes } = this.store.get();
+    const from = now() - since * 3_600_000;
+    return this.meta.sourceTypes
+      .map((t) => t.id)
+      .filter((id) => !this.newest || sourceTypes.includes(id) || Date.parse(this.newest[id] ?? '') >= from);
+  }
+
   renderControls(): void {
     const state = this.store.get();
     const { store, meta } = this;
@@ -229,7 +244,8 @@ export class FeedView {
     const chip = (label: string, on: boolean, toggle: () => void, extra: Record<string, string> = {}) =>
       button({ class: 'chip', 'aria-pressed': String(on), ...extra }, [label], toggle);
 
-    const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : undefined;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.root.contains(active) ? active.dataset.key : undefined;
     const folded =
       state.regions.length + state.sourceTypes.length + state.outlets.length +
       Number(state.since !== DEFAULT_STATE.since) + Number(state.sort !== DEFAULT_STATE.sort) +
@@ -256,6 +272,8 @@ export class FeedView {
         el('span', { class: 'eyebrow', text: label }),
         el('div', { class: 'chips' }, chips),
       ]);
+    const sources = this.sources();
+    this.offered = sources.join();
     this.filters.hidden = !this.filtersOpen;
     this.filters.replaceChildren(
       group('Time', meta.timeRanges.map((t) =>
@@ -267,15 +285,17 @@ export class FeedView {
         ...[50, 70].map((n) =>
           chip(`Score ${n}+`, state.minScore === n, () => store.set({ minScore: state.minScore === n ? null : n }), { 'data-key': `score-${n}` })),
       ]),
-      group('Source', meta.sourceTypes.map((t) =>
-        chip(t.label, state.sourceTypes.includes(t.id), () => store.toggleIn('sourceTypes', t.id), { 'data-key': `src-${t.id}` }))),
+      ...(sources.length
+        ? [group('Source', meta.sourceTypes.filter((t) => sources.includes(t.id)).map((t) =>
+            chip(t.label, state.sourceTypes.includes(t.id), () => store.toggleIn('sourceTypes', t.id), { 'data-key': `src-${t.id}` })))]
+        : []),
       group('Region', meta.regions.map((r) =>
         chip(r, state.regions.includes(r), () => store.toggleIn('regions', r), { 'data-key': `region-${r}` }))),
     );
 
     this.renderApplied(state);
     // Rebuilding the row must not drop a keyboard user back at the top.
-    if (focused) this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    if (focused) (this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`) ?? this.filtersButton).focus({ preventScroll: true });
   }
 
   private renderApplied(state: AppState): void {

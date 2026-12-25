@@ -434,9 +434,11 @@ function answer(target) {
   }
   if (host === 'datahub.io') return ['text/csv', spotPrices(target.pathname)];
   if (host === 'www.youtube.com') {
+    // The White House holds press conferences. The BBC reports, though not lately.
+    const press = target.search.endsWith('UCYxRlFDqcWM4y7FfpiAN3KQ');
     const entries = events
-      .filter((e, i) => !e.hosts && i % 9 === 4)
-      .map((e) => ({ title: `Press conference: ${e.titles[0]}`, at: e.at + 25 * MIN, url: `https://www.youtube.com/watch?v=${slug(e.titles[0]).slice(0, 11)}` }));
+      .filter((e, i) => !e.hosts && (press ? i % 9 === 4 : i % 9 === 7 && e.at < START - 120 * MIN))
+      .map((e) => ({ title: press ? `Press conference: ${e.titles[0]}` : e.titles[0], at: e.at + 25 * MIN, url: `https://www.youtube.com/watch?v=${slug(e.titles[0]).slice(0, 11)}` }));
     return ['application/atom+xml', atom('Sample channel', entries)];
   }
   if (ARABIC_FEEDS.has(target.href)) return ['application/rss+xml', rss(host, arabicEntries(host))];

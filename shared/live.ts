@@ -150,6 +150,8 @@ export interface Counts {
   items: number;
   stories: number;
   confirmed: number;
+  /** When each kind of source was last in a story on everybody's list. */
+  newest: Record<string, string>;
 }
 
 export interface SourceSummary {

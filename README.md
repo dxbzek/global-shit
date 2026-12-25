@@ -75,6 +75,7 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Filters.** Category, status, region, source type, time range,
   minimum score, confirmed only, and words in the headline. They combine, each
   can be removed on its own, and all are in the URL, so any view can be shared.
+  A source type with nothing in the time range is not offered until it has.
 - **Room for the globe.** The buttons on its edges hide the column beside them,
   and the one under the zoom hides both, and the chart below. It is remembered. Opening a country
   brings the right one back until the country is closed.

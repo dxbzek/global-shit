@@ -125,9 +125,17 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
       items: items.length,
       stories: views.length,
       confirmed: views.filter((s) => s.confidence === 'confirmed').length,
+      newest: newestOf(views),
     },
     pulse: pulseOf(items, now),
   };
+}
+
+/** The stories come newest first, so the first of each kind is its newest. */
+function newestOf(views: StoryView[]): Counts['newest'] {
+  const newest: Counts['newest'] = {};
+  for (const s of views) if (!s.local) for (const type of s.sourceTypes) newest[type] ??= s.latestAt;
+  return newest;
 }
 
 /** Told by one paper, of its own place, and of no interest to anybody else. */

@@ -408,6 +408,9 @@ for (const group of SAME_WITH_SUMMARIES) {
   check(countries.get('MW').topics.politics === 1, "it counts among its country's stories", JSON.stringify(countries.get('MW').topics));
   const all = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: null };
   const shown = (narrowed) => matchesFilter(stories[0], { ...all, ...narrowed }, () => 'Africa');
+  const video = { ...home, id: 'video', url: 'https://video.example/1', title: 'Volcano erupts in Iceland', sourceType: 'tv', countries: ['IS'], primaryCountry: 'IS', matchedBy: 'name', seenAt: home.publishedAt };
+  const { newest } = buildRollup([{ ...home, seenAt: home.publishedAt }, video], null).counts;
+  check(Object.keys(newest).join() === 'tv' && newest.tv === new Date(video.publishedAt).toISOString(), 'a source is on offer for what is on that list, and not for what is only on a country\'s', JSON.stringify(newest));
   check(!shown({}) && shown({ countries: ['MW'] }) && shown({ regions: ['Africa'] }), "and is in its country's news and not in everybody's");
 
   const gunmen = read('nyasatimes', 'Gunmen kill twelve soldiers in ambush').map((i) => ({ ...i, seenAt: i.publishedAt }));
