@@ -603,6 +603,8 @@ const FRICTION = [
   ['troops on the move', 'ET', 'tension', ['Ethiopia mobilises more troops near Eritrea', 'a'], ['Ethiopia and Eritrea in border standoff', 'b']],
   ['threats, and no fighting', 'CU', 'tension', ['Cuba responds to Trump: Ready to face any military operation', 'a'], ['Trump says he\'ll decide within weeks on possible Cuba military operations', 'b']],
   ['one that speaks up for another', 'CN', 'unknown', ['Trump Should "Cease Threats Of Force": China Backs Cuba Against US', 'a'], ['China backs Cuba and says US should cease threats of force', 'b']],
+  ['a truce extended despite tensions', 'CN', 'unknown', ['US, China agree to extend trade truce for six months despite chip tensions', 'a'], ['US and China extend trade truce until July 2027 despite tensions over chip restrictions', 'b']],
+  ['a truce that frays', 'AM', 'tension', ['Tensions rise on Armenia border as truce frays', 'a'], ['Armenia and Azerbaijan in standoff as truce frays', 'b']],
   ['parties that fall out', 'IN', 'unknown', ["Rahul Gandhi's refusal to soften his stance causes opposition INDIA bloc tensions", 'a'], ['INDIA bloc tensions grow as allies in India quarrel over seats', 'b']],
   ['rising tensions', 'CU', 'tension', ['Cuba-US tensions high as marines hold drills', 'a'], ['Cuba warns of standoff with Washington', 'b']],
 ];

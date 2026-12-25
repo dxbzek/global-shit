@@ -276,11 +276,11 @@ const BETWEEN_TWO =
 
 /**
  * The same words when it is over or getting better: "easing months of tension",
- * "UK lifts sanctions". And a day on the stock market is about the market,
- * whichever tensions it is said to be moved by.
+ * "UK lifts sanctions", a truce that is extended. And a day on the stock market
+ * is about the market, whichever tensions it is said to be moved by.
  */
 const EASING =
-  /\b(?:eas(?:e|es|ed|ing)|lift(?:s|ed|ing)?|end(?:s|ed|ing)?|resolv\w*|settle[sd]?|settlement|defus\w*|de-?escalat\w*|thaw\w*|calm(?:s|ed|ing)?|after (?:[\w'’-]+ ){0,2}dispute|(?:remov|scrap|waiv|drop)\w* (?:[\w'’-]+ ){0,3}sanctions)\b/i;
+  /\b(?:eas(?:e|es|ed|ing)|lift(?:s|ed|ing)?|end(?:s|ed|ing)?|resolv\w*|settle[sd]?|settlement|defus\w*|de-?escalat\w*|thaw\w*|calm(?:s|ed|ing)?|extend(?:s|ed|ing)? (?:[\w'’-]+ ){0,3}truce|after (?:[\w'’-]+ ){0,2}dispute|(?:remov|scrap|waiv|drop)\w* (?:[\w'’-]+ ){0,3}sanctions)\b/i;
 /** Tension within a government or a family is nobody else's. */
 const WITHIN = /\b(?:succession|party|family|coalition|cabinet|india bloc|racial|communal|workplace) tensions?\b/i;
 const MARKET_DAY = /\b(?:stocks|shares|index|markets|won|yen|rupee|dollar|gold)\b/i;
