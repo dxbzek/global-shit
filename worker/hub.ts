@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } from './types';
-import type { DeltaMessage, EarlierReport, Language, LiveMessage, Quake, SourceSummary } from '../shared/live';
+import type { DeltaMessage, Discussion, EarlierReport, Language, LiveMessage, Quake, SourceSummary } from '../shared/live';
 import type { Env } from './env';
 import { Alerts } from './alerts';
 import { paceFor } from './pace';
@@ -13,6 +13,7 @@ import { BATCH, DAILY_NEURONS, translate, type Text } from './lib/translate';
 import { LABELS_VERSION, LIVE_SOURCES, relabel, type Fetched, type LiveSource, type Parsed } from './sources/fetchers';
 import { fetchLeaders, fetchRelations } from './sources/wikidata';
 import { fetchPrices } from './sources/markets';
+import { fetchDiscussions } from './sources/discussions';
 import { fetchConflicts } from './sources/conflicts';
 
 /**
@@ -110,11 +111,18 @@ const MAX_SOCKETS = 5000;
  */
 const REFERENCE = {
   prices: { every: 3600, from: 'datahub' },
+  discussions: { every: 15 * 60, from: 'lemmy.world' },
   conflicts: { every: 6 * 3600, from: 'ucdp' },
   leaders: { every: 12 * 3600, from: 'wikidata' },
   relations: { every: 12 * 3600, from: 'wikidata' },
 } as const;
 type ReferenceId = keyof typeof REFERENCE;
+
+/**
+ * How long discussions are shown once they can no longer be read. What people
+ * have since taken down should not stay up here.
+ */
+const DISCUSSIONS_LAST_MS = 2 * 3_600_000;
 
 /** What the loop remembers about one source between sweeps. */
 interface SourceState {
@@ -201,6 +209,7 @@ export class PulseHub extends DurableObject<Env> {
   private relations: Cached<Relation[]> | null;
   private conflicts: Cached<ConflictBlock> | null;
   private prices: Cached<PriceQuote[]> | null;
+  private discussions: Cached<Discussion[]> | null;
   private readonly translation: Translation;
   private readonly alerts: Alerts;
   private translating = false;
@@ -226,6 +235,7 @@ export class PulseHub extends DurableObject<Env> {
     this.relations = this.store.read('relations');
     this.conflicts = this.store.read('conflicts');
     this.prices = this.store.read('prices');
+    this.discussions = this.store.read('discussions');
     this.translation = this.store.read('translation') ?? {
       waiting: [], done: {}, day: '', neurons: 0, failures: 0, restUntil: 0, health: null,
     };
@@ -853,7 +863,7 @@ export class PulseHub extends DurableObject<Env> {
   }
 
   /** Re-derives everything and pushes what is different to every reader. */
-  private publish(extra: Pick<DeltaMessage, 'quakes' | 'prices'> = {}, before = this.rollup): void {
+  private publish(extra: Pick<DeltaMessage, 'quakes' | 'prices' | 'discussions'> = {}, before = this.rollup): void {
     const now = Date.now();
     const after = (this.derived = this.derive(now));
     this.meta.derivedAt = now;
@@ -861,7 +871,7 @@ export class PulseHub extends DurableObject<Env> {
     if (this.alerts.consider(after.stories, now) && !this.sweeping) this.ctx.waitUntil(this.scheduleSweep(now + 1000));
     const diff = diffRollups(before, after);
     const quiet = !diff.stories.length && !diff.removed.length && !diff.countries.length;
-    if (quiet && !extra.quakes && !extra.prices) return;
+    if (quiet && !extra.quakes && !extra.prices && !extra.discussions) return;
 
     this.meta.revision += 1;
     this.store.write('meta', this.meta);
@@ -921,7 +931,7 @@ export class PulseHub extends DurableObject<Env> {
         }
         state.failures = ok ? 0 : state.failures + 1;
         const wait = REFERENCE[id].every * 1000;
-        state.dueAt = Date.now() + (ok ? wait : Math.min(wait, 60_000 * 2 ** state.failures));
+        state.dueAt = Date.now() + (ok ? wait : Math.min(wait, 60_000 * 2 ** state.failures)) * this.scale();
         this.store.write('reference', this.reference);
       }
     } finally {
@@ -937,6 +947,15 @@ export class PulseHub extends DurableObject<Env> {
         const before = quoteKey(this.prices);
         this.prices = this.keep('prices', this.prices, got, got.data.length > 0);
         if (quoteKey(this.prices) !== before) this.publish({ prices: true });
+        return got.health.ok;
+      }
+      case 'discussions': {
+        const got = await fetchDiscussions(options);
+        const was = this.discussions;
+        const over = !was || Date.parse(was.updatedAt) < Date.now() - DISCUSSIONS_LAST_MS;
+        this.discussions = this.keep('discussions', was, got, got.health.ok || over);
+        const { data } = this.discussions;
+        if (JSON.stringify(data) !== JSON.stringify(was?.data ?? [])) this.publish({ discussions: data });
         return got.health.ok;
       }
       case 'conflicts': {
@@ -1009,6 +1028,7 @@ export class PulseHub extends DurableObject<Env> {
       relations: this.relations,
       conflicts: this.conflicts,
       prices: this.prices,
+      discussions: this.discussions,
     };
   }
 }

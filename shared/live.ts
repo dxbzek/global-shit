@@ -123,6 +123,17 @@ export interface Quake {
   url: string;
 }
 
+/** A post people are commenting on in a public forum. Never evidence for anything. */
+export interface Discussion {
+  title: string;
+  /** The discussion itself. The article is linked from there. */
+  url: string;
+  comments: number;
+  /** Whose article it is about. */
+  outlet: string;
+  postedAt: string;
+}
+
 /** Reports published in one slice of the last 24 hours. */
 export interface PulseSlice {
   /** ISO 8601 start of the slice. */
@@ -195,6 +206,8 @@ export interface DeltaMessage {
   pulse: PulseSlice[];
   /** The full current list, present only when it changed. */
   quakes?: Quake[];
+  /** The full current list, present only when it changed. */
+  discussions?: Discussion[];
   /** Set when prices were republished, so the client refetches that one block. */
   prices?: boolean;
 }

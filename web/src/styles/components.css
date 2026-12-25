@@ -443,6 +443,20 @@
 .top-stories .feed-heading { padding-bottom: 12px; }
 .feed-more { padding: 18px var(--gutter) 24px; }
 
+/* What people say, on paper of another shade and smaller than the news. */
+.discussions { padding: 18px var(--gutter) 6px; background: var(--sheet); border-bottom: 4px solid var(--rule); }
+.discussions .eyebrow { color: var(--ink-dim); }
+.discussions .detail { margin: 6px 0 4px; }
+.discussions .detail a { color: var(--ink-dim); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.discussions .detail a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.discussions li { padding: 11px 0; border-top: 1px solid var(--rule); }
+.discussions .detail + ul > li:first-child { border-top: 0; }
+.discussion-title { display: block; font: 500 15px/1.33 var(--serif); text-wrap: pretty; overflow-wrap: anywhere; }
+.discussion-title:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.discussion-title:visited { color: var(--ink-dim); }
+.discussion-foot { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 12px; color: var(--ink-faint); }
+.discussion-foot .num { color: var(--ink-dim); }
+
 /*
  * Text on the left, picture on the right. The picture is as tall as it needs
  * to be and no taller, so a short headline does not leave a hole beneath it.
@@ -712,6 +726,7 @@
   .country-row .star[aria-pressed='false'] { opacity: 0.7; }
   .close { width: 44px; height: 44px; }
 
+  .discussion-title { padding-block: 3px; font-size: 16px; }
   .story { padding-block: 17px 13px; }
   .story-title { font-size: 18px; }
   .photo { width: 108px; }

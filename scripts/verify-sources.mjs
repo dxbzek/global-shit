@@ -588,6 +588,22 @@ const SOURCES = [
     },
   },
 
+  // ---- What people are discussing ----------------------------------------
+  {
+    id: 'discussions',
+    name: 'World News on Lemmy.World (RSS)',
+    required: false,
+    async run() {
+      const res = await fetchThrottled('https://lemmy.world/feeds/c/world.xml?sort=Active&limit=30');
+      expect(res.ok, `HTTP ${res.status}`);
+      const posts = (await res.text()).match(/<item>[^]*?<\/item>/g) ?? [];
+      expect(posts.length > 0, 'no posts');
+      const read = posts.filter((p) => /-?\d+ points? \| <a href="https:\/\/lemmy\.world\/post\/\d+">\d+ comments?<\/a>/.test(p));
+      expect(read.length === posts.length, `the comments of ${posts.length - read.length} posts cannot be read`);
+      return { count: posts.length, sample: { title: /<title>([^<]*)/.exec(posts[0])?.[1] } };
+    },
+  },
+
   // ---- Earthquakes -------------------------------------------------------
   {
     id: 'usgs-quakes',

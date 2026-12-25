@@ -102,6 +102,16 @@ check('a new socket is greeted with the current revision', hello?.revision >= 1,
 ws.send('ping');
 check('the runtime answers keep-alives', Boolean(await until(() => pongs, 3000)));
 
+// --- what people are discussing -------------------------------------------------
+
+check('discussions come beside the news: the most commented on first, one event once',
+  JSON.stringify(feed.discussions?.map((d) => d.comments)) === '[64,12,5]' && feed.discussions.every((d) => /^https:\/\/lemmy\.world\/post\/\d+$/.test(d.url)),
+  JSON.stringify(feed.discussions?.map((d) => [d.comments, d.title])));
+check('and none of them is a report', !feed.stories.some((s) => s.citations.some((c) => c.domain.includes('lemmy')) || s.title.includes('Readers weigh up')));
+// The forum is not asked again for a while. Awaited near the end.
+await post('/discuss', [{ title: 'Peru finds an older city under the city', comments: 21 }]);
+const talked = waitFor((m) => m.type === 'delta' && m.discussions?.some((d) => d.title.includes('older city')), 150_000);
+
 // --- a story breaks ---------------------------------------------------------
 
 const token = `Zanzibar lighthouse reopens ${Date.now().toString(36)}`;
@@ -233,6 +243,12 @@ check('rain that stops arriving is said to be missing, and what there was stays'
 await post('/fail', { host: RAIN, status: 0 });
 const again = await until(async () => ((await get('/api/weather')).late.length ? null : true), 45_000, 500);
 check('and it is no longer said once it is back', Boolean(again));
+
+// --- the forum again ----------------------------------------------------------
+
+const talk = await talked;
+check('a new discussion is pushed, and what is gone from the forum is gone here', talk?.discussions.length === 1, JSON.stringify(talk?.discussions));
+check('nothing in the news changed for it', talk?.stories.every((s) => !s.title.includes('older city')) && (await get('/api/feed')).discussions.length === 1);
 
 // --- good manners upstream ---------------------------------------------------
 

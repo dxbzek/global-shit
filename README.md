@@ -37,6 +37,10 @@ written from memory, and anything a source does not provide reads **No data**.
   a place kept for good news, then the newest. If you scroll down, arrivals wait behind a "3 new
   stories" button rather than moving the page under you, and a line marks where
   you left off last time.
+- **What people are discussing.** Under the top stories, the four articles with the
+  most comments in the World News community of Lemmy, an open forum. Each leads to
+  its discussion. It is talk and says so: nothing in it counts towards a story, a
+  score or a country's status.
 - **Globe.** New stories ring out from their country with the headline beside
   it, small ones taking turns, whatever they are about. Countries are coloured by conflict status, dots show where the news is,
   rings show today's earthquakes, and the shadow is where it is night, with its
@@ -633,6 +637,14 @@ reports in other languages are left out while everything else works.
 
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
+**Discussions** — the public feed of [World News on
+Lemmy.World](https://lemmy.world/c/world), read every fifteen minutes; its
+`robots.txt` asks for a minute between requests. Shown are posts of the last two
+days that link to an article and have at least five comments, several on one event
+as the liveliest of them. Who posted is not kept. A post that is taken down there
+is gone here with the next reading, and if the forum cannot be read for two hours
+the section goes until it can.
+
 **Map** — OpenStreetMap's borders and coasts, shipped with the app, over Esri
 World Imagery, down to 800 m above the ground. If the satellite tiles cannot
 load, the map underneath still shows. Borders come in four levels of detail; the
@@ -710,6 +722,9 @@ Left out deliberately, rather than left in to fail quietly:
 | FRED | Refuses this app's name. Its API needs a key and would bring the EIA's figures half a day sooner |
 | DBnomics | Its copy of the EIA's prices stopped in June 2026 |
 | Hyperliquid | Its terms rule out automated reading |
+| Reddit | Closed its feeds in November 2026, and its API to new requests |
+| Bluesky | Lets anybody read an account or a topic, but not search posts, which this would need |
+| Lemmy.ml | Its `robots.txt` rules out all automated reading. Lemmy.World's does not |
 | GDELT TV API | Returned no clips even with a station filter; YouTube channel feeds cover TV instead |
 
 ---
@@ -775,7 +790,8 @@ scored, matched to its country and pushed over the socket; that a second outlet
 confirms the same story in place; that a report in Arabic arrives in English
 with its original, that a translation with a changed number does not, and that
 nothing is lost while translation is down; that a few hours of weather fill by
-themselves, checked against airports, and say so when they stop coming; that a small island's French paper
+themselves, checked against airports, and say so when they stop coming; that a new
+discussion is pushed and is not taken for news; that a small island's French paper
 shows on its own page only, and an older report where there is nothing newer; and
 that unchanged feeds cost a 304.
 The translator is a stand-in, so the test costs nothing. The

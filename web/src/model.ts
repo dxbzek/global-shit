@@ -1,6 +1,6 @@
 import type { AppState } from './state';
 import { storyFilter, toApiQuery } from './state';
-import { api, type CountryRow, type Counts, type DeltaMessage, type Place, type PulseSlice, type Quake, type StoryView } from './api';
+import { api, type CountryRow, type Counts, type DeltaMessage, type Discussion, type Place, type PulseSlice, type Quake, type StoryView } from './api';
 import { compareStories, matchesFilter, matchesInCity, PLACE_HOURS, placeKey } from '../../shared/live';
 import { now } from './clock';
 
@@ -57,6 +57,7 @@ export class Model {
   pulse: PulseSlice[] = [];
   countries = new Map<string, CountryRow>();
   quakes: Quake[] = [];
+  discussions: Discussion[] = [];
   /** When the sources were last checked, as of the last load. */
   checkedAt: string | null = null;
   /** True until the first load finishes, one way or the other. */
@@ -112,6 +113,7 @@ export class Model {
         this.total = feed.total;
         this.counts = feed.counts;
         this.pulse = feed.pulse;
+        this.discussions = feed.discussions ?? [];
         this.checkedAt = feed.meta.updatedAt;
       }
       if (countries) this.countries = new Map(countries.countries.map((c) => [c.iso2, c]));
@@ -203,6 +205,7 @@ export class Model {
     this.counts = delta.counts;
     this.pulse = delta.pulse;
     if (delta.quakes) this.quakes = delta.quakes;
+    if (delta.discussions) this.discussions = delta.discussions;
 
     for (const live of delta.countries) {
       const row = this.countries.get(live.iso2);

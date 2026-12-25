@@ -25,6 +25,7 @@ const { outputFiles } = await build({
                export { figuresKept, readAnswer } from './worker/lib/translate';
                export { parseFeed } from './worker/lib/xml';
                export { notNews, offSubject, relabel, LIVE_SOURCES } from './worker/sources/fetchers';
+               export { parseDiscussions } from './worker/sources/discussions';
                export { matchesFilter, placeKey } from './shared/live';`,
     resolveDir: process.cwd(),
     loader: 'ts',
@@ -33,7 +34,7 @@ const { outputFiles } = await build({
   format: 'esm',
   write: false,
 });
-const { matchCountries, cityAt, cityOf, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, notNews, offSubject, relabel, LIVE_SOURCES, matchesFilter, placeKey } = await import(
+const { matchCountries, cityAt, cityOf, categorize, activeHostilityTerms, whereFighting, clusterStories, deriveStatuses, buildRollup, figuresKept, readAnswer, parseFeed, notNews, offSubject, relabel, LIVE_SOURCES, parseDiscussions, matchesFilter, placeKey } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
 );
 
@@ -616,5 +617,38 @@ for (const [name, iso2, want, ...reports] of FRICTION) {
 for (const [name, iso2, want, ...reports] of STATUSES) {
   const got = statusOf(iso2, ...reports);
   check(got === want, `${name}: ${iso2} is ${want}`, `got ${got}`);
+}
+
+// What people are discussing, as the forum's feed gives it. All real headlines.
+{
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const post = (n, title, comments, { points = 100, hours = 5, article = `https://www.theguardian.com/${n}`, link = `https://lemmy.world/post/${n}` } = {}) =>
+    `<item><title>${title}</title><link>${link}</link><description><![CDATA[submitted by <a href="https://lemmy.world/u/a">somebody</a> to <a href="https://lemmy.world/c/world">world</a><br>${points} points | <a href="${link}">${comments} comments</a>${article && `<br><a href="${article}">${article}</a>`}<p>And 5 points | 500 comments</p>]]></description><guid>${link}</guid><pubDate>${new Date(now - hours * 3_600_000).toUTCString()}</pubDate></item>`;
+  const read = (...posts) => parseDiscussions(`<rss><channel>${posts.join('')}</channel></rss>`, now);
+  const got = read(
+    post(1, 'Dutch court bans sale of Meta smart glasses over personal privacy concerns', 10),
+    post(2, 'The Netherlands bans sales of Meta&#39;s smart glasses over privacy concerns', 11, { article: 'https://www.engadget.com/x' }),
+    post(3, 'Judge bans sale of Meta-camera glasses in the Netherlands', 6, { article: 'https://nos.nl/x' }),
+    post(4, 'Javier Milei says Trump will help take UK’s Falkland Islands', 43, { article: 'https://www.newsweek.com/x' }),
+    post(5, 'Trump questions suspected Russian sabotage behind Serbia blasts', 8),
+    post(6, 'Astronauts face urgent Christmas Eve spacewalk for ISS repairs', 8, { hours: 3 }),
+    post(7, 'German teenager trainsurfs from Hamburg to Hanover', 7),
+  );
+  check(got.map((d) => d.comments).join() === '43,11,8,8', 'the most discussed first, one event once, and no more than four', JSON.stringify(got.map((d) => [d.comments, d.title])));
+  check(got[1]?.title === "The Netherlands bans sales of Meta's smart glasses over privacy concerns" && got[1].url === 'https://lemmy.world/post/2', 'the liveliest post stands for the event', JSON.stringify(got[1]));
+  check(got[2]?.url.endsWith('/6') && got[0]?.outlet === 'Newsweek', 'of two as lively the newer is first, and the outlet has its name', JSON.stringify(got));
+  check(!JSON.stringify(got).includes('/u/'), 'nobody is named');
+  for (const [name, given] of [
+    ['with hardly a comment', { comments: 4 }],
+    ['voted down', { points: 0 }],
+    ['from three days ago', { hours: 72 }],
+    ['with no article', { article: '' }],
+    ['that leads to another site', { link: 'https://lemmy.world.example.com/post/8' }],
+    ['that is no post', { link: 'https://lemmy.world/u/8' }],
+  ]) {
+    const { comments = 50, ...rest } = given;
+    check(read(post(8, 'Mexico seeks to make SpaceX pay for rocket debris cleanup in Gulf', comments, rest)).length === 0, `a post ${name} is left out`);
+  }
+  check(read().length === 0, 'an empty forum is an empty list');
 }
 exit(failed ? 1 : 0);

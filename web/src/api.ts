@@ -7,6 +7,7 @@ import type {
   CountryLive,
   Counts,
   DeltaMessage,
+  Discussion,
   EarlierReport,
   LiveMessage,
   Place,
@@ -17,7 +18,7 @@ import type {
 } from '../../shared/live';
 import type { WeatherIndex } from '../../shared/weather';
 
-export type { Band, Citation, CountryLive, Counts, DeltaMessage, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
+export type { Band, Citation, CountryLive, Counts, DeltaMessage, Discussion, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
 
 export interface Meta {
   updatedAt: string | null;
@@ -134,9 +135,9 @@ export interface FeedResponse {
   total: number;
   counts: Counts;
   pulse: PulseSlice[];
+  discussions: Discussion[];
   meta: Meta;
 }
-
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {

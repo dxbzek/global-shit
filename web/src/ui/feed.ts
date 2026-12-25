@@ -4,6 +4,7 @@ import { DEFAULT_STATE, hasActiveFilters, type AppState, type Store } from '../s
 import { now } from '../clock';
 import { button, el, exactTime, skeleton, timeAgo } from './dom';
 import { StoryList, type StoryContext } from './story';
+import { DiscussionList } from './discussions';
 
 /** How long a story that just arrived keeps its "New" tag. */
 const NEW_MS = 3 * 60_000;
@@ -40,6 +41,7 @@ export class FeedView {
   private readonly list: StoryList;
   private readonly top: StoryList;
   private readonly topSection: HTMLElement;
+  private readonly discussions = new DiscussionList();
   private readonly restHeading: HTMLElement;
   private readonly filtersId = 'feed-filters';
   private filtersOpen = false;
@@ -81,7 +83,7 @@ export class FeedView {
       this.scroller.scrollTo({ top: 0, behavior: 'smooth' });
       this.clearUnseen();
     });
-    this.scroller = el('div', { class: 'pane-scroll' }, [this.filters, this.applied, this.topSection, this.restHeading, this.note, this.list.root, this.more]);
+    this.scroller = el('div', { class: 'pane-scroll' }, [this.filters, this.applied, this.topSection, this.discussions.root, this.restHeading, this.note, this.list.root, this.more]);
 
     root.replaceChildren(
       el('header', { class: 'pane-head' }, [
@@ -171,6 +173,8 @@ export class FeedView {
     this.topSection.hidden = this.restHeading.hidden = onFront.size === 0;
     this.top.update(onFront.size ? [lead!, ...front.filter((s) => s !== lead)] : [], new Set(this.fresh.keys()), new Map(), lead?.id ?? null);
     const rest = stories.filter((s) => !onFront.has(s.id));
+    // On the front page only: no filter says anything about these.
+    this.discussions.update(onFront.size ? model.discussions : []);
 
     // A line where the reader left off. It only means something in time order.
     const markers = new Map<string, HTMLElement>();

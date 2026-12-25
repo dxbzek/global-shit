@@ -151,6 +151,32 @@ async function atDesk(browser) {
     return `${await page.locator('.top-stories .story').count()} top stories`;
   });
 
+  await check('what people are discussing is under the top stories, apart from the news', async () => {
+    const section = page.locator('.discussions');
+    const shown = await section.isVisible();
+    if (!FIXTURE && !shown) return 'nothing is being discussed now';
+    must(shown, 'the section is not there');
+    const lines = await section.locator('li').evaluateAll((all) => all.map((li) => {
+      const link = li.querySelector('a');
+      return { href: link.href, tab: link.target, comments: Number.parseInt(li.querySelector('.num').textContent, 10) };
+    }));
+    must(lines.length && lines.length <= 4 && lines.every((l) => /^https:\/\/lemmy\.world\/post\/\d+$/.test(l.href) && l.tab === '_blank'), JSON.stringify(lines));
+    must(lines.every((l, i) => !i || lines[i - 1].comments >= l.comments), `not in order: ${JSON.stringify(lines)}`);
+    must(/no evidence/.test(await section.innerText()), 'it does not say what it is worth');
+    must((await section.locator('.story, .evidence-toggle').count()) === 0, 'it looks like news');
+    const [above, below] = [await page.locator('.top-stories').boundingBox(), await page.locator('#latest .story-list').last().boundingBox()];
+    const box = await section.boundingBox();
+    must(box.y >= above.y + above.height - 1 && box.y + box.height <= below.y + 1, 'it is not between the top stories and the newest');
+    await section.scrollIntoViewIfNeeded();
+    await shot('discussions');
+    // No filter says anything about these, so none leaves them there.
+    await page.locator('#latest .chip', { hasText: 'Politics' }).click();
+    await section.waitFor({ state: 'hidden' });
+    await page.locator('#latest .chip', { hasText: /^All$/ }).click();
+    await section.waitFor({ state: 'visible' });
+    return `${lines.length} discussions`;
+  });
+
   await check('the globe turns under the pointer, and a click opens what is there', async () => {
     const box = await page.locator('#globe canvas').boundingBox();
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];

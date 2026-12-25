@@ -5,6 +5,7 @@ import {
   matchesInCity,
   placeKey,
   type CitiesResponse,
+  type Discussion,
   type EarlierReport,
   type Place,
   type Quake,
@@ -52,6 +53,7 @@ export const TTL = {
   conflicts: 12 * 3600,
   /** Checked hourly, though EIA publishes far less often. */
   prices: 36 * 3600,
+  discussions: 3600,
 } as const;
 
 /** The hub's state, as the read API sees it. */
@@ -77,6 +79,7 @@ export interface Snapshot {
   relations: Cached<Relation[]> | null;
   conflicts: Cached<ConflictBlock> | null;
   prices: Cached<PriceQuote[]> | null;
+  discussions: Cached<Discussion[]> | null;
 }
 
 interface Meta {
@@ -181,6 +184,7 @@ function feed(url: URL, s: Snapshot): Response {
     total: matched.length,
     counts: s.rollup.counts,
     pulse: s.rollup.pulse,
+    discussions: s.discussions?.data ?? [],
     meta: newsMeta(s),
   });
 }
@@ -270,6 +274,7 @@ function health(s: Snapshot, env: Env): Response {
     relations: metaOf(s.relations, TTL.relations),
     conflicts: metaOf(s.conflicts, TTL.conflicts),
     prices: metaOf(s.prices, TTL.prices),
+    discussions: metaOf(s.discussions, TTL.discussions),
   };
   const sources = [...Object.values(blocks).flatMap((b) => b.sources), ...s.health.filter((h) => h.id === 'usgs-quakes')];
   const down = sources.filter((h) => !h.ok);

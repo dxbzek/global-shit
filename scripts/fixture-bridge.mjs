@@ -18,6 +18,7 @@
  *                  ago is in minutes. Given to api.gdeltproject.org, the search
  *                  finds it now, at the address France 24 will list it under.
  *   POST /quake    {"mag": 6.4, "place": "...", "lon": 0, "lat": 0}
+ *   POST /discuss  [{"title": "...", "comments": 12}]   the forum's posts from now on
  *   POST /fail     {"host": "feeds.npr.org", "status": 503}   status 0 clears it
  *   GET  /hits     request counts per upstream URL, with 304s counted apart
  */
@@ -432,6 +433,7 @@ function answer(target) {
   if (host === 'query.wikidata.org') {
     return ['application/json', JSON.stringify({ results: { bindings: sparql(target.searchParams.get('query') ?? '') } })];
   }
+  if (host === 'lemmy.world') return ['application/rss+xml', forum()];
   if (host === 'datahub.io') return ['text/csv', spotPrices(target.pathname)];
   if (host === 'www.youtube.com') {
     // The White House holds press conferences. The BBC reports, though not lately.
@@ -444,6 +446,31 @@ function answer(target) {
   if (ARABIC_FEEDS.has(target.href)) return ['application/rss+xml', rss(host, arabicEntries(host))];
   if (HOSTS.includes(host) || SINGLES.includes(host) || OTHERS.has(host)) return ['application/rss+xml', rss(host)];
   return null;
+}
+
+/**
+ * The forum. The last six are not to be shown: too few comments, no article,
+ * voted down, too old, a second post of the first event, and one that leads
+ * somewhere else.
+ */
+let posts = [
+  { title: 'Readers weigh up the pension debate in France', comments: 64 },
+  { title: 'Kenya budget passes after a night of argument', comments: 12 },
+  { title: 'Sea turtles go home in Costa Rica', comments: 5 },
+  { title: 'Norway sovereign fund has a record year', comments: 4 },
+  { title: 'Rules of this community, please read', comments: 90, article: '' },
+  { title: 'Nobody liked this one about Iceland', comments: 40, points: -8 },
+  { title: 'Last week in Portugal', comments: 80, hours: 60 },
+  { title: 'France pension debate: readers weigh up', comments: 30, article: 'https://www.bbc.co.uk/sample/2' },
+  { title: 'A post about Chile that leads elsewhere', comments: 70, link: 'https://example.com/post/1' },
+];
+function forum() {
+  const items = posts.map(({ title, comments, points = 20, hours = 3, article = 'https://www.theguardian.com/sample/1', link }, i) => {
+    const at = link ?? `https://lemmy.world/post/${9000 + i}`;
+    const text = `submitted by <a href="https://lemmy.world/u/sample">sample</a> to <a href="https://lemmy.world/c/world">world</a><br>${points} points | <a href="${at}">${comments} comments</a>${article && `<br><a href="${article}">${article}</a>`}`;
+    return `<item><title>${esc(title)} (sample)</title><link>${at}</link><description><![CDATA[${text}]]></description><comments>${at}</comments><guid>${at}</guid><pubDate>${new Date(START - hours * 60 * MIN).toUTCString()}</pubDate></item>`;
+  });
+  return `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Lemmy.World - world</title><link>https://lemmy.world/c/world</link>${items.join('')}</channel></rss>`;
 }
 
 /** Every notification sent, oldest first. */
@@ -462,6 +489,10 @@ createServer(async (req, res) => {
       const q = await readBody(req);
       quakes.unshift({ id: `sample${Date.now()}`, mag: 5, depth: 10, lon: 0, lat: 0, place: 'sample location', ...q, at: Date.now() });
       return json(res, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/discuss') {
+      posts = await readBody(req);
+      return json(res, { ok: true, posts: posts.length });
     }
     if (req.method === 'POST' && url.pathname === '/fail') {
       const { host, status = 503 } = await readBody(req);
