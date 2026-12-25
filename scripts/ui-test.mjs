@@ -520,6 +520,7 @@ async function atDesk(browser) {
     await page.waitForSelector('#app[data-right="off"]');
     must((await wide()) === all, 'it was forgotten');
     // A country brings the right column back for as long as it is open.
+    await page.locator('.rounds', { hasText: /\d+ countries/ }).waitFor();
     await page.keyboard.press('n');
     await page.waitForSelector('#country:not([hidden])');
     must(await page.locator('#country').isVisible(), 'the country does not show');
