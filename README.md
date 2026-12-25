@@ -639,9 +639,9 @@ reports in other languages are left out while everything else works.
 
 **Discussions** — the public feed of [World News on
 Lemmy.World](https://lemmy.world/c/world), read every fifteen minutes; its
-`robots.txt` asks for a minute between requests. Shown are posts of the last two
-days that link to an article and have at least five comments, several on one event
-as the liveliest of them. Who posted is not kept. A post that is taken down there
+`robots.txt` asks for a minute between requests. Shown are the most commented on of
+its fifty newest posts, which go back most of two days: those that link to an article
+and have at least five comments, several on one event as the liveliest of them. Who posted is not kept. A post that is taken down there
 is gone here with the next reading, and if the forum cannot be read for two hours
 the section goes until it can.
 

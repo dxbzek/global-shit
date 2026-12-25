@@ -8,8 +8,8 @@ import { resolveOutlet } from '../lib/outlets';
 import { hostOf, parseFeed } from '../lib/xml';
 
 /**
- * What people are discussing: the posts with the most comments in the World
- * News community of Lemmy.World, an open forum. Its feed is public, and its
+ * What people are discussing: of the newest posts in the World News community
+ * of Lemmy.World, an open forum, the ones with the most comments. Its feed is public, and its
  * robots.txt allows reading it, a minute or more apart.
  *
  * This is talk, not reporting. None of it becomes a report: it is held apart
@@ -20,7 +20,11 @@ import { hostOf, parseFeed } from '../lib/xml';
  */
 
 export const COMMUNITY = 'https://lemmy.world/c/world';
-const FEED = 'https://lemmy.world/feeds/c/world.xml?sort=Active&limit=30';
+/**
+ * The newest, as many as it gives at once, which is most of two days. Its own
+ * order of what is active leaves out posts that people are still commenting on.
+ */
+const FEED = 'https://lemmy.world/feeds/c/world.xml?sort=New&limit=50';
 
 /** How many are shown. It is a small part of the page. */
 const MOST = 4;

@@ -594,7 +594,7 @@ const SOURCES = [
     name: 'World News on Lemmy.World (RSS)',
     required: false,
     async run() {
-      const res = await fetchThrottled('https://lemmy.world/feeds/c/world.xml?sort=Active&limit=30');
+      const res = await fetchThrottled('https://lemmy.world/feeds/c/world.xml?sort=New&limit=50');
       expect(res.ok, `HTTP ${res.status}`);
       const posts = (await res.text()).match(/<item>[^]*?<\/item>/g) ?? [];
       expect(posts.length > 0, 'no posts');

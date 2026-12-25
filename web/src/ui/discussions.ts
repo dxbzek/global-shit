@@ -19,7 +19,7 @@ export class DiscussionList {
     this.root = el('section', { class: 'discussions', hidden: 'hidden' }, [
       el('h3', { class: 'eyebrow', text: 'What people are discussing' }),
       el('p', { class: 'detail' }, [
-        'Most commented on in the last two days in ',
+        'The newest posts with the most comments in ',
         el('a', { href: COMMUNITY, target: '_blank', rel: 'noopener noreferrer', text: 'World News on Lemmy' }),
         '. Not checked here, and no evidence for any story.',
       ]),
