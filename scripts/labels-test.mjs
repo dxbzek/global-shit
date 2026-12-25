@@ -400,6 +400,11 @@ const report = (title, owner, n = 0, summary = null) => {
     const told = (...places) => clusterStories(places.map((place, n) => ({ ...report(ship, `ship-${n}`, n), countries: n ? ['YE', 'SA'] : ['YE'], ...(place && { place }) })))[0];
     check(told(null, riyadh, null, null).place === null, 'one report in four does not move a story to a country its headline does not name');
     check(told(null, riyadh, riyadh, null).place?.name === 'Riyadh', 'half of them do');
+    const taiz = cityOf('Missiles hit Taiz', null, ['YE']);
+    check(told(null, taiz, null, null, null).place === null, 'nor to another city from the port its headline names');
+    const reopens = (title) => clusterStories([null, taiz, null, null].map((place, n) => ({ ...report(title, `taiz-${n}`, n), countries: ['YE'], ...(place && { place }) })))[0];
+    check(reopens('Taiz airport in Yemen reopens after twelve years').place?.name === 'Taiz', 'the airport of a city is in that city');
+    check(reopens('Houthis seize a key peak above a besieged city in Yemen').place?.name === 'Taiz', 'and one report in four is enough where the headline names no place');
   }
   check(cityAt('UA', placeKey(kyiv))?.name === 'Kyiv' && cityAt('FR', placeKey(kyiv)) === null, 'a city is found again by where it stands, and only in its country');
   const inKyiv = { categories: [], countries: [], regions: [], sourceTypes: [], outlets: [], since: null, minScore: null, confirmedOnly: false, search: null, place: placeKey(kyiv) };

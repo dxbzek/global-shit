@@ -1,3 +1,4 @@
+import { fold } from '../../shared/fold';
 import { placeKey } from '../../shared/live';
 import type { NewsItem, Place, Story } from '../types';
 import { COUNTRY_LIST } from './countries.generated';
@@ -574,9 +575,13 @@ function toStory(cluster: Cluster): Story {
  * The city most of the reports that name one put it in. The report the story is
  * shown under has the last word between two, and one in a country the story is
  * not filed under is some other matter that a report brought up. Half of them
- * have to say so where that report names no such country: a drone sent towards
- * Riyadh was in one report in three of the ship struck at a port in Yemen.
+ * have to say so where that report names no such country, or a spot of its own:
+ * a drone sent towards Riyadh and gains in Taiz were each in a few of the
+ * reports of the ship struck at Yemen's Ras Isa port.
  */
+const OWN_SPOT =
+  /(?:\p{Lu}[\p{L}'’-]+\s+){1,3}(?:(?:[Ii]nternational\s+)?[Aa]irport|[Aa]irbase|[Pp]ort|[Rr]efinery|[Oo]il\s*(?:field|terminal|port)|[Oo]ilfield|[Tt]erminal|[Ii]sland|[Dd]am|[Cc]rossing)(?!\p{L})/u;
+
 function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: readonly string[]): Place | null {
   const votes = new Map<string, { place: Place; votes: number }>();
   for (const { place, id } of members) {
@@ -587,7 +592,9 @@ function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: rea
   }
   let best: { place: Place; votes: number } | null = null;
   for (const v of votes.values()) if (!best || v.votes > best.votes) best = v;
-  const enough = best && primary.countries.includes(best.place.iso2) ? NAMED_BY : 0.5;
+  const theirs = best && primary.countries.includes(best.place.iso2);
+  const ownSpot = best && OWN_SPOT.test(primary.title) && !fold(primary.title).includes(fold(best.place.name));
+  const enough = theirs && !ownSpot ? NAMED_BY : 0.5;
   return best && best.votes >= members.length * enough ? best.place : null;
 }
 
