@@ -106,6 +106,8 @@ const { PixelFormat, Sampler, Texture, TextureWrap } = Cesium as unknown as {
 
 /** The two moments on the graphics card. */
 export class SkyLayer {
+  /** Whether one picture follows another, by itself or under the reader's hand. */
+  moving: () => boolean = () => false;
   private readonly held: Array<{ texture: { copyFrom(options: object): void }; detail: Detail } | null> = [null, null];
   /** Which of the two is on show when neither is on its way. */
   private front: 0 | 1 = 0;
@@ -178,15 +180,23 @@ export const skySupported = (): boolean => typeof DecompressionStream === 'funct
 /** Milliseconds to go from one picture to the next: while playing, after a move of the slider, and to a sharper one. */
 const PLAY_MS = 260;
 const MOVE_MS = 170;
+/** Under the reader's hand, where the next one is wanted already. */
+const HELD_MS = 80;
 const SHARPEN_MS = 260;
+/** The reader has asked their browser to save data. */
+const SAVING = Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData);
 /**
  * The sharp pictures are a megabyte and a half together, and from further than
  * this look the same as the rough ones. Somebody who has asked their browser to
  * save data never gets them.
  */
-const SHARP_KM = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData ? 0 : 11;
+const SHARP_KM = SAVING ? 0 : 11;
 /** Kept in memory already combined. The rest is combined again when its turn comes. */
 const READY = 6;
+/** With the slider in hand, the day is fetched in this many steps between pictures, then the ones between, and so on. */
+const FIRST_STEP = 8;
+/** Fetched at the same time. */
+const LANES = 4;
 /** How long the last picture stays before the day begins again. */
 const REST_MS = 1600;
 /** How often a newer picture is asked for. */
@@ -220,8 +230,16 @@ export class Sky {
   private readonly ready = new Map<string, Uint8Array>();
   private readonly heads = new Map<number, PictureHead>();
   private renewing: number | undefined;
+  /** The pictures that are here, and not only asked for. */
+  private readonly here = new Set<string>();
+  /** The reader has the slider in hand. */
+  private held = false;
+  private lanes = 0;
+  /** Called when there may be something better to show than a moment ago. */
+  private nudge: () => void = () => undefined;
 
   constructor(private readonly options: SkyOptions) {
+    options.layer.moving = () => this.on && (this.playing || this.held);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && this.on && now() - (this.index?.now ?? 0) > RENEW_MS) void this.renew();
     });
@@ -278,7 +296,9 @@ export class Sky {
     const clouds = new Set(this.index?.clouds);
     for (const key of this.pictures.keys()) {
       const [kind, at] = key.split('/');
-      if (!(kind === 'rain' ? kept : clouds).has(Number(at))) this.pictures.delete(key);
+      if ((kind === 'rain' ? kept : clouds).has(Number(at))) continue;
+      this.pictures.delete(key);
+      this.here.delete(key);
     }
     this.options.onChange();
     void this.drive();
@@ -288,9 +308,48 @@ export class Sky {
   seek(place: number): void {
     const { times } = this;
     this.playing = false;
-    this.target = times[Math.max(0, Math.min(times.length - 1, place))] ?? 0;
+    const target = times[Math.max(0, Math.min(times.length - 1, place))] ?? 0;
+    if (target === this.target && this.driving) return;
+    this.target = target;
     this.options.onChange();
+    this.nudge();
     void this.drive();
+  }
+
+  /**
+   * The slider was taken in hand, or let go. A hand is quicker than any
+   * network, so while it is held the day is fetched, a few pictures from all
+   * over it first, and whichever is nearest to the hand is shown.
+   */
+  hold(on: boolean): void {
+    this.held = on;
+    if (!on || SAVING) return;
+    for (let lane = this.lanes; lane < LANES; lane++) void this.gather();
+  }
+
+  private async gather(): Promise<void> {
+    this.lanes += 1;
+    try {
+      while (this.on && this.held) {
+        const at = this.missing();
+        if (at === null) return;
+        await this.moment(at);
+      }
+    } catch {
+      // Whether it matters is for `drive` to say, once it is the one wanted.
+    } finally {
+      this.lanes -= 1;
+    }
+  }
+
+  /** The picture that would help the most: from the widest gaps first, and of those the nearest to the hand. */
+  private missing(): number | null {
+    const { times } = this;
+    for (let step = FIRST_STEP; step >= 1; step /= 2) {
+      const left = times.filter((at, i) => (times.length - 1 - i) % step === 0 && this.keysOf(at).some((key) => !this.pictures.has(key)));
+      if (left.length) return left.reduce((best, at) => (Math.abs(at - this.target) < Math.abs(best - this.target) ? at : best));
+    }
+    return null;
   }
 
   play(on: boolean): void {
@@ -339,16 +398,31 @@ export class Sky {
           await pause(280);
           if (this.target !== target || this.playing) continue;
         }
-        const data = await this.combine(target, detail);
+        let at = target;
+        if (detail === 'far' && !this.playing && !this.isHere(target)) {
+          const close = this.nearestHere();
+          if (close === null) {
+            // Until it comes, or one that is nearer than what is on show, or the reader goes on.
+            await Promise.race([
+              this.moment(target).catch((err: unknown) => {
+                if (this.target === target) throw err;
+              }),
+              new Promise<void>((done) => (this.nudge = done)),
+            ]);
+            continue;
+          }
+          at = close;
+        }
+        const data = await this.combine(at, detail);
         if (!this.on) break;
-        // The slider has gone on while this was coming.
-        if (this.target !== target) continue;
+        // The slider has gone on while this was made ready, and maybe past it.
+        if (this.target !== target && (this.playing || detail === 'near' || !this.nearer(at))) continue;
         this.options.layer.load(data, detail);
         const from = shown?.at ?? null;
-        this.shown = { at: target, detail };
+        this.shown = { at, detail };
         this.cells = { of: detail, data };
         if (detail === 'far') this.options.onChange();
-        await this.blend(from, target, from === null ? 420 : detail === 'near' ? SHARPEN_MS : this.playing ? PLAY_MS : MOVE_MS);
+        await this.blend(from, at, from === null ? 420 : detail === 'near' ? SHARPEN_MS : this.playing ? PLAY_MS : this.held ? HELD_MS : MOVE_MS);
       }
     } catch (err) {
       this.playing = false;
@@ -389,9 +463,34 @@ export class Sky {
   }
 
   private fetchAll(at: number, detail: Detail): void {
-    for (const [kind, time] of [['rain', at], ...this.cloudsAt(at).map(([t]) => ['clouds', t])] as Array<['rain' | 'clouds', number]>) {
-      this.picture(kind, time, detail).catch(() => undefined);
+    this.moment(at, detail).catch(() => undefined);
+  }
+
+  /** Everything there is to see at one time. */
+  private moment(at: number, detail: Detail = 'far'): Promise<unknown> {
+    return Promise.all([this.picture('rain', at, detail), ...this.cloudsAt(at).map(([time]) => this.picture('clouds', time, detail))]);
+  }
+
+  private keysOf(at: number): string[] {
+    return [`rain/${at}/far`, ...this.cloudsAt(at).map(([time]) => `clouds/${time}/far`)];
+  }
+
+  private isHere(at: number): boolean {
+    return this.keysOf(at).every((key) => this.here.has(key));
+  }
+
+  /** Whether a time is closer to what is wanted than what is on show. */
+  private nearer(at: number): boolean {
+    return !this.shown || Math.abs(at - this.target) < Math.abs(this.shown.at - this.target);
+  }
+
+  /** Of the times that could be shown at once, the closest to what is wanted, if it is any better than what is on show. */
+  private nearestHere(): number | null {
+    let best: number | null = null;
+    for (const at of this.times) {
+      if (this.nearer(at) && (best === null || Math.abs(at - this.target) < Math.abs(best - this.target)) && this.isHere(at)) best = at;
     }
+    return best;
   }
 
   private picture(kind: 'rain' | 'clouds', at: number, detail: Detail): Promise<Picture> {
@@ -400,7 +499,15 @@ export class Sky {
     if (!picture) {
       picture = api.weatherPicture(key).then(unpack);
       this.pictures.set(key, picture);
-      picture.catch(() => this.pictures.delete(key));
+      picture.then(
+        () => {
+          // Dropped meanwhile, it would be counted as here for good.
+          if (this.pictures.get(key) !== picture) return;
+          this.here.add(key);
+          this.nudge();
+        },
+        () => this.pictures.delete(key),
+      );
     }
     return picture;
   }

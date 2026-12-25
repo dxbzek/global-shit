@@ -1,5 +1,6 @@
 import { TOWNS } from './cities.generated';
 import { COUNTRY_LIST } from './match';
+import { fold } from '../../shared/fold';
 import { type Place, placeKey } from '../../shared/live';
 
 /**
@@ -16,17 +17,6 @@ import { type Place, placeKey } from '../../shared/live';
 interface Town extends Place {
   state: string;
 }
-
-/** Without accents, apostrophes, stops or hyphens, so that "Sao Paulo" is São Paulo. */
-const fold = (s: string): string =>
-  s
-    .normalize('NFD')
-    .replace(/[\p{M}'’‘ʻʼ.]/gu, '')
-    .toLowerCase()
-    .replace(/[-–\s]+/g, ' ')
-    .replace(/[łøđıßæœðþə]/g, (c) => PLAIN[c]!)
-    .trim();
-const PLAIN: Record<string, string> = { ł: 'l', ø: 'o', đ: 'd', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe', ð: 'd', þ: 'th', ə: 'a' };
 
 /** The longest name there is, in words. */
 const MOST_WORDS = 5;

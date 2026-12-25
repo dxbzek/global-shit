@@ -17,6 +17,7 @@
     "test:labels": "node scripts/labels-test.mjs",
     "test:weather": "node scripts/weather-test.mjs",
     "test:motion": "node scripts/motion-test.mjs",
+    "test:search": "node scripts/search-test.mjs",
     "test:live": "node scripts/with-fixture.mjs node scripts/realtime-test.mjs",
     "test:alerts": "node scripts/with-fixture.mjs node scripts/alerts-test.mjs",
     "test:ui": "node scripts/with-fixture.mjs node scripts/ui-test.mjs",

@@ -14,6 +14,9 @@ const TOP = 4;
 /** Below this much scroll the reader is at the top and sees arrivals land. */
 const AT_TOP = 40;
 
+/** Stands in for stories that are on their way. */
+const waiting = (): HTMLElement[] => Array.from({ length: 6 }, () => el('div', { class: 'story' }, [skeleton(10, '38%'), skeleton(38)]));
+
 /**
  * The Latest panel: what is happening, newest first, updated as it arrives.
  *
@@ -87,7 +90,7 @@ export class FeedView {
     this.scroller.addEventListener('scroll', () => {
       if (this.scroller.scrollTop < AT_TOP) this.clearUnseen();
     }, { passive: true });
-    this.note.append(...Array.from({ length: 6 }, () => el('div', { class: 'story' }, [skeleton(10, '38%'), skeleton(38)])));
+    this.note.append(...waiting());
   }
 
   scrollToTop(): void {
@@ -143,7 +146,8 @@ export class FeedView {
     for (const [id, at] of this.fresh) if (now() - at > NEW_MS) this.fresh.delete(id);
 
     const { stories, total } = model;
-    this.summary.textContent = model.error && !stories.length ? '' : `${total} ${total === 1 ? 'story' : 'stories'}`;
+    this.summary.textContent = model.asking ? 'Searching' : model.error && !stories.length ? '' : `${total} ${total === 1 ? 'story' : 'stories'}`;
+    this.root.toggleAttribute('data-asking', model.asking);
     if (model.counts) {
       this.summary.title = `${model.counts.items} reports from the last 7 days, grouped into ${model.counts.stories} stories, ${model.counts.confirmed} of them carried by more than one owner.`;
     }
@@ -182,6 +186,11 @@ export class FeedView {
     keepPlace();
 
     this.note.replaceChildren();
+    if (model.asking) {
+      this.more.hidden = true;
+      if (!stories.length) this.note.append(...waiting());
+      return;
+    }
     if (stories.length) {
       this.more.hidden = total <= stories.length;
       if (total > stories.length) {

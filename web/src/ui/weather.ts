@@ -86,7 +86,10 @@ export class Weather {
     this.scoreButton = button({ class: 'weather-score', 'aria-expanded': 'false', 'aria-controls': 'weather-panel' }, [], () => this.showPanel(this.panel.hidden));
     // In minutes from the first picture, so that it moves without jumps.
     this.slider = el('input', { type: 'range', class: 'weather-slider', min: '0', max: '1440', step: '1', 'aria-label': 'Time of the weather shown' });
-    this.slider.addEventListener('pointerdown', () => (this.dragging = true));
+    this.slider.addEventListener('pointerdown', () => {
+      this.dragging = true;
+      this.sky.hold(true);
+    });
     this.slider.addEventListener('input', () => {
       this.fill();
       this.sky.seek(this.nearest(Number(this.slider.value)));
@@ -95,6 +98,7 @@ export class Weather {
     for (const end of ['change', 'pointerup', 'pointercancel']) {
       this.slider.addEventListener(end, () => {
         this.dragging = false;
+        this.sky.hold(false);
         if (!this.sky.playing && this.sky.target) this.showTime(this.sky.target);
       });
     }
@@ -199,7 +203,9 @@ export class Weather {
     if (time === null) return;
     const { times, newest } = this.sky;
     if (!this.dragging) {
-      this.slider.value = String((time - times[0]!) / 60_000);
+      // Only while it plays does it go along with the picture. Let go, it stays
+      // where it was put, and the picture comes to it.
+      this.slider.value = String(((this.sky.playing ? time : this.sky.target || time) - times[0]!) / 60_000);
       this.fill();
     }
     // Between two pictures the clock runs, but not by the minute.

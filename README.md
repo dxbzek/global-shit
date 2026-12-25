@@ -69,7 +69,10 @@ written from memory, and anything a source does not provide reads **No data**.
   it. Where none is confirmed, that is said further down.
 - **Accuracy score.** Every story gets a 0 to 100 score from five named
   components, shown with the score so it can be checked.
-- **Filters and search.** Category, status, region, source type, time range,
+- **Search.** Countries, 13,800 cities and towns, and words in headlines. It
+  answers on every letter, forgives a slip (`uktraine`) and knows short and older
+  names (`uk`, `bombay`). A city opens where it is, with its own news.
+- **Filters.** Category, status, region, source type, time range,
   minimum score, confirmed only, and words in the headline. They combine, each
   can be removed on its own, and all are in the URL, so any view can be shared.
 - **Room for the globe.** The buttons on its edges hide the column beside them,
@@ -753,7 +756,15 @@ npm run test:motion
 
 Runs the camera on its own against a pretend screen and clock, so it takes a
 second: the ground stays under the finger, nothing starts or stops with a lurch,
-and any movement can be caught by another.
+and any movement can be caught by another. It also checks that a slow computer is
+given fewer pixels to draw while things move, and that a fast one never is.
+
+```bash
+npm run test:search
+```
+
+Types into the search box without a browser: names in full, in part and
+misspelt, and what has to come first for each.
 
 ```bash
 npm run test:live
@@ -866,11 +877,14 @@ web/src/
   alerts.ts         Asks for alerts on this device. public/sw.js shows them
   api.ts            Typed client and the live connection
   globe.ts          Cesium: imagery, statuses, names, dots, quakes, flight
+  pace.ts           How finely to draw while things move, on this computer
+  air.ts            The air round the edge, at an eighth of the engine's cost
   land.ts           Countries: fills, borders and coasts, each in several details
   near.ts           Fine borders and towns, loaded for the part in view
   towns.ts, label.ts    Names of towns, and how names are drawn
   earth.ts          Day, night, city lights and the glow round the edge
   sky.ts            Rain and cloud: drawing them, and going through the day
+  find.ts           What was meant by what is typed in the search box
   ui/               One module per part of the page
 scripts/
   build-shapes.mjs      Makes the shapes of countries, by hand, from OpenStreetMap
@@ -878,6 +892,7 @@ scripts/
   build-places.mjs      Gives the worker the towns that are on the map
   city-names.mjs        What English newspapers call them
   build-countries.mjs   Generates the country registry from those shapes
+  build-search.mjs      What the search box looks through, from both of those
   build-lights.py       Draws the city lights from NASA's survey
   with-fixture.mjs      Runs the app, or a test, against sample news
   fixture-bridge.mjs    The sample sources
@@ -893,6 +908,16 @@ of it because it is one global feed and everyone sees the same one.
 one, because it slept or lost its connection, sees the gap and reloads its data
 once. If sockets are blocked on a network, the page falls back to asking once a
 minute and says so.
+
+**Search is answered in the page.** The first time the box is used it fetches
+one file of names (205 KB), and from then on each letter takes a few milliseconds
+and no request. The globe stops turning by itself meanwhile.
+
+**Sharp when still, quick when moving.** Everything is drawn at the screen's full
+sharpness once it stands still. If a computer cannot keep up while the globe is
+dragged or the weather plays, it is given fewer pixels until the movement ends;
+one that keeps up never is. On a computer too slow for it the globe does not turn
+by itself.
 
 **The same filter runs on both sides**, from `shared/live.ts`, so a story pushed
 to a filtered page appears exactly when the server would have included it.

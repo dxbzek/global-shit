@@ -58,6 +58,12 @@ export class Arrivals {
     return [...this.shown.values()].some((c) => !c.quiet);
   }
 
+  /** Whether the headline from there can be read, and not only its ring seen. */
+  legible(iso2: string): boolean {
+    const node = this.shown.get(iso2)?.node;
+    return node !== undefined && node.style.visibility === 'visible' && !node.hasAttribute('data-ring-only');
+  }
+
   announce(story: StoryView, { iso2, at, name, open }: Scene, quiet: boolean): void {
     // A ring never takes the place of a headline: when news comes in a rush,
     // each would be gone before anyone had read it.

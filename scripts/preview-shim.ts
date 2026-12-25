@@ -58,10 +58,6 @@ async function answer(url: URL): Promise<Response> {
     const stories = pick(feed.stories);
     return reply({ ...feed, stories: stories.slice(0, Number(p.get('limit') ?? 60)), total: stories.length });
   }
-  if (url.pathname === '/api/search') {
-    const q = (p.get('q') ?? '').toLowerCase();
-    return reply({ results: countries.filter((c: { name: string }) => c.name.toLowerCase().includes(q)).slice(0, 12) });
-  }
   const country = /^\/api\/country\/(\w\w)$/.exec(url.pathname)?.[1]?.toUpperCase();
   if (country) {
     const detail = await load(`country/${country}.json`);

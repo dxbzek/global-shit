@@ -490,7 +490,7 @@ export const appMeta = (env: Env): Response =>
     { 'cache-control': 'public, max-age=300' },
   );
 
-/** Country name search. Reads only the static country table. */
+/** Country name search, for pages opened before they searched by themselves (web/src/find.ts). */
 export function searchCountries(url: URL): Response {
   const q = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
   if (!q) return json({ results: [] });

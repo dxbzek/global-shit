@@ -35,12 +35,14 @@ import {
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { Place, Quake, StatusId } from '../../shared/live';
+import { lightenAir } from './air';
 import { shortName } from './names';
 import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, widthOf } from './label';
 import { type Box, Near, type PlaceRow } from './near';
 import { type Taken, Towns, TOWNS_BELOW } from './towns';
 import { Earth, Halo, sunDirection } from './earth';
 import { Land, type Look, NEAR_BELOW, smooth, withoutSpikes } from './land';
+import { Pace } from './pace';
 import { Rig, type View } from './rig';
 import { SkyLayer } from './sky';
 
@@ -303,6 +305,7 @@ export class Globe {
     });
 
     const { scene } = this.widget;
+    this.stretch = this.widget.canvas.style.imageRendering;
     this.fitScreen();
 
     scene.backgroundColor = Color.TRANSPARENT;
@@ -311,6 +314,7 @@ export class Globe {
     if (scene.skyAtmosphere) {
       scene.skyAtmosphere.brightnessShift = -0.28;
       scene.skyAtmosphere.saturationShift = -0.05;
+      lightenAir(scene);
     }
     scene.atmosphere.dynamicLighting = DynamicAtmosphereLightingType.SCENE_LIGHT;
     if (scene.skyBox) scene.skyBox.show = false;
@@ -406,7 +410,7 @@ export class Globe {
     const { clientWidth, clientHeight } = this.widget.canvas;
     const affordable = Math.sqrt(MOST_PIXELS / Math.max(1, clientWidth * clientHeight));
     const density = Math.min(ratio, Math.max(2, affordable));
-    this.widget.resolutionScale = density / ratio;
+    this.widget.resolutionScale = (density * this.drawnShare) / ratio;
     if (density === this.density && this.sharp) return;
     this.sharp = true;
     this.density = density;
@@ -421,6 +425,51 @@ export class Globe {
     Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
   }
   private sharp = false;
+
+  private readonly pace = new Pace();
+  /** Of the pixels along each side that there are when it stands still. */
+  private drawnShare = 1;
+  private pacedAt = 0;
+  /** Something has asked for a new picture since the last frame. */
+  private asked = false;
+  /** Frames with something new to show, give or take the odd one without. */
+  private streak = 0;
+  private quiet = 0;
+  private movedAt = 0;
+  private ready = false;
+  /** How the engine asks for its picture to be stretched to the page. */
+  private stretch = '';
+
+  /**
+   * Watches how fast frames follow each other while the globe or the weather
+   * moves, and where that is too slow draws fewer pixels until it stands still.
+   * Anything else that changes, a name coming up say, is drawn as sharp as ever.
+   */
+  private keepPace(now: number): void {
+    const gap = now - this.pacedAt;
+    this.pacedAt = now;
+    const { busy } = this.rig;
+    const turning = this.rig.idling && !this.rig.still;
+    const moving = busy || this.sky.moving();
+    if (moving) this.movedAt = now;
+    if (this.asked && (moving || turning)) {
+      this.quiet = 0;
+      if (++this.streak > 3 && this.ready) this.pace.sample(gap, !moving);
+    } else if (++this.quiet > 2) this.streak = 0;
+    this.asked = false;
+    // Turning by itself is a nicety, and not worth a globe that is soft or slow to answer.
+    this.rig.still = !this.pace.easy;
+
+    // A moment longer, so that one pull after another is not sharp in between.
+    const share = moving || (this.drawnShare < 1 && now - this.movedAt < 140) ? Math.max(this.pace.share, Math.min(1, LEAST_DENSITY / this.density)) : 1;
+    if (share === this.drawnShare) return;
+    this.drawnShare = share;
+    this.widget.resolutionScale = (this.density * share) / (window.devicePixelRatio || 1);
+    // Smoothing edges costs as much again, and nobody sees it on the move.
+    this.widget.scene.msaaSamples = share < 1 ? 1 : 4;
+    // The engine has it stretched in blocks.
+    this.widget.canvas.style.imageRendering = share < 1 ? 'auto' : this.stretch;
+  }
 
   private fovy(): number {
     return (this.widget.camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
@@ -504,6 +553,7 @@ export class Globe {
   private moved = false;
   private tick(): void {
     const now = performance.now();
+    this.keepPace(now);
     const { busy } = this.rig;
     // The idle turn is so slow that half the frames look the same as all of them.
     if (!busy && !this.wasBusy && this.rig.idling && now - this.ticked < 30) return;
@@ -531,6 +581,7 @@ export class Globe {
   }
 
   render(): void {
+    this.asked = true;
     if (!this.widget.isDestroyed()) this.widget.scene.requestRender();
   }
 
@@ -628,6 +679,7 @@ export class Globe {
   setWeather(on: boolean): void {
     if (this.weather === on) return;
     this.weather = on;
+    this.pace.reset();
     this.repaint();
   }
 
@@ -648,6 +700,8 @@ export class Globe {
     // A country can be opened from its link before its shape has arrived.
     this.repaint();
     this.drawOutline();
+    // Before this everything was slow, whatever the computer.
+    window.setTimeout(() => (this.ready = true), 1500);
   }
 
   setStatuses(statuses: Map<string, StatusId>): void {
@@ -1034,6 +1088,11 @@ export class Globe {
     this.rig.idle(true);
   }
 
+  /** Holds the idle turn while the reader is busy elsewhere, so that all of the computer is theirs. */
+  rest(on: boolean): void {
+    this.rig.pause(on);
+  }
+
   /** So much further south that a point is in the middle of what is left above a bar. */
   private lowered(height: number): number {
     const focal = this.widget.canvas.clientHeight / 2 / Math.tan(this.fovy() / 2);
@@ -1167,6 +1226,8 @@ function over(a: Color, b: Color): Color {
 
 /** As many as are drawn beyond two to a CSS pixel. */
 const MOST_PIXELS = 3e6;
+/** Device pixels to a CSS one, at the least, on a computer that cannot keep up. */
+const LEAST_DENSITY = 0.5;
 
 /** A dot with light around it, and a little shadow so it reads over desert and ice. */
 const pinImages = new Map<string, HTMLCanvasElement>();

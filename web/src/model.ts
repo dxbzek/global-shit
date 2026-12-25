@@ -70,6 +70,8 @@ export class Model {
   private wanted: Wanted = NOTHING;
   private run = 0;
   private loading = false;
+  /** The filter was changed, and the answer to it is not here yet. */
+  asking = false;
   private held: DeltaMessage[] = [];
 
   constructor(
@@ -139,7 +141,19 @@ export class Model {
     for (const delta of held) this.apply(delta);
   }
 
+  /**
+   * The filter has changed. What is already here that fits is shown at once,
+   * and the server is asked for the rest.
+   */
+  refilter(): void {
+    this.asking = true;
+    this.expire();
+    this.stories.sort(compareStories(this.state().sort));
+    void this.load({ feed: true });
+  }
+
   private settle(done: Wanted): void {
+    this.asking = false;
     if (this.wanted === done) this.wanted = NOTHING;
     this.loading = false;
     this.pending = false;

@@ -9,6 +9,7 @@ import './styles/components.css';
 import { Globe, type ImagerySource, type Layer } from './globe';
 import { api, subscribeLive, ApiError, type AppMeta, type Place, type Quake, type StoryView } from './api';
 import { Model, type Change, type City } from './model';
+import { Finder } from './find';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
@@ -106,6 +107,8 @@ async function boot(): Promise<void> {
   // done with the answers before `loaded` is awaited, when all of this exists.
   const loaded = model.load();
 
+  /** Of what the search box finds, the countries people read about go first. */
+  const finder = new Finder((iso2) => model.countries.get(iso2)?.newsCount24h ?? 0);
   const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
   const open = (iso2: string) => store.set({ country: iso2 }, true);
   const close = () => store.set({ country: null }, true);
@@ -277,6 +280,7 @@ async function boot(): Promise<void> {
       feed.renderList(model);
       pulse.update(model.pulse);
     }
+    if (change.countries && change.reloaded) finder.setCountries(model.countries.values());
     if (change.countries) {
       countriesView.render(model.countries);
       renderRounds();
@@ -323,9 +327,9 @@ async function boot(): Promise<void> {
     const next = arrivals.telling ? undefined : placed.find((p) => globe.canShow(p.scene.at));
     const told = placed.filter((p) => p.large || p === next);
     for (const p of placed) arrivals.announce(p.s, p.scene, !told.includes(p));
-    // Turn to the news only when none of it is already in view.
-    const places = told.map((p) => p.scene.at);
-    if (places[0] && !places.some((at) => globe.project(at))) globe.turnTowards(places[0]);
+    // Turn to the news only when none of it can be read from here: it is on the
+    // far side, or so near the edge that its headline has no room.
+    if (told[0] && !told.some((p) => arrivals.legible(p.scene.iso2))) globe.turnTowards(told[0].scene.at);
 
     const watched = published.filter((s) => s.countries.some((c) => watchlist.has(c)));
     const [first] = watched;
@@ -579,7 +583,8 @@ async function boot(): Promise<void> {
       if (!shown.right || lent) setSides({ right: true });
       feed.renderControls();
       feed.scrollToTop();
-      void model.load({ feed: true });
+      model.refilter();
+      feed.renderList(model);
     }
     if (next.statuses !== was.statuses || next.regions !== was.regions) globe.setStatuses(statusMap(next));
     if (next.statuses !== was.statuses || next.regions !== was.regions || next.countrySort !== was.countrySort || next.country !== was.country) {
@@ -588,9 +593,15 @@ async function boot(): Promise<void> {
     }
   });
 
-  const search = installSearch(open, (q) => {
-    store.set({ search: q, country: null }, true);
-    showTab('latest');
+  const search = installSearch({
+    finder,
+    onCountry: open,
+    onPlace: openPlace,
+    onHeadlines: (q) => {
+      store.set({ search: q, country: null }, true);
+      showTab('latest');
+    },
+    onBusy: (busy) => globe.rest(busy),
   });
 
   document.addEventListener('keydown', (e) => {

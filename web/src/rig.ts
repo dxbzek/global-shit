@@ -106,6 +106,10 @@ export class Rig {
   /** Held button or key: e-folds of height per second. */
   private climb = 0;
   private turning: boolean;
+  /** Held still for as long as the reader is doing something else. */
+  private paused = false;
+  /** Does not turn by itself, but still goes round to face what it is told to. */
+  still = false;
   private turnSpeed = 0;
   private last = performance.now();
   private moved = true;
@@ -127,9 +131,14 @@ export class Rig {
     return this.pointers.size > 0 || this.flight !== null || this.climb !== 0 || Math.hypot(...this.glide) > 1e-3 * this.fine() || !this.settled();
   }
 
-  /** Whether the globe is turning by itself. */
+  /** Whether nobody has hold of the globe, so that it may turn by itself or to the news. */
   get idling(): boolean {
-    return this.turning;
+    return this.turning && !this.paused;
+  }
+
+  /** Stops the idle turn for a while, without forgetting that it was turning. */
+  pause(on: boolean): void {
+    this.paused = on;
   }
 
   setHighest(height: number): void {
@@ -219,7 +228,7 @@ export class Rig {
 
   /** Swings an idle globe round to face a longitude, then lets it carry on. */
   face(lon: number): void {
-    if (!this.turning || this.flight) return;
+    if (!this.idling || this.flight) return;
     const from = { ...this.view };
     const by = wrap(lon - from.lon);
     this.turnSpeed = 0;
@@ -253,7 +262,7 @@ export class Rig {
         this.glide = [east * keep, north * keep];
       }
       // Eases in and out, so taking hold or letting go never shows as a step.
-      this.turnSpeed += ((this.turning ? IDLE_TURN : 0) - this.turnSpeed) * share(dt, this.turning ? 1.4 : 0.12);
+      this.turnSpeed += ((this.idling && !this.still ? IDLE_TURN : 0) - this.turnSpeed) * share(dt, this.idling ? 1.4 : 0.12);
       if (Math.abs(this.turnSpeed) > 1e-5) {
         this.goal.lon = wrap(this.goal.lon + this.turnSpeed * dt);
         this.view.lon = wrap(this.view.lon + this.turnSpeed * dt);

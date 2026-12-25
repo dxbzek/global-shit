@@ -1,5 +1,6 @@
 /** Typed client for the worker API, plus the live connection. */
 
+import type { SearchFile } from './find';
 import type {
   Band,
   CitiesResponse,
@@ -136,7 +137,6 @@ export interface FeedResponse {
   meta: Meta;
 }
 
-export type SearchHit = Pick<CountryRow, 'iso2' | 'name' | 'capital' | 'continent' | 'centroid' | 'bbox'>;
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -177,7 +177,8 @@ export const api = {
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
     return res.arrayBuffer();
   },
-  search: (q: string) => get<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`),
+  /** Every town of any size, and what else countries are called. Part of the page, not of the news. */
+  searchFile: () => get<SearchFile>(new URL('data/search.json', document.baseURI).href),
   alertsKey: () => get<{ key: string }>('/api/alerts'),
   joinAlerts: (subscription: PushSubscription, countries: string[]) => send<{ ok: true }>('POST', '/api/alerts', { subscription, countries }),
   leaveAlerts: (endpoint: string) => send<{ ok: true }>('DELETE', '/api/alerts', { endpoint }),

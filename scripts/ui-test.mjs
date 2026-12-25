@@ -275,6 +275,51 @@ async function atDesk(browser) {
     await page.locator('#latest .chip', { hasText: /^All$/ }).click();
   });
 
+  await check('search answers each letter by itself, and Enter opens what is typed', async () => {
+    const asked = [];
+    const note = (r) => /\/api\/search/.test(r.url()) && asked.push(r.url());
+    page.on('request', note);
+    await page.keyboard.press('/');
+    const box = page.locator('#search-input');
+    // Let the list of places arrive once.
+    await box.fill('duba');
+    await page.locator('.search-result', { hasText: 'Dubai' }).waitFor();
+    await box.fill('');
+    // No waiting between the letters, nor before Enter.
+    const seen = await box.evaluate((input) =>
+      ['f', 'fr', 'fra', 'j', 'ja', 'jap'].map((typed) => {
+        input.value = typed;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return document.querySelector('.search-result')?.textContent ?? 'nothing';
+      }),
+    );
+    must(/^France/.test(seen[2]) && /^Japan/.test(seen[5]), `it said ${seen.join(', ')}`);
+    await box.fill('');
+    await box.pressSequentially('ukraine');
+    await box.fill('kenya');
+    await page.keyboard.press('Enter');
+    await has(page, 'c=KE');
+    await page.keyboard.press('Escape');
+    await lacks(page, 'c=KE');
+    page.off('request', note);
+    must(!asked.length, `it asked the server for ${asked[0]}`);
+  });
+
+  await check('a city can be searched, and opens where it is', async () => {
+    await page.keyboard.press('/');
+    await page.locator('#search-input').fill('dubai');
+    await page.locator('.search-result', { hasText: 'United Arab Emirates' }).first().waitFor();
+    await page.keyboard.press('Enter');
+    await has(page, 'c=AE');
+    await has(page, 'at=25.');
+    await page.locator('#country h2', { hasText: 'United Arab Emirates' }).waitFor();
+    must(await page.locator('.search-result').first().isHidden(), 'the list stayed open');
+    await page.waitForTimeout(1500);
+    await shot('search-city');
+    await page.keyboard.press('Escape');
+    await lacks(page, 'c=AE');
+  });
+
   await check('searching headlines filters the feed', async () => {
     await page.keyboard.press('/');
     await page.locator('#search-input').fill('election');
@@ -403,8 +448,34 @@ async function atDesk(browser) {
     const first = await page.locator('.weather-when').innerText();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction((was) => document.querySelector('.weather-when').textContent !== was, first);
-    // Pressed where it is and let go again, it must still move by itself after.
     const track = await page.locator('.weather-slider').boundingBox();
+    // Under the hand it shows one picture after another, and stays where it is let go.
+    const at = (share) => [track.x + 8 + (track.width - 16) * share, track.y + track.height / 2];
+    await page.evaluate(() => {
+      window.shownTimes = new Set();
+      new MutationObserver(() => window.shownTimes.add(document.querySelector('.weather-when').textContent)).observe(document.querySelector('.weather-when'), { childList: true, characterData: true, subtree: true });
+    });
+    await page.mouse.move(...at(0.05));
+    await page.mouse.down();
+    for (let i = 0; i <= 40; i += 1) {
+      await page.mouse.move(...at(0.05 + 0.8 * (i / 40)));
+      await page.waitForTimeout(40);
+    }
+    await page.mouse.up();
+    const left = await page.locator('.weather-slider').inputValue();
+    const during = await page.evaluate(() => window.shownTimes.size);
+    must(during >= 3, `only ${during} times were shown on the way`);
+    const jumps = await page.evaluate(async (was) => {
+      const slider = document.querySelector('.weather-slider');
+      const other = new Set();
+      for (let i = 0; i < 40; i += 1) {
+        if (slider.value !== was) other.add(slider.value);
+        await new Promise((next) => setTimeout(next, 40));
+      }
+      return [...other];
+    }, left);
+    must(!jumps.length, `let go at ${left}, it went to ${jumps.join(', ')}`);
+    // Pressed where it is and let go again, it must still move by itself after.
     await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
     await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
     const middle = Number(await page.locator('.weather-slider').inputValue());
@@ -796,18 +867,22 @@ async function leftOpen(browser) {
     await publish('/inject', { title: 'Beekeepers of Angola count a record harvest', hosts: ['www.aljazeera.com'] });
     await publish('/inject', { title: 'Museum of radio opens in Tunisia', hosts: ['www.france24.com'] });
     // Each outlet is asked at its own time, so these come in one after another.
-    const said = await page.evaluate(async () => {
+    const [said, rest] = await page.evaluate(async () => {
       const seen = [];
+      const rest = new Set();
       const end = performance.now() + 30_000;
       while (performance.now() < end) {
         const out = [...document.querySelectorAll('.arrival:not(.is-leaving) .arrival-card')].filter((n) => getComputedStyle(n).visibility === 'visible').map((n) => n.querySelector('.arrival-title').textContent);
         if (out.length) seen.push({ at: performance.now(), out });
+        for (const n of document.querySelectorAll('.arrival')) {
+          rest.add(`${n.querySelector('.arrival-title').textContent.slice(0, 14)}: ${n.style.visibility}${n.hasAttribute('data-ring-only') ? ', ring' : ''} ${n.style.transform}`);
+        }
         if (seen.length && performance.now() - seen[0].at > 9000) break;
         await new Promise((r) => setTimeout(r, 100));
       }
-      return seen;
+      return [seen, [...rest]];
     });
-    must(said.length, 'no headline came up');
+    must(said.length, `no headline came up, only ${rest.join(' | ') || 'nothing'}`);
     must(said.every((s) => s.out.length === 1), 'two at once');
     const first = said.filter((s) => s.out[0] === said[0].out[0]);
     const ms = first.at(-1).at - first[0].at;

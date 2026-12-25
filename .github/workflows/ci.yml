@@ -49,6 +49,9 @@ jobs:
       - name: Check how the globe moves
         run: npm run test:motion
 
+      - name: Check what the search box finds
+        run: npm run test:search
+
       - name: Build
         run: npm run build
 

@@ -100,6 +100,13 @@ const FAR_TOLERANCE = 0.085;
 /** Islands smaller across than this get no line from far off: they are all line. */
 const FAR_SMALLEST = 0.5;
 
+/**
+ * Degrees across the pieces a colour is made of, inside the outline. Being flat
+ * and all one colour they do not show, and at the usual one degree they were
+ * most of what a frame had to draw.
+ */
+const FILL_PIECES = 5;
+
 /** CSS pixels. */
 const LINE_WIDTH = 1;
 /** With the soft dark edge that keeps a pale line legible over desert and snow. */
@@ -366,6 +373,7 @@ async function fillLayer({ polygons }: Shapes, colour: Layer['colour'], start: C
           geometry: new PolygonGeometry({
             polygonHierarchy: new PolygonHierarchy(outer, holes.map((h) => new PolygonHierarchy(h))),
             vertexFormat: PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
+            granularity: FILL_PIECES * RAD,
           }),
           attributes: { color: ColorGeometryInstanceAttribute.fromColor(start) },
         }),

@@ -5,7 +5,8 @@
  *
  * Runs the camera on its own against a pretend screen and clock, so it is exact
  * and takes a second: the ground stays under the finger, nothing starts or
- * stops with a lurch, and any movement can be interrupted by another.
+ * stops with a lurch, any movement can be interrupted by another, and a slow
+ * computer gets fewer pixels to draw while a fast one never does.
  */
 import { build } from 'esbuild';
 const built = await build({ entryPoints: ['web/src/rig.ts'], write: false, format: 'esm', bundle: true, logLevel: 'error' });
@@ -330,6 +331,56 @@ for (const [n, to] of [
     const off = Math.hypot((lon - place.lon) * Math.cos(lat), lat - place.lat) * R;
     check(`${name} from an idling globe ends on the place`, off < 1 && Math.abs(height - 9000) < 1, `${off.toFixed(2)} m off, ${height.toFixed(0)} m up`);
   }
+}
+{
+  const t = make({ ...start }, { idle: true });
+  t.rig.idle(true);
+  t.rig.still = true;
+  t.run(4000);
+  check('told not to turn by itself, it does not', Math.abs(t.rig.view.lon - start.lon) < 1e-9);
+  t.rig.face(start.lon + 1.2);
+  t.run(5000);
+  check('but goes round to the news, and stays there', Math.abs(t.rig.view.lon - start.lon - 1.2) < 1e-6, `${((t.rig.view.lon - start.lon) * deg).toFixed(2)} degrees round`);
+}
+{
+  const { outputFiles } = await build({ entryPoints: ['web/src/pace.ts'], write: false, format: 'esm', bundle: true, logLevel: 'error' });
+  const { Pace } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+  /** Frames on a computer that needs so long for all the pixels, on top of what has nothing to do with them. */
+  const draw = (pace, frames, { pixels, fixed = 0, atLeast = 16.7, idle = false }) => {
+    for (let i = 0; i < frames; i++) pace.sample(Math.max(atLeast, fixed + pixels * pace.share ** 2), idle);
+  };
+
+  const fast = new Pace();
+  draw(fast, 600, { pixels: 9 });
+  check('a computer that keeps up is always given every pixel', fast.share === 1 && fast.easy, `${fast.share}`);
+
+  const slow = new Pace();
+  draw(slow, 10, { pixels: 90 });
+  check('a slow one is given fewer after a handful of frames', slow.share < 0.6 && !slow.easy, `${slow.share}`);
+  draw(slow, 60, { pixels: 90 });
+  check('and then keeps up', Math.max(16.7, 90 * slow.share ** 2) < 29, `${slow.share}`);
+
+  const capped = new Pace();
+  draw(capped, 200, { pixels: 5, atLeast: 33.3 });
+  check('one held to 30 a second loses no sharpness for nothing', capped.share === 1 && capped.easy, `${capped.share}`);
+
+  const hiccup = new Pace();
+  for (let i = 0; i < 200; i++) hiccup.sample(i % 12 ? 16.7 : 240);
+  check('a hiccup now and then changes nothing', hiccup.share === 1, `${hiccup.share}`);
+  hiccup.sample(60_000);
+  check('nor does a page that was out of sight', hiccup.share === 1, `${hiccup.share}`);
+
+  const first = new Pace();
+  draw(first, 27, { pixels: 40, idle: true });
+  check('a second of trouble does not stop the idle turn', first.easy);
+  draw(first, 60, { pixels: 40, idle: true });
+  check('but a computer it is too much for stops it', !first.easy);
+
+  const hopeless = new Pace();
+  draw(hopeless, 200, { pixels: 0, fixed: 80 });
+  check('where pixels are not what is slow, they are kept, and it stops turning', hopeless.share === 1 && !hopeless.easy, `${hopeless.share}`);
+  hopeless.reset();
+  check('with something else to draw it starts afresh', hopeless.easy);
 }
 console.log(`${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);
