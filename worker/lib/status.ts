@@ -55,11 +55,13 @@ const WAR_NAMED_FLOOR = 3;
  * any status at all. When everything they report is one incident, it is tension
  * until there is a second, unless so many report it that it can only be large:
  * a missile intercepted over Kuwait, or a drone that hits a ship off Romania,
- * does not put a country in a conflict. Nor does one told only in words that
- * fit a crime as well as a war, such as "gunmen".
+ * does not put a country in a conflict. Nor does any number of them at sea, or
+ * told only in words that fit a crime as well as a war, such as "gunmen".
  */
 const CONFLICT_STORY_FLOOR = 2;
 const MAYBE_CRIME = new Set(['gunmen', 'massacre', 'clashes', 'siege', 'besieged', 'atrocities']);
+/** Ships are hit off countries that nobody is fighting in. */
+const AT_SEA = /\b(?:tankers?|vessels?|ships?|boats?|freighters?|trawlers?)\b|\b(?:gulf|strait) of [A-Z]/i;
 const MIN_INDEPENDENT_OWNERS = 2;
 
 /*
@@ -118,6 +120,10 @@ interface Coverage {
   terms: Set<string>;
   /** Owners whose headlines call it a war. */
   callItWar: Set<string>;
+  /** Stories of armed force used in the country itself. */
+  armed: Set<string>;
+  /** Whether any of it happened on land. */
+  ashore: boolean;
 }
 
 /** Every news report in the window. TV is never evidence. */
@@ -131,7 +137,7 @@ function* reports(stories: Story[], cutoff: number): Generator<[Story, NewsItem]
 
 function record(into: Map<string, Coverage>, iso2: string, story: Story, item: NewsItem, terms: string[] = []): void {
   let c = into.get(iso2);
-  if (!c) into.set(iso2, (c = { owners: new Set(), stories: new Set(), reports: new Map(), terms: new Set(), callItWar: new Set() }));
+  if (!c) into.set(iso2, (c = { owners: new Set(), stories: new Set(), reports: new Map(), terms: new Set(), callItWar: new Set(), armed: new Set(), ashore: false }));
   const owner = ownerCounted(item.outlet);
   c.owners.add(owner);
   c.stories.add(story.id);
@@ -140,6 +146,9 @@ function record(into: Map<string, Coverage>, iso2: string, story: Story, item: N
   if (!c.reports.has(key)) c.reports.set(key, item);
   for (const term of terms) c.terms.add(term);
   if (terms.includes('war')) c.callItWar.add(owner);
+  if (AT_SEA.test(item.title)) return;
+  c.ashore = true;
+  if (terms.some((t) => !MAYBE_CRIME.has(t))) c.armed.add(story.id);
 }
 
 /** The reports behind a status, newest first. */
@@ -210,9 +219,8 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
     if (ev.owners.size < MIN_INDEPENDENT_OWNERS) continue;
 
     const war = ev.owners.size >= WAR_OWNER_FLOOR && ev.reports.size >= WAR_REPORT_FLOOR && ev.callItWar.size >= WAR_NAMED_FLOOR;
-    const armed = [...ev.terms].some((t) => !MAYBE_CRIME.has(t));
-    const several = ev.stories.size >= CONFLICT_STORY_FLOOR || ev.owners.size >= WAR_OWNER_FLOOR;
-    const status: ConflictStatus = war ? 'war' : armed && several ? 'conflict' : 'tension';
+    const several = ev.armed.size >= CONFLICT_STORY_FLOOR || (ev.armed.size > 0 && ev.owners.size >= WAR_OWNER_FLOOR);
+    const status: ConflictStatus = war ? 'war' : several ? 'conflict' : 'tension';
 
     const outletList = knownFirst(ev.owners).slice(0, 4).join(', ');
     const termList = [...ev.terms].slice(0, 4).join(', ');
@@ -227,7 +235,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
         `reported fighting involving this country in ${ev.stories.size} ` +
         `${ev.stories.size === 1 ? 'story' : 'stories'} over the last 7 days. Their headlines mention: ` +
         `${termList}. ` +
-        (war ? `${ev.callItWar.size} of them call it a war. ` : status === 'tension' ? 'That is too little to call it a conflict yet. ' : '') +
+        (war ? `${ev.callItWar.size} of them call it a war. ` : status !== 'tension' ? '' : ev.ashore ? 'That is too little to call it a conflict yet. ' : 'It was ships that were hit, which does not put the country itself in a conflict. ') +
         `That is how widely it is reported, not how severe it is, and it rests on reporting alone, not on a conflict dataset.`,
       conflictStories: ev.stories.size,
     });
@@ -257,7 +265,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
 }
 
 const FRICTION =
-  /\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobili[sz]\w* (?:[\w'’-]+ ){0,3}(?:troops|army|reserv|forces|soldiers|military|tanks)|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
+  /\b(?:possible|potential|threat\w*|any) (?:[\w'’-]+ ){0,3}military (?:operation|action|intervention)|\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobili[sz]\w* (?:[\w'’-]+ ){0,3}(?:troops|army|reserv|forces|soldiers|military|tanks)|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
 
 /**
  * Friction only between two countries. A dispute inside one is as often about
@@ -274,7 +282,7 @@ const BETWEEN_TWO =
 const EASING =
   /\b(?:eas(?:e|es|ed|ing)|lift(?:s|ed|ing)?|end(?:s|ed|ing)?|resolv\w*|settle[sd]?|settlement|defus\w*|de-?escalat\w*|thaw\w*|calm(?:s|ed|ing)?|after (?:[\w'’-]+ ){0,2}dispute|(?:remov|scrap|waiv|drop)\w* (?:[\w'’-]+ ){0,3}sanctions)\b/i;
 /** Tension within a government or a family is nobody else's. */
-const WITHIN = /\b(?:succession|party|family|coalition|cabinet|racial|communal|workplace) tensions?\b/i;
+const WITHIN = /\b(?:succession|party|family|coalition|cabinet|india bloc|racial|communal|workplace) tensions?\b/i;
 const MARKET_DAY = /\b(?:stocks|shares|index|markets|won|yen|rupee|dollar|gold)\b/i;
 
 /** Whether a headline is about friction that is going on. */

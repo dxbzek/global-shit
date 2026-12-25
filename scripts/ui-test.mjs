@@ -258,6 +258,15 @@ async function atDesk(browser) {
   });
   await page.locator('.filters-toggle').click();
 
+  await check('the key to the statuses adds up, and has no line for one that no country has', async () => {
+    const lines = await page.locator('.legend-row').evaluateAll((rows) => rows.map((r) => [r.dataset.status, Number(r.querySelector('.count').textContent)]));
+    must(lines.length > 1 && lines.every(([, n]) => n > 0), `it says ${JSON.stringify(lines)}`);
+    const sum = lines.reduce((n, [, m]) => n + m, 0);
+    const all = Number.parseInt(await page.locator('#countries .pane-count').textContent(), 10);
+    must(sum === all, `${sum} of ${all} countries`);
+    return lines.map((l) => l.join(' ')).join(', ');
+  });
+
   await check('statuses filter and sorts reorder the country list', async () => {
     await page.locator('.legend-row[data-status="tension"]').click();
     await has(page, 'status=tension');

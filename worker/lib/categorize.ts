@@ -159,6 +159,10 @@ const UNREST_ONLY = new Set(['clashes', 'clash']);
 const TRIED = new Set(['war crimes', 'atrocities', 'genocide', 'massacre', 'coup', 'war', 'militia', 'militants', 'rebels']);
 const COURT = /\b(?:court|sentenc\w+|convict\w*|trials?|tribunal|arrest\w*|charged|charges|prosecut\w+|jail\w*|judges?|extradit\w+|lawsuit|sues?|acquit\w*|pardon\w*|death row|ICC|ICJ)\b/i;
 
+/** "Libya reopens a pipeline closed by gunmen" is about the pipeline. */
+const REOPENED = /\b(?:re-?open|restart)(?:s|ed|ing)?\b(?!.*\b(?:fighting|attacks?|war|offensive)\b)/i;
+const CLOSED_BY = new Set(['gunmen', 'militia', 'militants', 'rebels', 'armed group', 'siege']);
+
 /**
  * Trade disputes have truces too: "Can US and China maintain their brittle
  * truce in 2027?" The word needs another hostility term beside it.
@@ -171,7 +175,7 @@ const WEAK_ALONE = new Set(['truce']);
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console|digital)[- ](?:civil )?wars?\b|\bfront ?line (?:guardians?|workers?|staff|nurses?|doctors?|health|teachers?|communit(?:y|ies))\b|\b(?:family|christmas|holiday|festive|personality|fixture|colou?r) clash(?:es)?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
+  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console|digital)[- ](?:civil )?wars?\b|\bfront ?line (?:guardians?|workers?|staff|nurses?|doctors?|health|teachers?|communit(?:y|ies))\b|\b(?:family|christmas|holiday|festive|personality|fixture|colou?r) clash(?:es)?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\btrade (?:truce|ceasefire)\b|\bpro[- ]occupation\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -179,7 +183,7 @@ const METAPHOR =
  * Namibia is at war.
  */
 const HISTORICAL =
-  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war)\b|\b(years|decades|centur(y|ies)) ago\b|\b(?:1[89]\d\d|20[01]\d)\b|\banniversar/i;
+  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war|korean war|vietnam war)\b|\b(years|decades|centur(y|ies)) ago\b|\b(?:1[89]\d\d|20[01]\d)\b|\banniversar/i;
 
 /**
  * Warning, risk and hypothetical framing. "Iran's supreme leader warns US,
@@ -187,7 +191,7 @@ const HISTORICAL =
  * a conflict zone on the strength of a speech.
  */
 const HYPOTHETICAL =
-  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risk|threat|fear|fears|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bin the event of\b|\bshould [\w.'’-]+ (?:invade|attack|strike)\b|\b(?:possible|potential|looming|imminent) (?:[\w.'’-]+ ){0,2}(?:invasion|war|attack|offensive)\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
+  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risks?|threats?|fears?|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bin the event of\b|\bshould [\w.'’-]+ (?:invade|attack|strike)\b|\b(?:possible|potential|looming|imminent) (?:[\w.'’-]+ ){0,2}(?:invasion|war|attack|offensive|military (?:operation|action)s?)\b|\bready (?:to face|for) any\b|\b(?:propos|advocat)\w+ [^,:;]{0,20}\b(?:massacre|genocide)\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
 
 /**
  * Who the hostilities belong to, as named in the headline.
@@ -261,6 +265,7 @@ export function activeHostilityTerms(title: string): string[] {
 
   // A trial for them is news about a court, however long after the fact.
   if (hits.length && hits.every((h) => TRIED.has(h)) && COURT.test(title)) return [];
+  if (hits.length && hits.every((h) => CLOSED_BY.has(h)) && REOPENED.test(title)) return [];
   // Civil unrest reported only as "clashes" is not armed conflict.
   if (hits.length && hits.every((h) => UNREST_ONLY.has(h)) && PROTEST.test(title)) return [];
 

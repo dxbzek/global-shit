@@ -583,6 +583,13 @@ const STATUSES = [
     ...'abcde'.split('').map((o) => ['Russian strikes kill at least 14 in Ukraine ahead of Christmas ceasefire', o]),
     ...'fgh'.split('').map((o) => ['Fifth Christmas of war in Ukraine begins with a ceasefire', o]),
   ],
+  ['a trade truce and an old war', 'CN', 'unknown', ['Christmas Eve: U.S.-China Trade Truce & Ukraine Ceasefire', 'a'], ['Forget Christmas Eve? Chinese state media pushes Korean war victory date', 'b']],
+  ['ships hit off its coast', 'RO', 'tension', ['Canada, EU condemn Russia for drone strikes on 3 ships in Romanian waters', 'a'], ['Captain missing, fire aboard ship in Romanian waters after suspected drone strike', 'b']],
+  ['ships hit in a gulf named after it', 'OM', 'tension', ['Two Indian crew missing, three injured after projectile strikes oil tanker off Oman', 'a'], ['US launches missile strike on Panama-flagged vessel in Gulf of Oman', 'b']],
+  ['a massacre that is only proposed', 'FR', 'unknown', ['Israeli rabbi proposes ‘horrific massacre’ of French people to drive Islam out of France', 'a'], ['Post-UNIFIL: Paris moves and withdrawal clashes with weapons', 'b']],
+  ['a pipeline that reopens', 'LY', 'unknown', ['Libya restarts key oil pipeline shuttered by militia', 'a'], ['Libya: reopening an oil pipeline closed by gunmen 53 days ago', 'b']],
+  ['attacks on two days', 'KW', 'conflict', ['Kuwaiti air defences thwart drone attacks', 'a'], ['Iran claims missile strike on US Patriot system in Kuwait after failed American attack', 'b']],
+  ['attacks from across the border', 'SA', 'conflict', ['Coalition: Interception of 4 drones launched by Houthi militia towards Riyadh region', 'a'], ['Coalition: Houthi Drone Attack Targets Gas Company in Jeddah', 'b']],
   ['somebody else\'s embassy', 'CA', 'unknown', ['Canada says Russian drone strike damaged diplomatic accommodation in Kyiv', 'a'], ['Canada, EU condemn Russia for drone strikes on 3 ships in Romanian waters', 'b']],
 ];
 const FRICTION = [
@@ -594,6 +601,9 @@ const FRICTION = [
   ['new sanctions', 'CN', 'tension', ['China imposes sanctions on US arms makers over Taiwan', 'a'], ['Chinese ministry threatens fresh sanctions on US firms', 'b']],
   ['a succession and a call to invest', 'UG', 'unknown', ['Arrest of Uganda\'s former army chief exposes succession tensions', 'a'], ['Diaspora Leaders Urge Uganda to Protect Local Industries, Mobilise Investment', 'b']],
   ['troops on the move', 'ET', 'tension', ['Ethiopia mobilises more troops near Eritrea', 'a'], ['Ethiopia and Eritrea in border standoff', 'b']],
+  ['threats, and no fighting', 'CU', 'tension', ['Cuba responds to Trump: Ready to face any military operation', 'a'], ['Trump says he\'ll decide within weeks on possible Cuba military operations', 'b']],
+  ['one that speaks up for another', 'CN', 'unknown', ['Trump Should "Cease Threats Of Force": China Backs Cuba Against US', 'a'], ['China backs Cuba and says US should cease threats of force', 'b']],
+  ['parties that fall out', 'IN', 'unknown', ["Rahul Gandhi's refusal to soften his stance causes opposition INDIA bloc tensions", 'a'], ['INDIA bloc tensions grow as allies in India quarrel over seats', 'b']],
   ['rising tensions', 'CU', 'tension', ['Cuba-US tensions high as marines hold drills', 'a'], ['Cuba warns of standoff with Washington', 'b']],
 ];
 for (const [name, iso2, want, ...reports] of FRICTION) {

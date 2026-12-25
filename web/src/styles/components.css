@@ -287,7 +287,7 @@
 /* --- countries ----------------------------------------------------------- */
 
 /* The key to the globe's colours, which is also a filter. */
-.legend { display: flex; flex-flow: row wrap; gap: 2px 4px; margin: 0 -7px; }
+.legend { display: grid; margin: 0 -7px; }
 .legend-row {
   display: flex;
   align-items: center;
@@ -299,7 +299,7 @@
 }
 .legend-row:hover { color: var(--ink); }
 .legend-row[aria-pressed='true'] { color: var(--bg); background: var(--ink); }
-.legend-row .count { color: var(--ink-faint); }
+.legend-row .count { margin-left: auto; color: var(--ink-faint); }
 .legend-row[aria-pressed='true'] .count { color: inherit; }
 
 .watching { padding-top: 14px; border-bottom: 1px solid var(--rule); }
@@ -701,7 +701,9 @@
   .feed-controls .chip { flex: none; }
   .filter-group { grid-template-columns: 1fr; }
 
+  .legend { display: flex; flex-flow: row wrap; gap: 2px 4px; }
   .legend-row { min-height: 38px; }
+  .legend-row .count { margin-left: 0; }
   .country-group { padding-right: 52px; }
   .country-row { contain-intrinsic-size: auto 44px; }
   .country-row::after { right: 52px; }

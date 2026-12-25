@@ -63,7 +63,9 @@ export class CountriesView {
     for (const c of all) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : undefined;
     this.legend.replaceChildren(
-      ...this.meta.statuses.map((s) =>
+      // One that no country has is left out: "At peace" cannot be said of any
+      // while there is no conflict dataset to say it.
+      ...this.meta.statuses.filter((s) => counts.has(s.id) || state.statuses.includes(s.id)).map((s) =>
         button(
           {
             class: 'legend-row',

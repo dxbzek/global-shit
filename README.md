@@ -269,7 +269,8 @@ describes fighting, and for the country it places the fighting in. Deaths alone
 are not fighting: "killed in" and "death toll" once marked Peru as a conflict
 zone for a landslide and South Africa for bus crashes, so now something
 military has to have caused them. Threats, history, trials and figures of
-speech do not count either.
+speech do not count either, and a trade truce is no truce. Ships hit off a coast
+make **tension** at most: Romania and Oman were in a conflict for theirs.
 
 A headline about a war also names countries that are not in it, so where the
 fighting is comes from how the sentence is built (`worker/lib/where.ts`):
@@ -281,7 +282,8 @@ headlines call it a war. Counting alone would only say how much of the world's
 press was watching.
 
 **Tension without fighting** takes two owners reporting friction with another
-country: a standoff, new sanctions, an expelled ambassador. Friction that is
+country: a standoff, new sanctions, an expelled ambassador, a military operation
+that is only threatened. Friction that is
 easing does not count ("UK lifts sanctions"), nor does a stock market said to be
 moved by it, nor a dispute inside one country.
 
@@ -293,6 +295,7 @@ conflict**.
 conflict dataset was loaded and does not list that country, so its absence is
 itself a statement. Without a dataset, a quiet country reads **No confirmed
 conflict**, never "At peace" — an absence of reporting is not evidence of peace.
+The key beside the globe leaves out a status that no country has.
 
 ### 2. Confirmation means independent ownership
 
