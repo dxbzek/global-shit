@@ -197,6 +197,8 @@ const READY = 6;
 const FIRST_STEP = 8;
 /** Fetched at the same time. */
 const LANES = 4;
+/** With this many missing it is not the odd picture but the connection. */
+const GIVE_UP = 6;
 /** How long the last picture stays before the day begins again. */
 const REST_MS = 1600;
 /** How often a newer picture is asked for. */
@@ -235,6 +237,8 @@ export class Sky {
   /** The reader has the slider in hand. */
   private held = false;
   private lanes = 0;
+  /** Could not be fetched ahead: the oldest goes when a new one comes, perhaps just now. */
+  private readonly gone = new Set<number>();
   /** Called when there may be something better to show than a moment ago. */
   private nudge: () => void = () => undefined;
 
@@ -289,6 +293,7 @@ export class Sky {
       this.problem = `The weather could not be fetched: ${(err as Error).message}.`;
     }
     if (!this.on) return;
+    this.gone.clear();
     if (this.index && !this.index.rain.length) window.setTimeout(() => this.on && void this.renew(), 8000);
     const kept = new Set(this.times);
     if (following || !kept.has(this.target)) this.target = this.newest;
@@ -329,24 +334,20 @@ export class Sky {
 
   private async gather(): Promise<void> {
     this.lanes += 1;
-    try {
-      while (this.on && this.held) {
-        const at = this.missing();
-        if (at === null) return;
-        await this.moment(at);
-      }
-    } catch {
+    while (this.on && this.held && this.gone.size < GIVE_UP) {
+      const at = this.missing();
+      if (at === null) break;
       // Whether it matters is for `drive` to say, once it is the one wanted.
-    } finally {
-      this.lanes -= 1;
+      await this.moment(at).catch(() => this.gone.add(at));
     }
+    this.lanes -= 1;
   }
 
   /** The picture that would help the most: from the widest gaps first, and of those the nearest to the hand. */
   private missing(): number | null {
     const { times } = this;
     for (let step = FIRST_STEP; step >= 1; step /= 2) {
-      const left = times.filter((at, i) => (times.length - 1 - i) % step === 0 && this.keysOf(at).some((key) => !this.pictures.has(key)));
+      const left = times.filter((at, i) => (times.length - 1 - i) % step === 0 && !this.gone.has(at) && this.keysOf(at).some((key) => !this.pictures.has(key)));
       if (left.length) return left.reduce((best, at) => (Math.abs(at - this.target) < Math.abs(best - this.target) ? at : best));
     }
     return null;
