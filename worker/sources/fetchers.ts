@@ -307,47 +307,6 @@ const SELDOM = new Set(
 const seldomTold = (item: NewsItem, only: FeedDef['only'], home: string | null = null): boolean =>
   (only === 'subject' || only === 'place') && item.countries.some((c) => SELDOM.has(c) && c !== home) && item.countries.length < 4;
 
-/**
- * Reddit, read through the Atom feed rather than the JSON API: the .json
- * endpoints return 403 to datacenter IPs, which is where this worker runs.
- *
- * Reddit is never treated as confirmation of anything. Items are tagged
- * sourceType 'reddit' and excluded from the independence count.
- */
-const SUBREDDITS = ['worldnews', 'geopolitics', 'UpliftingNews'] as const;
-
-const subredditSource = (sub: string): LiveSource => ({
-  id: `reddit-${sub.toLowerCase()}`,
-  name: `r/${sub}`,
-  url: () => `https://www.reddit.com/r/${sub}/new/.rss?limit=50`,
-  // Unauthenticated clients are limited hard, so this stays well clear of it.
-  every: 300,
-  conditional: true,
-  parse: (xml) => {
-    const items: NewsItem[] = [];
-    for (const e of parseFeed(xml)) {
-      if (!e.publishedAt) continue;
-      const summary = e.summary ? cleanText(e.summary).slice(0, 300) : null;
-      const { categories } = categorize(e.title, summary);
-      const { countries, primary, matchedBy } = matchCountries(e.title, summary);
-      items.push({
-        id: hash(e.link),
-        title: e.title,
-        url: e.link,
-        publishedAt: e.publishedAt,
-        outlet: { domain: `reddit.com/r/${sub}`, name: `r/${sub}`, owner: 'reddit', country: null },
-        sourceType: 'reddit',
-        countries,
-        primaryCountry: primary,
-        categories,
-        summary,
-        matchedBy,
-      });
-    }
-    return { items };
-  },
-});
-
 /** Rotated one per poll, so GDELT sees one request a minute at most. */
 const GDELT_QUERIES = [
   '(war OR conflict OR offensive OR airstrike OR ceasefire)',
@@ -508,6 +467,5 @@ export const LIVE_SOURCES: readonly LiveSource[] = [
   gdeltSource,
   gdeltPlaces,
   ...NEWS_FEEDS.filter((f) => !HOT_FEED_IDS.has(f.id)).map(feedSource),
-  ...SUBREDDITS.map(subredditSource),
   ...TV_FEEDS.map(feedSource),
 ];

@@ -13,7 +13,7 @@ export type Category =
 
 export type { Language, Place } from '../shared/live';
 
-export type SourceType = 'news' | 'reddit' | 'tv' | 'press';
+export type SourceType = 'news' | 'tv' | 'press';
 
 export type ConflictStatus = 'war' | 'conflict' | 'tension' | 'peace' | 'unknown';
 
@@ -110,8 +110,7 @@ export interface Story {
   addedAt: string;
   /**
    * 'confirmed' needs two or more independently owned news outlets.
-   * Reddit and TV never raise confidence; they are discussion and broadcast
-   * records respectively.
+   * TV and press conferences never raise confidence; they are broadcast records.
    */
   confidence: 'confirmed' | 'single-source';
   /** Blended recency and breadth score used by the "most relevant" sort. */

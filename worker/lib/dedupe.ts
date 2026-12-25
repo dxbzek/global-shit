@@ -502,14 +502,14 @@ function toStory(cluster: Cluster): Story {
   const latest = byTime.filter((m) => !wasSearched(m.via)).at(-1) ?? byTime.at(-1)!;
 
   // Prefer a text-news member as the canonical item, so a story's main link
-  // is an article rather than a Reddit thread or a video.
+  // is an article rather than a video.
   const primary = lead(cluster) ?? earliest;
 
   /*
    * Independence rule. Only text news counts towards confirmation, and only
    * one vote per ownership group: outlets under a single owner, and wire copy
-   * reprinted across a group, are not corroboration. Reddit is discussion and
-   * TV entries are broadcast records; neither ever raises confidence.
+   * reprinted across a group, are not corroboration. TV entries are broadcast
+   * records, which never raise confidence.
    */
   const newsOwners = new Set(
     members.filter((m) => m.sourceType === 'news').map((m) => ownerCounted(m.outlet)),

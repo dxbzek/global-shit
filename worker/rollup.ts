@@ -151,7 +151,7 @@ function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
 
 /** The leading report's own picture, or failing that another outlet's. */
 function pictureOf(s: Story): StoryView['image'] {
-  const from = s.primary.image ? s.primary : s.items.find((i) => i.image && i.sourceType !== 'reddit');
+  const from = s.primary.image ? s.primary : s.items.find((i) => i.image);
   return from?.image ? { url: from.image, credit: from.outlet.name } : null;
 }
 

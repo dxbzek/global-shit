@@ -26,9 +26,9 @@ import { isOwnerInferred, knownFirst } from './outlets';
  *   specificity (0-10)  Whether the story resolved to a specific country and
  *                       category, rather than landing in the global bucket.
  *
- * Reddit contributes nothing to breadth or attribution. A Reddit-only story
- * is capped (see REDDIT_ONLY_CEILING) and labelled discussion, because the
- * app never treats a forum post as corroboration.
+ * Video contributes nothing to breadth or attribution. A story that only TV or
+ * a press conference carried is capped (see VIDEO_ONLY_CEILING), because no
+ * claim is taken from a video.
  */
 
 export type AccuracyBand = 'verified' | 'corroborated' | 'reported' | 'unconfirmed';
@@ -52,8 +52,8 @@ export interface AccuracyScore {
   summary: string;
 }
 
-/** A story carried only by Reddit cannot score above this, whatever else holds. */
-const REDDIT_ONLY_CEILING = 20;
+/** A story carried only on video cannot score above this, whatever else holds. */
+const VIDEO_ONLY_CEILING = 20;
 
 const BANDS: Array<{ band: AccuracyBand; min: number; label: string }> = [
   { band: 'verified', min: 70, label: 'Verified' },
@@ -74,7 +74,7 @@ export const BAND_RULES: Record<AccuracyBand, string> = {
   verified: 'Four or more independently owned outlets, scoring 70 or above.',
   corroborated: 'Two or more independently owned outlets, scoring 50 or above.',
   reported: 'One outlet, or outlets whose independence could not be established. Freshness alone never raises the band.',
-  unconfirmed: 'Discussion only (Reddit), or too little to attribute.',
+  unconfirmed: 'On video only, or too little to attribute.',
 };
 
 export function scoreStory(
@@ -95,7 +95,7 @@ export function scoreStory(
     max: 40,
     detail:
       owners.length === 0
-        ? 'No text-news outlet carried this; discussion or broadcast only.'
+        ? 'No text-news outlet carried this; it was on video only.'
         : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}: ${knownFirst(owners).slice(0, 5).join(', ')}${owners.length > 5 ? ', and others' : ''}.`,
   });
 
@@ -161,9 +161,9 @@ export function scoreStory(
 
   let total = components.reduce((sum, c) => sum + c.points, 0);
 
-  // A story nobody reported in text is discussion, however fresh or specific.
-  const redditOnly = newsItems.length === 0;
-  if (redditOnly) total = Math.min(total, REDDIT_ONLY_CEILING);
+  // A story nobody reported in text stays low, however fresh or specific.
+  const videoOnly = newsItems.length === 0;
+  if (videoOnly) total = Math.min(total, VIDEO_ONLY_CEILING);
 
   /*
    * The band is gated on independent corroboration, not on points alone.
@@ -195,8 +195,8 @@ export function scoreStory(
     ...(i.original ? { language: i.original.language } : {}),
   }));
 
-  const summary = redditOnly
-    ? `Discussion only (${story.items.length} post${story.items.length === 1 ? '' : 's'}), capped at ${REDDIT_ONLY_CEILING}.`
+  const summary = videoOnly
+    ? `On video only (${story.items.length} video${story.items.length === 1 ? '' : 's'}), capped at ${VIDEO_ONLY_CEILING}.`
     : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}, newest ${ageHours < 1 ? 'under 1h' : `${Math.round(ageHours)}h`} ago${datasetHit ? ', dataset corroborated' : ''}.`;
 
   return { total: Math.max(0, Math.min(100, total)), band, components, citations, summary };

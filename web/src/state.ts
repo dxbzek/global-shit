@@ -73,6 +73,8 @@ const PARAM = {
 const PLACE = /^-?\d{1,2}(?:\.\d{1,4})?,-?\d{1,3}(?:\.\d{1,4})?$/;
 const VALID_SINCE = new Set([1, 24, 168]);
 const VALID_SORT = new Set<SortKey>(['newest', 'reported', 'relevant']);
+/** A link from when there were other sources must not open an empty list. */
+const VALID_SOURCE = new Set(['news', 'tv', 'press']);
 const VALID_COUNTRY_SORT = new Set(['name', 'status', 'news']);
 
 export function readState(search = window.location.search): AppState {
@@ -96,7 +98,7 @@ export function readState(search = window.location.search): AppState {
     place: country && place && PLACE.test(place) ? place : null,
     categories: list(PARAM.categories),
     regions: list(PARAM.regions),
-    sourceTypes: list(PARAM.sourceTypes),
+    sourceTypes: list(PARAM.sourceTypes).filter((t) => VALID_SOURCE.has(t)),
     outlets: list(PARAM.outlets),
     statuses: list(PARAM.statuses),
     since: VALID_SINCE.has(since) ? since : DEFAULT_STATE.since,

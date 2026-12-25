@@ -314,8 +314,8 @@ because a search for a story returns the same agency copy from many small sites.
 Outlets under the same owner cannot confirm each other, so
 wire copy reprinted across one group does not masquerade as corroboration.
 
-**Reddit is never confirmation.** It is carried as discussion, labelled as
-such, and a Reddit-only story is capped at a score of 20.
+**A video is never confirmation.** TV and press conferences are labelled as
+such, and a story that only they carried is capped at a score of 20.
 
 ### 3. The score is auditable
 
@@ -335,7 +335,7 @@ The **band** is then gated on corroboration, not on points:
 - **Verified** — 4+ independent owners, 70+
 - **Corroborated** — 2+ independent owners, 50+
 - **Reported** — one outlet, or owners that could not be established
-- **Unconfirmed** — discussion only
+- **Unconfirmed** — on video only
 
 The gate matters. Without it a single-source story reaches 55 on freshness and
 attribution alone and gets labelled "Corroborated", which is a claim the word
@@ -525,8 +525,7 @@ Without these, "aid reaches survivors of the massacre" files as good news, and
 so did a real headline about military raids whose summary mentioned "released
 prisoners". That one and others like it are kept in `scripts/labels-test.mjs`.
 
-Items from r/UpliftingNews face the same tests; the subreddit's own framing
-is not treated as evidence. Both lists are in `worker/lib/categorize.ts`.
+Both lists are in `worker/lib/categorize.ts`.
 
 ---
 
@@ -607,9 +606,6 @@ Once an hour it is also asked, by name, about places with no paper to read:
 Pitcairn, Saint-Barthélemy, Norfolk Island, Tuvalu and a few more. If
 the outlet's own feed lists the same article, that copy takes over, with its
 own time, summary and picture.
-
-**Discussion** — Reddit r/worldnews, r/geopolitics, r/UpliftingNews, read
-through the Atom feeds. The `.json` endpoints return 403 to datacenter IPs.
 
 **TV and press conferences** — YouTube channel feeds for BBC News, Al Jazeera
 English, DW News, the United Nations and the White House. Titles and links

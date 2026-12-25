@@ -68,9 +68,6 @@ const HOST_THROTTLE_MS = {
   // so requests are spaced further apart than the stated limit.
   'api.gdeltproject.org': 11_000,
   'query.wikidata.org': 1500,
-  // Reddit rate-limits unauthenticated clients hard, and 6s still drew a 429
-  // on the third subreddit feed.
-  'www.reddit.com': 10_000,
 };
 const lastHit = new Map();
 
@@ -304,15 +301,6 @@ const SOURCES = [
   { id: 'rss-france24', name: 'France 24 (RSS)', required: false, run: feedCheck('https://www.france24.com/en/rss') },
   { id: 'rss-un', name: 'UN News (RSS)', required: false, run: feedCheck('https://news.un.org/feed/subscribe/en/news/all/rss.xml') },
   { id: 'rss-scmp', name: 'South China Morning Post (RSS)', required: false, run: feedCheck('https://www.scmp.com/rss/91/feed') },
-
-  // ---- Reddit (discussion only) -----------------------------------------
-  ...['worldnews', 'geopolitics', 'UpliftingNews'].map((sub) => ({
-    id: `reddit-${sub.toLowerCase()}`,
-    name: `Reddit r/${sub} (Atom)`,
-    required: false,
-    note: 'the .json endpoint 403s from datacenter IPs; .rss is used instead',
-    run: feedCheck(`https://www.reddit.com/r/${sub}/new/.rss?limit=25`),
-  })),
 
   // ---- TV / press conferences -------------------------------------------
   { id: 'yt-bbc', name: 'BBC News YouTube channel (Atom)', required: false, run: feedCheck('https://www.youtube.com/feeds/videos.xml?channel_id=UC16niRr50-MSBwiO3YDb3RA') },

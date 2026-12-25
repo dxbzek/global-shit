@@ -223,7 +223,7 @@ async function atDesk(browser) {
   await page.locator('.filters-toggle').click();
   for (const [label, param] of [
     ['1 hour', 'since=1'], ['7 days', 'since=168'], ['Most reported', 'sort=reported'], ['Most relevant', 'sort=relevant'],
-    ['Confirmed only', 'confirmed=1'], ['Score 70+', 'score=70'], ['Reddit (discussion)', 'src=reddit'], ['Europe', 'region=Europe'],
+    ['Confirmed only', 'confirmed=1'], ['Score 70+', 'score=70'], ['TV', 'src=tv'], ['Europe', 'region=Europe'],
   ]) {
     await check(`filter "${label}" applies and clears`, async () => {
       await page.locator('.filters .chip', { hasText: label }).first().click();
@@ -625,6 +625,16 @@ async function atDesk(browser) {
     await page.locator('#country h2', { hasText: 'Japan' }).waitFor();
     must((await page.locator('#latest .chip[data-cat="economy"]').getAttribute('aria-pressed')) === 'true', 'category lost');
     must((await page.locator('.applied-tag', { hasText: '7 days' }).count()) === 1, 'time range lost');
+  });
+
+  await check('an old link to a source that is gone still opens on the news', async () => {
+    await page.goto(`${BASE}/?src=reddit`);
+    await page.waitForFunction(() => document.querySelectorAll('.pane-latest .story').length > 5, null, { timeout: 20_000 });
+    must((await page.locator('.applied-tag').count()) === 0, 'it filters by a source that no longer exists');
+    await page.locator('.filters-toggle').click();
+    const names = await page.locator('.filters [aria-label="Source"] .chip').allTextContents();
+    must(names.join() === 'News,TV,Press conferences', `the sources are ${names}`);
+    return names.join(', ');
   });
 
   await check('nothing scrolls sideways', async () => {

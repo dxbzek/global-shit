@@ -120,7 +120,7 @@ interface Coverage {
   callItWar: Set<string>;
 }
 
-/** Every news report in the window. Reddit and TV are never evidence. */
+/** Every news report in the window. TV is never evidence. */
 function* reports(stories: Story[], cutoff: number): Generator<[Story, NewsItem]> {
   for (const story of stories) {
     for (const item of story.items) {

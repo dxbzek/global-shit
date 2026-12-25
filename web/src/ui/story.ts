@@ -13,7 +13,6 @@ import { button, el, timeEl, exactTime } from './dom';
 
 const SOURCE_TYPE_LABEL: Record<string, string> = {
   news: 'News',
-  reddit: 'Reddit discussion',
   tv: 'TV',
   press: 'Press conference',
 };

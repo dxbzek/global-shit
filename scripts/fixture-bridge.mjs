@@ -433,12 +433,6 @@ function answer(target) {
     return ['application/json', JSON.stringify({ results: { bindings: sparql(target.searchParams.get('query') ?? '') } })];
   }
   if (host === 'datahub.io') return ['text/csv', spotPrices(target.pathname)];
-  if (host === 'www.reddit.com') {
-    const entries = events
-      .filter((e, i) => !e.hosts && i % 4 === 1)
-      .map((e) => ({ title: e.titles[0], at: e.at + 11 * MIN, url: `https://www.reddit.com/sample/${slug(e.titles[0])}` }));
-    return ['application/atom+xml', atom('Sample subreddit', entries)];
-  }
   if (host === 'www.youtube.com') {
     const entries = events
       .filter((e, i) => !e.hosts && i % 9 === 4)

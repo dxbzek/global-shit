@@ -469,7 +469,6 @@ export const appMeta = (env: Env): Response =>
       regions: [...new Set(COUNTRY_LIST.map((c) => c.continent).filter(Boolean))].sort(),
       sourceTypes: [
         { id: 'news', label: 'News' },
-        { id: 'reddit', label: 'Reddit (discussion)' },
         { id: 'tv', label: 'TV' },
         { id: 'press', label: 'Press conferences' },
       ],

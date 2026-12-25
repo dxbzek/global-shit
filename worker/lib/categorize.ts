@@ -298,9 +298,6 @@ export function activeHostilityTerms(title: string): string[] {
  * are judged by the headline too. A report of a final is full of shots, strikes
  * and attacks, and 2 would turn every one of them down.
  *
- * Items from r/UpliftingNews still have to clear the same tests; the
- * subreddit's own framing is not treated as evidence.
- *
  * This rule is documented in the README under "How good news is labelled".
  */
 const GOOD_SIGNALS = [
