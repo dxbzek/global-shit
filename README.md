@@ -96,7 +96,9 @@ written from memory, and anything a source does not provide reads **No data**.
 - **Room for the globe.** The buttons on its edges hide the column beside them,
   and the one under the zoom hides both. It is remembered. Opening a country brings
   the right one back until the country is closed.
-- **On a phone** the panels become one sheet you drag over the globe.
+- **On a phone** the panels become one sheet you drag over the globe. The globe
+  keeps to what is above the bar below it, and above the weather when that is on,
+  so all of it is in view.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
 zoom, `r` whole globe, `f` only the globe, `w` weather, `[` `]` hide the left and right
@@ -868,7 +870,8 @@ npm run test:motion
 
 Runs the camera on its own against a pretend screen and clock, so it takes a
 second: the ground stays under the finger, nothing starts or stops with a lurch,
-and any movement can be caught by another. It also checks that a slow computer is
+any movement can be caught by another, and with a bar over the bottom of the
+picture the whole globe is above it. It also checks that a slow computer is
 given fewer pixels to draw while things move, and that a fast one never is.
 
 ```bash

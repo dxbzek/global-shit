@@ -58,6 +58,14 @@ function screen(v, lon, lat) {
   const z = (R + v.height) / R - near;
   return [W / 2 + (right / z) * f, H / 2 - (up / z) * f];
 }
+/** The same for a camera that leans to the south, as the real one is turned. */
+function leaning(v, lean, lon, lat) {
+  const [x, y] = screen(v, lon, lat);
+  const right = x - W / 2,
+    up = H / 2 - y;
+  const ahead = f * Math.cos(lean) - up * Math.sin(lean);
+  return [W / 2 + (right * f) / ahead, H / 2 - ((up * Math.cos(lean) + f * Math.sin(lean)) * f) / ahead];
+}
 const start = { lon: 18 / deg, lat: 20 / deg, height: 1.6e7 };
 let ok = 0,
   bad = 0;
@@ -418,6 +426,81 @@ for (const [n, to] of [
   check('where pixels are not what is slow, they are kept, and it stops turning', hopeless.share === 1 && !hopeless.easy, `${hopeless.share}`);
   hopeless.reset();
   check('with something else to draw it starts afresh', hopeless.easy);
+}
+// --- a bar over the bottom of the picture -------------------------------------
+{
+  const BAR = 220,
+    middle = (H - BAR) / 2;
+  let lean = 0;
+  const covered = (view) => {
+    const t = make(view, { apply: (_, by) => (lean = by) });
+    t.rig.raise(BAR / 2, false);
+    t.run(32);
+    return t;
+  };
+  const at = (t, lon, lat) => leaning(t.rig.view, lean, lon, lat);
+  const away = (p, x, y) => Math.hypot(p[0] - x, p[1] - y);
+
+  // As high as the globe is all in view above the bar.
+  const [half, up] = [((H - BAR) * 0.92) / 2 / f, BAR / 2 / f];
+  const home = R / Math.sin((Math.atan(half + up) + Math.atan(half - up)) / 2) - R;
+  {
+    const t = covered({ ...start, height: home });
+    // The edge of what is seen of a ball is this far round from right below.
+    const edge = Math.acos(R / (R + home));
+    const top = at(t, start.lon, start.lat + edge)[1],
+      bottom = at(t, start.lon, start.lat - edge)[1];
+    const [left, right] = [-1, 1].map((side) => {
+      const lat = Math.asin(Math.sin(start.lat) * Math.cos(edge));
+      return at(t, start.lon + side * Math.atan2(Math.sin(edge), Math.cos(edge) * Math.cos(start.lat)), lat)[0];
+    });
+    check('the whole globe is above a bar', Math.abs(bottom - top - (H - BAR) * 0.92) < 1 && top > 0 && bottom < H - BAR, `${top.toFixed(1)} to ${bottom.toFixed(1)} of ${H - BAR}`);
+    check('in the middle of what is left', Math.abs((top + bottom) / 2 - middle) < 1, `${((top + bottom) / 2).toFixed(1)}, wanted ${middle}`);
+    check('and still round', Math.abs((bottom - top) / (right - left) - 1) < 0.04, ((bottom - top) / (right - left)).toFixed(3));
+  }
+  for (const height of [home, 4e6, 5e5]) {
+    const t = covered({ ...start, height });
+    const from = [W / 2, middle];
+    // What the finger is on, found by halving.
+    let [south, north] = [start.lat - 0.6, start.lat + 0.3];
+    for (let i = 0; i < 50; i++) {
+      const lat = (south + north) / 2;
+      if (at(t, start.lon, lat)[1] > middle) south = lat;
+      else north = lat;
+    }
+    t.fire('pointerdown', ...from);
+    t.fire('pointermove', from[0] + 60, from[1] - 40);
+    t.run(300);
+    const p = at(t, start.lon, south);
+    check(`a drag keeps the ground under the finger from ${(height / 1e6).toFixed(1)}M up`, away(p, from[0] + 60, from[1] - 40) < 1.5, p.map((n) => n.toFixed(1)).join(','));
+  }
+  {
+    // All the way from the whole globe to a town, over which the lean goes away.
+    const t = covered({ ...start, height: home });
+    const g = [30 / deg, 30 / deg];
+    const p = at(t, ...g);
+    let worst = 0;
+    for (let i = 0; i < 40; i++) {
+      t.fire('wheel', p[0], p[1], { deltaY: -100 });
+      t.run(48, () => (worst = Math.max(worst, away(at(t, ...g), ...p))));
+    }
+    t.run(900, () => (worst = Math.max(worst, away(at(t, ...g), ...p))));
+    check('the wheel still zooms about the cursor, all the way down', worst < 2, `worst drift ${worst.toFixed(2)} px, height ${(t.rig.view.height / 1e3).toFixed(0)} km`);
+    check('close to, the camera looks straight down', lean === 0, String(lean));
+  }
+  {
+    const t = make({ ...start, height: home }, { apply: (_, by) => (lean = by) });
+    t.run(32);
+    lean = 0;
+    t.rig.raise(BAR / 2, true);
+    const steps = [];
+    let last = 0;
+    t.run(1200, () => {
+      steps.push(lean - last);
+      last = lean;
+    });
+    check('a bar that appears moves the globe gently', steps.every((d) => d >= 0 && d < 0.05) && lean > 0.1 && steps.at(-1) === 0, `${(lean * deg).toFixed(1)} degrees, at most ${(Math.max(...steps) * deg).toFixed(1)} a frame`);
+  }
 }
 console.log(`${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

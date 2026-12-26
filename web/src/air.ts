@@ -6,7 +6,7 @@ import type { Scene } from 'cesium';
  *
  * The engine works out the scattering of light at 65,000 points all round the
  * planet, and that was most of the work of a frame. This camera always looks
- * straight down, so the air is only ever seen as a ring round the edge. Here
+ * down, so the air is only ever seen as a ring round the edge. Here
  * the points are where that ring is, closer together across it than the
  * engine has them, and an eighth as many.
  */

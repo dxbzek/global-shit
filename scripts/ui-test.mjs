@@ -954,6 +954,47 @@ async function onPhone(browser) {
     must((await page.locator('#latest .story-title').first().boundingBox()).y < 700, 'the first headline is off screen');
   });
 
+  /**
+   * Where the globe is in the picture, up and down its middle: nothing but the
+   * odd star above it, and between it and what is over the bottom of the view.
+   */
+  const globeAbove = async (cover) => {
+    const canvas = await page.locator('#globe canvas').boundingBox();
+    const free = (await page.locator(cover).boundingBox()).y - canvas.y;
+    const clip = { x: canvas.x + canvas.width / 2 - 20, y: canvas.y, width: 40, height: Math.floor(free) - 1 };
+    const sheet = await context.newPage();
+    const rows = await sheet.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const { width: w, height: h } = image;
+      const paper = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+      paper.drawImage(image, 0, 0);
+      const { data } = paper.getImageData(0, 0, w, h);
+      // The middle value across, which no star or name's edge can change.
+      return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => Math.max(...data.slice((y * w + x) * 4, (y * w + x) * 4 + 3))).sort((a, b) => a - b)[w >> 1]);
+    }, (await page.screenshot({ clip, scale: 'css' })).toString('base64'));
+    await sheet.close();
+    const lit = (value) => value > 45;
+    const first = rows.findIndex(lit);
+    const last = rows.findLastIndex(lit);
+    return { above: first, below: rows.length - 1 - last, tall: last - first + 1, free };
+  };
+
+  await check('the whole globe is above the bar', async () => {
+    let seen = null;
+    for (let left = 12; left; left--) {
+      seen = await globeAbove('.rounds');
+      if (seen.above >= 2 && seen.below >= 2 && seen.tall > seen.free * 0.8) break;
+      await page.waitForTimeout(700);
+    }
+    const said = `${seen.tall}px of ${Math.round(seen.free)}, ${seen.above} above and ${seen.below} below`;
+    must(seen.above >= 2 && seen.below >= 2 && seen.tall > seen.free * 0.8, said);
+    must(Math.abs(seen.above - seen.below) <= 8, `not in the middle: ${said}`);
+    await shot('whole');
+    return said;
+  });
+
   if (FIXTURE) await check('a headline on the map keeps clear of the bar below it', async () => {
     // Low on the globe, where the first choice of place is under the bar.
     await fetch(`${FIXTURE}/inject`, { method: 'POST', body: JSON.stringify({ title: 'Landslide in Nigeria buries dozens of houses', hosts: ['feeds.bbci.co.uk'] }) });
@@ -1086,6 +1127,10 @@ async function onPhone(browser) {
     must((await top()) > before + 200, 'the news is still in the way');
     const [bar, rounds, globe] = [await page.locator('.weather').boundingBox(), await page.locator('.rounds').boundingBox(), await page.locator('#globe').boundingBox()];
     must(bar.y + bar.height <= rounds.y && bar.y > globe.y + globe.height / 2, `the bar is at ${JSON.stringify(bar)}`);
+    // The globe moves up for it, and is all there.
+    await page.waitForTimeout(1200);
+    const seen = await globeAbove('.weather');
+    must(seen.above >= 2 && seen.below >= 2 && seen.tall > seen.free * 0.8, `${seen.tall}px of the globe in ${Math.round(seen.free)}, ${seen.above} above and ${seen.below} below`);
     await shot('weather');
     await page.locator('.sheet-grip').tap();
     await page.waitForFunction(() => document.querySelector('#app').dataset.sheet === 'half');
@@ -1143,14 +1188,17 @@ async function onPhone(browser) {
     await page.locator('#globe canvas').waitFor();
     must(!(await page.locator('.globe-off').count()) && !(await page.evaluate(() => localStorage.getItem('world-pulse:less'))), 'a reload counted as one');
     const box = await page.locator('#globe canvas').boundingBox();
-    // The Sahara, a little left of the middle, once the shapes have arrived.
+    const free = (await page.locator('.rounds').boundingBox()).y - box.y;
+    // The Sahara, a little left of the middle of what is above the bar, once the shapes have arrived.
     for (let tries = 0; ; tries++) {
       await page.waitForTimeout(1500);
-      await page.touchscreen.tap(box.x + box.width / 2 - 30, box.y + box.height * 0.46);
+      await page.touchscreen.tap(box.x + box.width / 2 - 30, box.y + free / 2 - 6);
       if (await has(page, 'c=').then(() => true, () => false)) break;
       must(tries < 2, 'no country opened');
     }
-    return new URL(page.url()).searchParams.get('c');
+    const opened = new URL(page.url()).searchParams.get('c');
+    must(opened === 'DZ', `it opened ${opened}, not Algeria`);
+    return opened;
   });
 
   await check('a phone that closed the page gets a lighter globe', async () => {

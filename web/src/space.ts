@@ -224,7 +224,8 @@ export class Space {
   private inView(camera: Camera): boolean {
     const { fovy = Math.PI / 3, aspectRatio = 1 } = camera.frustum as { fovy?: number; aspectRatio?: number };
     const corner = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, aspectRatio));
-    return corner > Math.asin(Math.min(1, (RADIUS * 0.9966) / this.away));
+    const lean = Math.PI - Cartesian3.angleBetween(camera.directionWC, camera.positionWC);
+    return corner + lean > Math.asin(Math.min(1, (RADIUS * 0.9966) / this.away));
   }
 
   /** Called by the engine for every frame. */

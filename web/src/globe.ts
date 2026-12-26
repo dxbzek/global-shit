@@ -103,8 +103,6 @@ const PIN: Record<StatusId, Color> = {
 const EARTH_RADIUS = 6_378_137;
 /** As near as a country is framed, in metres: the Vatican, with the streets round it. */
 const CLOSEST_COUNTRY = 2500;
-/** Above this height the globe itself is in the middle, and zooming leaves it there. */
-const ZOOM_ASIDE_BELOW = 6e6;
 /** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
 /** Pixels between a country's centre and its name: below the dot of its news, closer where there is less room, or on it without one. */
@@ -392,7 +390,7 @@ export class Globe {
       {
         surface: canvas,
         focal: () => canvas.clientHeight / 2 / Math.tan(this.fovy() / 2),
-        apply: (view) => this.aim(view),
+        apply: (view, lean) => this.aim(view, lean),
         reducedMotion: opts.reducedMotion,
         onTap: (x, y) => this.tap(x, y),
         onTake: () => {
@@ -411,13 +409,20 @@ export class Globe {
 
     // Keep whatever is framed in frame as the space for it changes.
     let sized = false;
-    new ResizeObserver(() => {
-      this.fitScreen();
-      this.widget.resize();
+    const watch = new ResizeObserver((changes) => {
+      const resized = changes.some(({ target }) => target === opts.container);
+      if (resized) {
+        this.fitScreen();
+        this.widget.resize();
+      }
+      // A bar that comes or goes. Most only change their words, which must not end a flight.
+      const uncovered = this.measureBelow(sized);
+      if (!resized && !uncovered) return;
       this.reframe(sized);
       sized = true;
-      this.render();
-    }).observe(opts.container);
+      this.placeAgain();
+    });
+    for (const element of [opts.container, ...opts.over]) watch.observe(element);
   }
 
   /**
@@ -505,8 +510,12 @@ export class Globe {
     return (this.widget.camera.frustum as { fovy?: number }).fovy ?? CMath.PI_OVER_THREE;
   }
 
-  private aim(view: View): void {
-    this.widget.camera.setView({ destination: Cartesian3.fromRadians(view.lon, view.lat, view.height) });
+  private leaning = 0;
+  private aim(view: View, lean = this.leaning): void {
+    const { camera } = this.widget;
+    camera.setView({ destination: Cartesian3.fromRadians(view.lon, view.lat, view.height) });
+    if (lean) camera.lookDown(lean);
+    this.leaning = lean;
     this.moved = true;
     const across = 2 * Math.tan(this.fovy() / 2) * view.height;
     // By what the eye can tell apart, so past two device pixels no finer.
@@ -1104,24 +1113,37 @@ export class Globe {
   // Camera
   // -------------------------------------------------------------------------
 
-  /** Height that fits the whole globe in the canvas with a margin around it. */
+  /** Height that fits the whole globe in what is not covered, with a margin around it. */
   private homeHeight(): number {
     const { clientWidth: w, clientHeight: h } = this.widget.canvas;
-    const half = Math.tan(this.fovy() / 2) * Math.min(1, w / Math.max(h, 1));
-    return EARTH_RADIUS / Math.sin(Math.atan(half * 0.88)) - EARTH_RADIUS;
+    const free = h - this.below;
+    // Less of a margin above a bar, where there is less of everything.
+    const across = Math.min(w * 0.88, free * (free < h ? 0.92 : 0.88));
+    // From its middle to its edge, and from the middle of the picture to its
+    // middle, as slopes: the angles to its top and bottom follow from those.
+    const slope = (2 * Math.tan(this.fovy() / 2)) / Math.max(h, 1);
+    const [half, up] = [(across / 2) * slope, (this.below / 2) * slope];
+    return EARTH_RADIUS / Math.sin((Math.atan(half + up) + Math.atan(half - up)) / 2) - EARTH_RADIUS;
   }
 
-  /** How much of the bottom of a narrow view is under a bar across it, in pixels. */
-  private coveredBelow(): number {
+  /** How much of the bottom of the view is under a bar across most of it, in pixels. */
+  private below = 0;
+  /** Looks at that again, and returns whether it is different. */
+  private measureBelow(ease: boolean): boolean {
+    this.coveredAt = -Infinity;
     const { clientWidth: w, clientHeight: h } = this.widget.canvas;
     const bars = this.covered().filter(([, y, half]) => half * 2 > w / 2 && y > h / 2);
-    return bars.length ? h - Math.min(...bars.map(([, y, , tall]) => y - tall!)) : 0;
+    const below = bars.length ? h - Math.min(...bars.map(([, y, , tall]) => y - tall!)) : 0;
+    if (Math.abs(below - this.below) < 1) return false;
+    this.below = below;
+    this.rig.raise(below / 2, ease);
+    return true;
   }
 
   /** Height at which a place this many degrees across fills most of the view. */
   private heightFor(degreesWide: number, degreesHigh: number): number {
     const { clientWidth: w, clientHeight: h } = this.widget.canvas;
-    const free = h - this.coveredBelow();
+    const free = h - this.below;
     const focal = h / 2 / Math.tan(this.fovy() / 2);
     const fit = (degrees: number, pixels: number) => {
       const angle = CMath.toRadians(Math.min(100, degrees)) / 2;
@@ -1158,10 +1180,10 @@ export class Globe {
     this.rig.pause(on);
   }
 
-  /** So much further south that a point is in the middle of what is left above a bar. */
+  /** So much further south that a point is in the middle of what is left above a bar, where the camera does not lean enough for that. */
   private lowered(height: number): number {
     const focal = this.widget.canvas.clientHeight / 2 / Math.tan(this.fovy() / 2);
-    return ((this.coveredBelow() / 2) * height) / focal / EARTH_RADIUS;
+    return ((this.below / 2 - this.rig.raised(height)) * height) / focal / EARTH_RADIUS;
   }
 
   private viewOf(framed: Framed): View {
@@ -1216,9 +1238,8 @@ export class Globe {
 
   /** The middle of what is not under a bar, which is where a city or a country was put. */
   private middleShown(): { x: number; y: number } | undefined {
-    const below = this.coveredBelow();
     const { clientWidth, clientHeight } = this.widget.canvas;
-    return below && this.rig.view.height < ZOOM_ASIDE_BELOW ? { x: clientWidth / 2, y: (clientHeight - below) / 2 } : undefined;
+    return this.below ? { x: clientWidth / 2, y: (clientHeight - this.below) / 2 } : undefined;
   }
 
   pan(right: number, up: number): void {

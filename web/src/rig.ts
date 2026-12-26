@@ -1,8 +1,9 @@
 /**
  * The camera.
  *
- * It always looks straight down with north up, so where it is comes to three
- * numbers. Everything that moves it (a drag, a flick, the wheel, a pinch, the
+ * It always looks down with north up, so where it is comes to three numbers.
+ * Where a bar covers the bottom of the picture it leans a little to the south,
+ * which moves the globe up. Everything that moves it (a drag, a flick, the wheel, a pinch, the
  * buttons, a flight to a country, the idle turn) only says where it should be
  * going, and one step per frame eases it there. That is why any movement can
  * be interrupted by any other without a jump.
@@ -22,8 +23,8 @@ export interface RigOptions {
   surface: HTMLElement;
   /** Half the canvas height over the tangent of half the vertical field of view. */
   focal: () => number;
-  /** Points the real camera. Called once per frame while anything moves. */
-  apply: (view: View) => void;
+  /** Points the real camera, leaning it so far from straight down. Called once per frame while anything moves. */
+  apply: (view: View, lean: number) => void;
   reducedMotion: boolean;
   onTap: (x: number, y: number) => void;
   /** The reader has taken hold of the globe. */
@@ -114,6 +115,9 @@ export class Rig {
   private last = performance.now();
   private moved = true;
   private highest = 3e7;
+  /** Pixels between the middle of the picture and of the part of it nothing covers, now and soon. */
+  private lift = 0;
+  private liftTo = 0;
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pinch: { gap: number; height: number } | null = null;
   private press: { x: number; y: number; far: boolean } | null = null;
@@ -143,6 +147,33 @@ export class Rig {
 
   setHighest(height: number): void {
     this.highest = height;
+  }
+
+  /** Moves the globe up by so many pixels, for what covers the bottom of the picture. */
+  raise(pixels: number, ease: boolean): void {
+    this.liftTo = pixels;
+    if (!ease || this.o.reducedMotion) this.lift = pixels;
+    this.moved = true;
+  }
+
+  /**
+   * How many of those pixels the place right below the camera is moved up by.
+   * All that it takes while the edge of the globe is in view, where nothing else
+   * would move it. None close to, where leaning would show in the map.
+   */
+  raised(height: number, lift = this.liftTo): number {
+    if (!lift) return 0;
+    const { clientWidth, clientHeight } = this.o.surface;
+    const sine = RADIUS / (RADIUS + height);
+    const limb = this.o.focal() * Math.tan(Math.asin(sine));
+    const size = limb / (Math.min(clientWidth, clientHeight - 2 * lift) / 2);
+    // Seen at an angle, the middle of a ball's outline is past the middle of the ball.
+    return lift * clamp((2 - size) / 0.95, 0, 1) * (1 - sine * sine);
+  }
+
+  /** The angle between where the camera looks and straight down. */
+  private lean(height: number): number {
+    return Math.atan(this.raised(height, this.lift) / this.o.focal());
   }
 
   /** Goes there at once. */
@@ -254,6 +285,11 @@ export class Rig {
     const dt = Math.min(0.06, (now - this.last) / 1000);
     this.last = now;
     const was = { ...this.view };
+    if (this.lift !== this.liftTo) {
+      this.lift += (this.liftTo - this.lift) * share(dt, 0.12);
+      if (Math.abs(this.liftTo - this.lift) < 0.1) this.lift = this.liftTo;
+      this.moved = true;
+    }
 
     if (this.flight) {
       const t = clamp((now - this.flight.started) / this.flight.ms, 0, 1);
@@ -290,7 +326,7 @@ export class Rig {
       Math.abs(this.view.lat - was.lat) > 1e-8 * fine ||
       Math.abs(this.view.height - was.height) > 0.5 * fine;
     this.moved = false;
-    if (changed) this.o.apply(this.view);
+    if (changed) this.o.apply(this.view, this.lean(this.view.height));
     return changed;
   }
 
@@ -352,12 +388,22 @@ export class Rig {
   // Between the screen and the ground
   // -------------------------------------------------------------------------
 
-  /** Where the line through a pixel meets the ground, as seen by the camera: right, up, towards it. */
+  /** Where a pixel would be, right and up of the middle, if the camera looked straight down. */
+  private straight(x: number, y: number, height: number): [number, number] {
+    const f = this.o.focal();
+    const right = x - this.o.surface.clientWidth / 2;
+    const up = this.o.surface.clientHeight / 2 - y;
+    const lean = this.lean(height);
+    if (!lean) return [right, up];
+    const down = f * Math.cos(lean) + up * Math.sin(lean);
+    return [(right * f) / down, ((up * Math.cos(lean) - f * Math.sin(lean)) * f) / down];
+  }
+
+  /** Where the line through a pixel meets the ground, as seen from above it: right, up, towards the camera. */
   private ray(x: number, y: number, height: number): Vec {
     const f = this.o.focal();
     const far = RADIUS + height;
-    let right = x - this.o.surface.clientWidth / 2;
-    let up = this.o.surface.clientHeight / 2 - y;
+    let [right, up] = this.straight(x, y, height);
     // Past the edge of the globe, the nearest point just inside it is used.
     const limb = 0.94 * f * Math.tan(Math.asin(RADIUS / far));
     const out = Math.hypot(right, up);
@@ -498,11 +544,9 @@ export class Rig {
 
   /** Moves the goal so that what was under one point is under another. */
   private drag(from: { x: number; y: number }, fromHeight: number, to: { x: number; y: number }): void {
-    const { surface } = this.o;
     const f = this.o.focal();
     const limb = f * Math.tan(Math.asin(RADIUS / (RADIUS + this.goal.height)));
-    const out = (p: { x: number; y: number }) =>
-      Math.hypot(p.x - surface.clientWidth / 2, p.y - surface.clientHeight / 2) / limb;
+    const out = (p: { x: number; y: number }) => Math.hypot(...this.straight(p.x, p.y, this.goal.height)) / limb;
     const place = this.ground(this.ray(from.x, from.y, fromHeight), this.goal);
     if (Math.max(out(from), out(to)) < 0.8 && Math.abs(place[2]) < 0.94) {
       Object.assign(this.goal, this.holding(place, this.ray(to.x, to.y, this.goal.height)));
