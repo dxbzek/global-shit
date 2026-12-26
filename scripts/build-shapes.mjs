@@ -8,11 +8,13 @@
  * countries ran in April 2022, by way of @osm_borders/maritime_50m, cut off
  * where the land ends, by way of @geo-maps/countries-coastline-250m. Ground two
  * countries claim is listed under both, so mapshaper first gives each piece to
- * one of them, by the rule in scripts/country-codes.mjs. Made ready so:
+ * one of them, by the rule in scripts/country-codes.mjs. The coast has a hole
+ * where Vanua Levu is, the second island of Fiji: scripts/missing-islands.json
+ * has it and five beside it, from OpenStreetMap in December 2026. Made ready so:
  *
  *   npm pack @osm_borders/maritime_50m @geo-maps/countries-coastline-250m
- *   node scripts/build-shapes.mjs <folder> prepare    writes now.json in the folder
- *   mapshaper -i countries-coastline-250m/map.geo.json name=land \
+ *   node scripts/build-shapes.mjs <folder> prepare    writes now.json and coast.json in the folder
+ *   mapshaper -i coast.json name=land \
  *     -simplify dp interval=250 keep-shapes -dissolve -o land.json format=geojson precision=0.00001
  *   mapshaper -i now.json name=countries -simplify dp interval=250 keep-shapes \
  *     -each 'rank = A3 == "PSE" ? 0 : A3 == "SDN" ? 1 : A3 == "OMN" ? 2 : A3 == "SRB" ? 3 : this.area' -sort rank \
@@ -34,7 +36,10 @@ if (process.argv[3] === 'prepare') {
   const polygonsOf = (g) => (g.type === 'GeometryCollection' ? g.geometries.flatMap(polygonsOf) : g.type === 'Polygon' ? [g.coordinates] : g.coordinates ?? []);
   const feature = (A3, geometry) => ({ type: 'Feature', properties: { A3 }, geometry: { type: 'MultiPolygon', coordinates: polygonsOf(geometry) } });
   // The newer set gives all of Jerusalem to Israel; scripts/build-borders.mjs says why this does not.
-  const palestine = load('countries-coastline-250m/map.geo.json').features.find((f) => f.properties.A3 === 'PSE');
+  const coast = load('countries-coastline-250m/map.geo.json');
+  const palestine = coast.features.find((f) => f.properties.A3 === 'PSE');
+  const missing = JSON.parse(readFileSync(resolve(root, 'scripts/missing-islands.json'), 'utf8'));
+  writeFileSync(resolve(from, 'coast.json'), JSON.stringify({ type: 'FeatureCollection', features: [...coast.features, ...missing.features] }));
   const rest = load('maritime_50m/borders.geo.json').features.filter((f) => f.properties.isoA3 !== 'PSE');
   const features = [...rest.map((f) => feature(f.properties.isoA3, f.geometry)), feature('PSE', palestine.geometry)];
   writeFileSync(resolve(from, 'now.json'), JSON.stringify({ type: 'FeatureCollection', features }));

@@ -55,6 +55,42 @@ const beyond = (polygon, polygons) => {
   return [];
 };
 
+/** Alaska and Svalbard: next to the country on the map, and not what anybody opens it to see. */
+const FRAMED_WITHOUT = new Set(['US', 'NO']);
+
+/**
+ * The frame round a country: its largest piece, and every other of some size
+ * that lies near. Japan is not only Honshu, nor Malaysia only Borneo, but France
+ * is looked at without Guiana. A chain of islets counts its smaller ones too.
+ */
+const frameOf = (iso2, biggest, polygons) => {
+  const box = (rings) => {
+    const [lons, lats] = [0, 1].map((n) => rings.map((p) => p[n]));
+    const [west, east] = [lons.reduce((a, b) => Math.min(a, b)), lons.reduce((a, b) => Math.max(a, b))];
+    return [west, lats.reduce((a, b) => Math.min(a, b)), east, lats.reduce((a, b) => Math.max(a, b))];
+  };
+  let frame = box(biggest.flatMap(([outer]) => outer));
+  if (FRAMED_WITHOUT.has(iso2)) return frame;
+  const areas = polygons.map(([outer]) => ringArea(outer));
+  const total = areas.reduce((a, b) => a + b, 0);
+  const least = total * (Math.max(...areas) < total / 2 ? 0.01 : 0.03);
+  let left = polygons.filter((_, i) => areas[i] >= least).map(([outer]) => box(outer));
+  for (let grown = true; grown; ) {
+    grown = false;
+    left = left.filter(([west, south, east, north]) => {
+      const turn = Math.round(((frame[0] + frame[2]) / 2 - (west + east) / 2) / 360) * 360;
+      const [w, e] = [west + turn, east + turn];
+      const k = Math.cos((((frame[1] + frame[3]) / 2) * Math.PI) / 180);
+      const gap = Math.hypot(Math.max(0, w - frame[2], frame[0] - e) * k, Math.max(0, south - frame[3], frame[1] - north));
+      if (gap > Math.max(2.5, Math.hypot((frame[2] - frame[0]) * k, frame[3] - frame[1]) * 0.6)) return true;
+      frame = [Math.min(frame[0], w), Math.min(frame[1], south), Math.max(frame[2], e), Math.max(frame[3], north)];
+      grown = true;
+      return false;
+    });
+  }
+  return frame;
+};
+
 const wrapLon = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 /** Rings run the long way round a hole, so a point in one is outside. */
@@ -127,16 +163,10 @@ const describe = () => {
     const formalName = iso.getName(a2, 'en') || a2;
     // Shown to readers: "Russia", not "Russian Federation". Both are matched.
     const name = meta.name || formalName;
-    // Camera target: the largest landmass, not all territories, so countries
-    // with distant islands still frame their mainland.
     const main = polygons.reduce((p, c) => (ringArea(c[0]) > ringArea(p[0]) ? c : p));
     const biggest = [main, ...(a2 === 'AQ' ? [] : beyond(main, polygons))];
     const [clon, clat] = middle(main);
-    let minLon = Infinity, minLat = 90, maxLon = -Infinity, maxLat = -90;
-    for (const [lon, lat] of biggest.flatMap(([outer]) => outer)) {
-      if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
-      if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
-    }
+    const [minLon, minLat, maxLon, maxLat] = frameOf(a2, biggest, a2 === 'AQ' ? [] : polygons);
 
     if (!registry[a2]) {
       const al = aliases[a2] || {};

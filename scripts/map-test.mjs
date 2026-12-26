@@ -85,6 +85,9 @@ for (const [name, at, owner] of [
   ['Donetsk', [37.8, 48], 'UA'],
   ['Kaliningrad', [20.5, 54.71], 'RU'],
   ['Ceuta', [-5.345, 35.893], 'ES'],
+  // Two islands on the date line. The coast this is made from has a hole for the first.
+  ['Vanua Levu', [179.2, -16.6], 'FJ'],
+  ['Wrangel Island', [-179.2, 71.2], 'RU'],
   ['the Ilemi Triangle', [35.2, 4.9], 'nobody'],
 ]) check(name, whose(at) === owner, whose(at));
 
