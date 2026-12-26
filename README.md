@@ -714,6 +714,9 @@ They are never counted, mapped or sent as alerts.
 Best-effort: GDELT rate-limits hard and reports some errors as plain text with
 HTTP 200, so a failure degrades coverage and is reported in `/api/health`
 rather than breaking a refresh.
+It adds what it has found every fifteen minutes, so it is asked that often, about
+one of five subjects each time. While it refuses, it is left alone for half an
+hour, then one, then two.
 GDELT gives the time it found a report, not when it was published, so what it
 finds never counts towards a country "rising".
 Once an hour it is also asked, by name, about places with no paper to read:
@@ -913,6 +916,12 @@ npm run test:fires
 
 Holds up made-up sightings against the rules for [which fires](#which-fires) are
 shown, where they are said to be and what they are called.
+
+```bash
+npm run test:pace
+```
+
+Checks how often sources are asked, and how long one that refuses is left alone.
 
 ```bash
 npm run test:government
@@ -1162,8 +1171,10 @@ hand-authored.
 ## Known limits
 
 - **GDELT rate-limits datacenter IPs.** It returns 429 regardless of request
-  spacing from some hosts, including CI containers. It works from Cloudflare's
-  edge. Check `/api/health` after deploying to confirm.
+  spacing from some hosts, including CI containers. From Cloudflare it answers
+  at times and refuses for hours at others, even when asked twice an hour.
+  `/api/health` says how it is going. It adds about one report in sixteen, so
+  the news goes on without it.
 - **Without `UCDP_API_TOKEN`, no country shows "At peace".** That is deliberate
   — peace needs a dataset's negative evidence.
 - **"As it is published" means as feeds are updated.** The wires are asked once a

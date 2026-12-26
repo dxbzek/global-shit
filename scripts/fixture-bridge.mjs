@@ -21,7 +21,7 @@
  *   POST /discuss  [{"title": "...", "comments": 12}]   the forum's posts from now on
  *   POST /fail     {"host": "feeds.npr.org", "status": 503}   status 0 clears it
  *   POST /rain     {"sooner": 1}    how many newer rain pictures there are, up to 2
- *   GET  /hits     request counts per upstream URL, with 304s counted apart
+ *   GET  /hits     request counts per upstream URL, with 304s counted apart, and when GDELT was asked
  */
 
 import { readFileSync } from 'node:fs';
@@ -640,6 +640,7 @@ createServer(async (req, res) => {
     const key = `${target.host}${target.pathname}`;
     const row = hits.get(key) ?? { ok: 0, notModified: 0, failed: 0 };
     hits.set(key, row);
+    if (key.includes('api.gdeltproject.org')) (row.at ??= []).push(Date.now());
 
     const failure = failing.get(target.host);
     if (failure) {

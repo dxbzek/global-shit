@@ -38,6 +38,10 @@ async function until(probe, ms, every = 250) {
   return null;
 }
 
+// The search is asked seldom, so what it is to find is there from the start.
+const late = `Tuvalu ferry timetable ${Date.now().toString(36)}`;
+await post('/inject', { title: `${late} published`, hosts: ['api.gdeltproject.org'] });
+
 // --- first fill -------------------------------------------------------------
 
 const started = Date.now();
@@ -196,11 +200,9 @@ check('without announcing it as new again', Boolean(joined && !joined.added.incl
 
 // --- found by the search, then listed by the paper itself --------------------
 
-const late = `Tuvalu ferry timetable ${Date.now().toString(36)}`;
 const report = async () =>
   (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.includes(late));
-await post('/inject', { title: `${late} published`, hosts: ['api.gdeltproject.org'] });
-const found = await until(report, 20_000);
+const found = await until(report, 110_000);
 await post('/inject', { title: `${late} published`, hosts: ['www.france24.com'], ago: 180 });
 const own = await until(async () => {
   const s = await report();
@@ -366,6 +368,11 @@ check('nothing in the news changed for it', talk?.stories.every((s) => !s.title.
 const hits = await (await fetch(`${FIXTURE}/hits`)).json();
 const total = Object.values(hits).reduce((n, h) => n + h.notModified, 0);
 check('unchanged feeds are answered with a 304', total > 0, `${total} so far`);
+
+// Every wait is a tenth of the real one here: a quarter of an hour, and five minutes between its two searches.
+const searches = Object.values(hits).flatMap((h) => h.at ?? []).sort((a, b) => a - b);
+const between = searches.slice(1).map((t, n) => Math.round((t - searches[n]) / 1000));
+check('the search is asked seldom, and never twice together', searches.length >= 2 && between.every((s) => s >= 29), `${between.join(', ')} s apart`);
 
 const bad = await fetch(`${APP}/api/refresh`, { method: 'DELETE' });
 check('writes other than a refresh are refused', bad.status === 405, String(bad.status));

@@ -4,7 +4,7 @@ import type { DeltaMessage, Discussion, EarlierReport, Language, LiveMessage, Qu
 import type { Env } from './env';
 import { Alerts } from './alerts';
 import { Governments } from './government';
-import { paceFor } from './pace';
+import { APART_MS, oneOfEach, paceFor, restFor } from './pace';
 import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
 import { json, respond, TTL, type Snapshot } from './api';
@@ -403,15 +403,17 @@ export class PulseHub extends DurableObject<Env> {
    */
   private dueAt(source: LiveSource, stretch: number): number {
     const state = this.sources[source.id];
-    if (!state) return 0;
-    return Math.max(state.restUntil, state.askedAt + source.every * 1000 * stretch * state.spread);
+    const own = state ? Math.max(state.restUntil, state.askedAt + source.every * 1000 * stretch * state.spread) : 0;
+    if (!source.limit) return own;
+    const others = LIVE_SOURCES.filter((s) => s.limit === source.limit && s.id !== source.id);
+    return Math.max(own, ...others.map((s) => (this.sources[s.id]?.askedAt ?? 0) + APART_MS * this.scale()));
   }
 
   private due(now: number, stretch: number): LiveSource[] {
-    return LIVE_SOURCES.map((source) => ({ source, at: this.dueAt(source, stretch) }))
+    const waiting = LIVE_SOURCES.map((source) => ({ source, at: this.dueAt(source, stretch) }))
       .filter((s) => s.at <= now)
-      .sort((a, b) => a.at - b.at)
-      .map((s) => s.source);
+      .sort((a, b) => a.at - b.at);
+    return oneOfEach(waiting.map((s) => s.source));
   }
 
   /**
@@ -591,9 +593,7 @@ export class PulseHub extends DurableObject<Env> {
       return parsed;
     } catch (err) {
       state.failures += 1;
-      // Doubles from the source's own interval up to half an hour, so a feed
-      // that is down or limiting us is left alone rather than retried at pace.
-      state.restUntil = started + Math.min(30 * 60_000, source.every * 1000 * 2 ** state.failures) * this.scale();
+      state.restUntil = started + restFor(source, state.failures) * this.scale();
       state.health = health(false, 0, errorMessage(err));
       return null;
     }

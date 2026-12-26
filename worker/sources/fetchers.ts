@@ -37,6 +37,10 @@ export interface LiveSource {
   every: number;
   /** False where the URL rotates, so last time's validators mean nothing. */
   conditional: boolean;
+  /** Shared by sources the same upstream counts together. They are asked in turn, minutes apart. */
+  limit?: string;
+  /** The longest it is left alone while it fails, in seconds. Half an hour unless given. */
+  restsUpTo?: number;
   /** Slow to answer: asked beside the sweep, and given longer to reply. */
   slow?: boolean;
   retries?: number | undefined;
@@ -307,7 +311,7 @@ const SELDOM = new Set(
 const seldomTold = (item: NewsItem, only: FeedDef['only'], home: string | null = null): boolean =>
   (only === 'subject' || only === 'place') && item.countries.some((c) => SELDOM.has(c) && c !== home) && item.countries.length < 4;
 
-/** Rotated one per poll, so GDELT sees one request a minute at most. */
+/** Rotated one per poll, so each has its turn every hour and a quarter. */
 const GDELT_QUERIES = [
   '(war OR conflict OR offensive OR airstrike OR ceasefire)',
   '(election OR parliament OR sanctions OR summit OR protest)',
@@ -324,12 +328,17 @@ const GDELT_QUERIES = [
  * GDELT rate-limits hard and returns plain-text errors with HTTP 200, so this
  * is strictly best-effort: a failure degrades coverage and is reported in
  * /api/health, but never breaks a sweep.
+ *
+ * It adds what it has found every fifteen minutes, so asking more often mostly
+ * brings the same again. While it refuses, it is left alone for up to two hours.
  */
 const gdeltSource: LiveSource = {
   id: SEARCH_SOURCE,
   name: 'GDELT DOC 2.0',
   url: (poll) => gdeltUrl(GDELT_QUERIES[poll % GDELT_QUERIES.length]!, '24h'),
-  every: 60,
+  every: 900,
+  limit: 'gdelt',
+  restsUpTo: 7200,
   conditional: false,
   // A search over a day of the world's press, commonly 10 to 20 seconds.
   slow: true,

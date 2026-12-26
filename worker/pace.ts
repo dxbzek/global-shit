@@ -17,6 +17,23 @@ export const PACE = {
 
 const RECENT_MS = 30 * 60_000;
 
+/** Between two requests that count towards one limit upstream. */
+export const APART_MS = 5 * 60_000;
+
+/**
+ * How long to leave a source alone after this many failures in a row. It
+ * doubles from the source's own interval, up to half an hour unless the source
+ * says otherwise, so one that is down or limiting us is not retried at pace.
+ */
+export const restFor = ({ every, restsUpTo = 1800 }: { every: number; restsUpTo?: number }, failures: number): number =>
+  Math.min(restsUpTo, every * 2 ** failures) * 1000;
+
+/** Of those due, longest due first: only one at a time of any that share a limit. */
+export function oneOfEach<T extends { limit?: string }>(due: readonly T[]): T[] {
+  const taken = new Set<string>();
+  return due.filter(({ limit }) => !limit || (!taken.has(limit) && Boolean(taken.add(limit))));
+}
+
 export interface Waiting {
   /** Pages open now. */
   pages: number;
