@@ -31,6 +31,12 @@ export interface Look {
 /** Once a pixel covers less than this many degrees, the next level of detail is used. */
 const MIDDLE_BELOW = 0.055;
 const CLOSE_BELOW = 0.021;
+/**
+ * How closely the open country's outline keeps to its coast, in degrees. A line
+ * that follows every inlet of a ragged coast is a white scribble, so it is never
+ * drawn finer than about two pixels.
+ */
+const OUTLINES = [0.085, 0.05, 0.028, 0.016, 0.009] as const;
 /** Metres up. The colours thin out between these, and the near lines take over between those. */
 const FILL_FADES = [2.4e5, 1.5e6] as const;
 const NEAR_FADES = [3e5, 6.5e5] as const;
@@ -112,8 +118,9 @@ export class Land {
   private plain: Look | undefined;
   /** Degrees to a pixel. */
   private grain = Infinity;
-  /** The level `outline` last gave. */
-  private level = 0;
+  private density = 1;
+  /** How closely `outline` last kept to a coast, and whether from the finer map. */
+  private kept: { tolerance: number; close: boolean } = { tolerance: OUTLINES[0], close: false };
 
   /** `into` is drawn in order, so what is added to it later lies over the land. */
   constructor(
@@ -189,10 +196,10 @@ export class Land {
     return this.find?.(lon, lat) ?? null;
   }
 
-  /** Every ring of a country, in as much detail as can be seen. */
+  /** Every ring of a country, in as much detail as looks well. */
   outline(iso2: string): Point[][] {
-    const rings = (this.level === 2 && this.close) || this.world;
-    return rings ? outlineOf(rings, iso2, this.level === 0) : [];
+    const rings = (this.kept.close && this.close) || this.world;
+    return rings ? outlineOf(rings, iso2, this.kept.tolerance) : [];
   }
 
   async load(looks: Map<string, Look>): Promise<void> {
@@ -225,14 +232,16 @@ export class Land {
     this.render();
   }
 
-  /** How many degrees a pixel covers, which decides how much detail is drawn. */
-  setGrain(grain: number): void {
+  /** How many degrees a pixel covers, which decides how much detail is drawn. `density` is how many of them make one of the page's. */
+  setGrain(grain: number, density = this.density): void {
     this.grain = grain;
+    this.density = density;
     if (this.fine && grain < CLOSE_BELOW && this.world && !this.closeAsked) void this.loadClose();
     this.show();
-    const level = grain < CLOSE_BELOW && this.close ? 2 : grain < MIDDLE_BELOW ? 1 : 0;
-    if (level !== this.level) {
-      this.level = level;
+    const tolerance = OUTLINES.find((t) => t <= grain * density * 2) ?? OUTLINES.at(-1)!;
+    const close = grain < CLOSE_BELOW && this.close !== null;
+    if (tolerance !== this.kept.tolerance || close !== this.kept.close) {
+      this.kept = { tolerance, close };
       this.onDetail();
     }
   }

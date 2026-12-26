@@ -1,17 +1,15 @@
 import * as Cesium from 'cesium';
 import {
-  type Billboard,
-  type BillboardCollection,
   type Camera,
   Cartesian3,
   Cartesian4,
-  Color,
   Material,
   type Scene,
   TextureMagnificationFilter,
   TextureMinificationFilter,
 } from 'cesium';
 import { SKY_GLSL, SKY_UNIFORMS } from './sky';
+import { siderealAngle } from './stars';
 
 /**
  * How the Earth is lit.
@@ -35,10 +33,9 @@ export function subsolarPoint(date: Date): { lat: number; lon: number } {
   const lambda = (meanLon + 1.915 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly)) * RAD;
   const tilt = (23.439 - 0.00000036 * days) * RAD;
   const ascension = Math.atan2(Math.cos(tilt) * Math.sin(lambda), Math.cos(lambda)) / RAD;
-  const sidereal = 280.46061837 + 360.98564736629 * days;
   return {
     lat: Math.asin(Math.sin(tilt) * Math.sin(lambda)) / RAD,
-    lon: ((((ascension - sidereal) % 360) + 540) % 360) - 180,
+    lon: ((((ascension - siderealAngle(date) / RAD) % 360) + 540) % 360) - 180,
   };
 }
 
@@ -330,60 +327,5 @@ export class Earth {
       if (shown < 1) requestAnimationFrame(step);
     };
     step();
-  }
-}
-
-const HALO_SIZE = 512;
-/** How far the halo reaches, in Earth radii from the middle. */
-const HALO_REACH = 1.34;
-
-function haloImage(lit: 'all' | 'side'): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = HALO_SIZE;
-  const ctx = canvas.getContext('2d')!;
-  const middle = HALO_SIZE / 2;
-  const glow = ctx.createRadialGradient(middle, middle, middle / HALO_REACH, middle, middle, middle);
-  for (let i = 0; i <= 12; i++) glow.addColorStop(i / 12, `rgba(120, 172, 255, ${0.5 * (1 - i / 12) ** 3.4})`);
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, HALO_SIZE, HALO_SIZE);
-  if (lit === 'side') {
-    const fade = ctx.createLinearGradient(0, 0, HALO_SIZE, 0);
-    fade.addColorStop(0.3, 'rgba(0, 0, 0, 0)');
-    fade.addColorStop(0.92, 'rgba(0, 0, 0, 1)');
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, HALO_SIZE, HALO_SIZE);
-  }
-  return canvas;
-}
-
-/**
- * Light scattered past the edge of the globe. It stands behind the Earth facing
- * the camera, all round when the sun is behind the reader and on one side when
- * it is not.
- */
-export class Halo {
-  private readonly all: Billboard;
-  private readonly side: Billboard;
-
-  constructor(into: BillboardCollection) {
-    const size = 2 * 6_378_137 * HALO_REACH * 1.012;
-    const add = (lit: 'all' | 'side') => {
-      const billboard = into.add({ position: Cartesian3.ZERO, width: size, height: size, sizeInMeters: true });
-      billboard.setImage(`halo-${lit}`, haloImage(lit));
-      return billboard;
-    };
-    this.all = add('all');
-    this.side = add('side');
-  }
-
-  /** Turns the light to where the sun is as seen from the camera. */
-  update(camera: Camera, sun: Cartesian3): void {
-    const right = Cartesian3.dot(sun, camera.rightWC);
-    const up = Cartesian3.dot(sun, camera.upWC);
-    const behind = -Cartesian3.dot(sun, camera.directionWC);
-    this.all.color = Color.WHITE.withAlpha(Math.max(0, behind) ** 1.5);
-    this.side.color = Color.WHITE.withAlpha(Math.min(1, Math.hypot(right, up)));
-    this.side.rotation = Math.atan2(up, right);
   }
 }

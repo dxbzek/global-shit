@@ -156,9 +156,11 @@ for (const [file, drawn, most] of LEVELS) {
     }
     check(`every line has two ends and an owner ${which}`, !broken && runs > 1000, `${runs} lines`);
   }
-  for (const [iso2, least] of [['CA', 40], ['VA', 1], ['TV', 1]]) {
-    const outline = outlineOf(rings, iso2, lines.length > 1);
-    check(`${iso2} has an outline`, outline.length >= least && outline.every((ring) => ring.length > 1), `${outline.length} rings`);
+  for (const [iso2, least] of [['CA', 40], ['VA', 1], ['TV', 1], ['MV', 10]]) {
+    const outline = outlineOf(rings, iso2, lines.length > 1 ? 0.085 : 0.018);
+    check(`${iso2} has an outline`, outline.length >= least && outline.every((ring) => ring.length > 1) && outline.filter((ring) => ring.length > 3).length >= least, `${outline.length} rings`);
+    const rough = outlineOf(rings, iso2, 0).reduce((n, ring) => n + ring.length, 0);
+    check(`and ${iso2}'s has no more points than its coast`, outline.reduce((n, ring) => n + ring.length, 0) <= rough);
   }
 }
 

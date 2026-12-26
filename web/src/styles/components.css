@@ -721,7 +721,11 @@
   .applied-tag { min-height: 32px; align-items: center; font-size: 13.5px; }
 
   /* Less than half the narrowest phone, so there is room beside the middle. */
-  .arrival-card { width: 164px; }
+  /* Small, or it hides the globe it is about. */
+  .arrival-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 6px; width: 164px; padding: 6px 9px 7px; }
+  .arrival-place,
+  .arrival-outlet { overflow: hidden; font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .arrival-title { grid-column: 1 / -1; order: 1; font-size: 12.5px; line-height: 1.24; -webkit-line-clamp: 2; }
   .weather { padding: 8px 10px 6px; }
   .weather-play { width: 40px; height: 40px; }
   .weather-score { height: 40px; line-height: 38px; }

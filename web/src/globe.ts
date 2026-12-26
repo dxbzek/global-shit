@@ -38,7 +38,8 @@ import { CITY_FONT, COUNTRY_FONT, draw, MARGIN, type Taken, widthOf } from './la
 import { type Box, Near, type PlaceRow } from './near';
 import { Streets } from './streets';
 import { Towns, TOWNS_BELOW } from './towns';
-import { Earth, Halo, sunDirection } from './earth';
+import { Earth, sunDirection } from './earth';
+import { Space } from './space';
 import { Lines, type Pen } from './ink';
 import { Land, type Look, NEAR_BELOW, smooth } from './land';
 import { Pace } from './pace';
@@ -106,8 +107,12 @@ const CLOSEST_COUNTRY = 2500;
 const ZOOM_ASIDE_BELOW = 6e6;
 /** Where the globe faces on arrival, in degrees. */
 const HOME: [number, number] = [18, 20];
-/** Pixels between a country's centre and its name. */
-const NAME_DROP = 10;
+/** Pixels between a country's centre and its name: below the dot of its news, closer where there is less room, or on it without one. */
+const NAME_DROP = { roomy: 10, tight: 5, alone: -8 };
+/** Half the height of a name. */
+const NAME_HALF = 8;
+/** A country drawn smaller than this below its dot has no room for its name there, which would stand on its neighbour. */
+const NAME_ROOM = { roomy: 22, tight: 9 };
 /** A name goes once its country is this many times the view: it would stand on some field. */
 const NAME_TOO_CLOSE = 3;
 /** A news dot stands for a whole country, so it goes before it could be taken for a place in it. */
@@ -129,7 +134,7 @@ const OUTLINE_PEN: Pen = {
   width: 5.5,
   source: `
   float out_ = off / 3.0;
-  colour.a *= max(1.0 - smoothstep(0.16, 0.34, out_), pow(1.0 - min(out_, 1.0), 2.0) * 0.32);`,
+  colour.a *= max(0.94 - 0.94 * smoothstep(0.14, 0.34, out_), pow(1.0 - min(out_, 1.0), 2.0) * 0.22);`,
 };
 
 /** A line that is drawn outwards by moving `head` from 0 to 1, and thins as it goes. */
@@ -247,18 +252,19 @@ export class Globe {
   private satellite: ImageryLayer | null = null;
   private failures = 0;
   /** Largest country first, which is the order names are given room in. */
-  private nameInfo: Array<{ text: string; mark: Billboard; drawn: number; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
+  /** Countries with a dot for their news. */
+  private dotted = new Set<string>();
+  private nameInfo: Array<{ iso2: string; below: number; drop: number; text: string; mark: Billboard; drawn: number; position: Cartesian3; normal: Cartesian3; metres: number; width: number; wanted: boolean; alpha: number }> = [];
   private readonly namesFrom = new Cartesian3();
   private namesWidth = 0;
   private readonly lines: PolylineCollection;
   private readonly earth: Earth;
-  private readonly halo: Halo;
+  private readonly space: Space;
   /** Rain and cloud, for sky.ts to fill. */
   readonly sky: SkyLayer;
   private weather = false;
   /** The time the sun is shown for, when that is not now. */
   private time: number | null = null;
-  private sun = sunDirection(new Date());
   private readonly rig: Rig;
   private tileset: Cesium3DTileset | null = null;
   /** What the camera is framing, so it can be framed again when the room for it changes. */
@@ -338,8 +344,9 @@ export class Globe {
     // steps, so the camera is moved by the rig instead.
     scene.screenSpaceCameraController.enableInputs = false;
 
-    this.halo = new Halo(scene.primitives.add(new BillboardCollection({ scene })));
     const file = (name: string) => new URL(`data/${name}`, document.baseURI).href;
+    // Before everything else, which lies over it.
+    this.space = scene.primitives.add(new Space(scene, { at: file, render: () => this.render() }));
     this.earth = new Earth(scene, { density: this.density, small: opts.lowDetail, at: file, render: () => this.render() });
     scene.globe.material = this.earth.material;
     this.sky = new SkyLayer(scene, this.earth.material, () => this.render());
@@ -354,7 +361,9 @@ export class Globe {
         this.showOutline();
         this.render();
       },
-      () => this.drawOutline(),
+      () => {
+        this.outlineStale = true;
+      },
       !opts.light,
     );
     this.near = new Near(file, {
@@ -498,11 +507,11 @@ export class Globe {
 
   private aim(view: View): void {
     this.widget.camera.setView({ destination: Cartesian3.fromRadians(view.lon, view.lat, view.height) });
-    this.halo.update(this.widget.camera, this.sun);
     this.moved = true;
     const across = 2 * Math.tan(this.fovy() / 2) * view.height;
     // By what the eye can tell apart, so past two device pixels no finer.
-    this.land?.setGrain(across / (this.widget.canvas.clientHeight * Math.min(2, this.density)) / 111_000);
+    const density = Math.min(2, this.density);
+    this.land?.setGrain(across / (this.widget.canvas.clientHeight * density) / 111_000, density);
     const step = Math.round(CMath.clamp(Math.log(2.4e7 / view.height) / Math.log(2.4e7 / 2e6), 0, 1) * 5);
     if (step !== this.borderStep) {
       this.borderStep = step;
@@ -570,6 +579,8 @@ export class Globe {
   private wasBusy = false;
   /** The view has changed since it was last looked at closely. */
   private moved = false;
+  /** The open country's outline is for a view from another height. */
+  private outlineStale = false;
   private tick(): void {
     const now = performance.now();
     this.keepPace(now);
@@ -597,6 +608,8 @@ export class Globe {
       this.lookNear();
     }
     this.wasBusy = busy;
+    // A long coast takes longer to go over than there is between two frames.
+    if (!busy && this.outlineStale) this.drawOutline();
     if (!busy && this.pointerStale) this.hover();
   }
 
@@ -680,9 +693,9 @@ export class Globe {
 
   /** Light comes from where the sun is now. It moves a degree every four minutes. */
   private moveSun(): void {
-    const sun = sunDirection(new Date(this.time ?? Date.now()));
-    this.sun = sun;
-    this.halo.update(this.widget.camera, sun);
+    const date = new Date(this.time ?? Date.now());
+    const sun = sunDirection(date);
+    this.space.setTime(date, sun);
     this.earth.setSun(sun);
     this.widget.scene.light = new DirectionalLight({ direction: Cartesian3.negate(sun, new Cartesian3()) });
     this.render();
@@ -775,7 +788,10 @@ export class Globe {
           text,
           position,
           normal: Cartesian3.normalize(position, new Cartesian3()),
+          iso2: c.iso2,
           metres: Math.max(wide, (north - south) * 0.8) * 111_000,
+          below: ((north - south) / 2) * 111_000,
+          drop: NAME_DROP.alone,
           width: widthOf(text, COUNTRY_FONT),
           wanted: false,
           alpha: 0,
@@ -785,8 +801,7 @@ export class Globe {
             show: false,
             horizontalOrigin: HorizontalOrigin.CENTER,
             verticalOrigin: VerticalOrigin.TOP,
-            // Below the centre point, which is where the country's pin sits.
-            pixelOffset: new Cartesian2(0, NAME_DROP - MARGIN),
+            pixelOffset: new Cartesian2(0, NAME_DROP.alone - MARGIN),
             id: { iso2: c.iso2 } satisfies PickId,
           }),
         };
@@ -811,26 +826,35 @@ export class Globe {
     const scale = canvas.clientHeight / (2 * Math.tan(this.fovy() / 2));
     const toCamera = new Cartesian3();
     const taken: Taken = this.covered();
-    const under = ({ x, y }: Cartesian2, half: number) => taken.slice(0, covers).some(([X, Y, w, h]) => Math.abs(X - x) < w + half && Math.abs(Y - y - NAME_DROP - 8) < h + 8);
+    const under = (x: number, y: number, half: number) => taken.slice(0, covers).some(([X, Y, w, h]) => Math.abs(X - x) < w + half && Math.abs(Y - y) < h + NAME_HALF);
     const covers = taken.length;
     for (const name of this.nameInfo) {
       const { position, normal, metres, width, wanted } = name;
       Cartesian3.subtract(at, position, toCamera);
       const distance = Cartesian3.magnitude(toCamera);
       const facing = Cartesian3.dot(toCamera, normal) / distance;
+      // Towards the edge of the globe a country is seen from the side.
+      const drawn = ((metres * scale) / distance) * (0.4 + 0.6 * Math.max(0, facing));
+      const below = ((name.below * scale) / distance) * facing;
+      const dotted = this.pins.show && this.dotted.has(name.iso2);
+      const drop = !dotted ? NAME_DROP.alone : below > NAME_ROOM.roomy ? NAME_DROP.roomy : NAME_DROP.tight;
       // A name already up is kept a little longer, so it does not flicker.
-      const room = (metres * scale) / distance > width * (wanted ? 0.78 : 0.9);
+      const room = drawn > width * (wanted ? 0.72 : 0.83) && (!dotted || below > NAME_ROOM.tight * (wanted ? 0.85 : 1));
       let show = room && facing > (wanted ? 0.36 : 0.42) && (metres * scale) / distance < NAME_TOO_CLOSE * canvas.clientHeight;
       if (show) {
         const p = SceneTransforms.worldToWindowCoordinates(scene, position);
         const half = width / 2 + 5;
-        show = p !== undefined && !under(p, half) && !taken.slice(covers).some(([x, y, h]) => Math.abs(x - p.x) < h + half && Math.abs(y - p.y) < 17);
-        // Where the words are, which is below the point the country is held by.
-        if (show) taken.push([p!.x, p!.y, half, 8.5]);
+        // Where the words are, which is not the point the country is held by.
+        const y = p ? p.y + drop + NAME_HALF : 0;
+        show = p !== undefined && !under(p.x, y, half) && !taken.slice(covers).some(([X, Y, h]) => Math.abs(X - p.x) < h + half && Math.abs(Y - y) < 17);
+        if (show) taken.push([p!.x, y, half, 8.5]);
       }
       name.wanted = show;
+      if (show && name.drop !== drop) {
+        name.drop = drop;
+        name.mark.pixelOffset = new Cartesian2(0, drop - MARGIN);
+      }
     }
-    for (const box of taken.slice(covers)) box[1] += NAME_DROP + 8;
     const news = this.cityPins.show && height < CITY_PINS_BELOW ? this.inNews : undefined;
     this.towns.place(height < TOWNS_BELOW ? this.viewBox() : null, height, [this.cities, ...this.near.inView().map((square) => square.places)], taken, news);
     const { lon, lat } = this.rig.view;
@@ -896,6 +920,7 @@ export class Globe {
    * reader came to see.
    */
   private drawOutline(): void {
+    this.outlineStale = false;
     this.outlines.removeAll();
     this.outline = null;
     const rings = this.selected ? this.land.outline(this.selected) : [];
@@ -914,6 +939,9 @@ export class Globe {
   /** One dot per country in the news, its area in proportion to the stories. */
   setPins(pins: Pin[]): void {
     this.pinned = pins;
+    this.dotted = new Set(pins.map((p) => p.iso2));
+    // Names keep clear of the dots.
+    Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
     this.pins.removeAll();
     const most = Math.max(1, ...pins.map((p) => p.count));
     for (const pin of pins) {

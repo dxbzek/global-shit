@@ -49,6 +49,9 @@ jobs:
       - name: Check how the globe moves
         run: npm run test:motion
 
+      - name: Check that the stars are where they are in the sky
+        run: npm run test:sky
+
       - name: Check what the search box finds
         run: npm run test:search
 

@@ -143,6 +143,54 @@ async function atDesk(browser) {
     return `${await count(page)} stories`;
   });
 
+  await check('the globe has air all round it, and the stars behind it', async () => {
+    const box = await page.locator('#globe canvas').boundingBox();
+    const sheet = await context.newPage();
+    const read = async () => {
+      const picture = (await page.screenshot({ clip: box, scale: 'css' })).toString('base64');
+      return sheet.evaluate(async (png) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const { width: w, height: h } = image;
+        const paper = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+        paper.drawImage(image, 0, 0);
+        const { data } = paper.getImageData(0, 0, w, h);
+        const light = (x, y) => Math.max(...data.slice((y * w + x) * 4, (y * w + x) * 4 + 3));
+        const edge = 0.44 * Math.min(w, h);
+        // Its middle value over a few steps outwards, or a star would count as air.
+        const air = (out, turn) => {
+          const along = [-2, -1, 0, 1, 2].map((d) => {
+            const r = edge * out + d;
+            return light(Math.round(w / 2 + r * Math.cos(turn)), Math.round(h / 2 + r * Math.sin(turn)));
+          });
+          return along.sort((a, b) => a - b)[2];
+        };
+        let lit = 0;
+        for (let i = 0; i < 360; i++) if (air(1.03, (i * Math.PI) / 180) > 5) lit++;
+        let stars = 0;
+        for (let y = 4; y < h - 4; y++) {
+          for (let x = 4; x < w - 4; x++) {
+            if (Math.hypot(x - w / 2, y - h / 2) < edge * 1.1 || light(x, y) < 40) continue;
+            const round = [[-3, 0], [3, 0], [0, -3], [0, 3], [-3, -3], [3, 3], [-3, 3], [3, -3]].map(([a, b]) => light(x + a, y + b));
+            if (Math.max(...round) < 25 && light(x, y) >= light(x - 1, y) && light(x, y) > light(x + 1, y) && light(x, y) >= light(x, y - 1) && light(x, y) > light(x, y + 1)) stars++;
+          }
+        }
+        return { lit: lit / 360, stars };
+      }, picture);
+    };
+    // The sky comes in after the news.
+    let seen = await read();
+    for (let left = 8; left && seen.stars < 5; left--) {
+      await page.waitForTimeout(700);
+      seen = await read();
+    }
+    await sheet.close();
+    must(seen.lit > 0.9, `there is air along ${Math.round(seen.lit * 100)}% of its edge`);
+    must(seen.stars >= 5, `${seen.stars} stars`);
+    return `${Math.round(seen.lit * 100)}% of its edge, ${seen.stars} stars in the corners`;
+  });
+
   await check('it says it is live, and when the sources were checked', async () => {
     await page.locator('#live[data-state="live"]').waitFor();
     await page.locator('#live').click();

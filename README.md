@@ -742,6 +742,16 @@ NOAA's own data any more, and NOAA has nothing to do with this site.
 (`scripts/build-lights.py`); close up, the part in view is fetched from NASA's
 Global Imagery Browse Services at the size of your screen.
 
+**Stars** — behind the globe, all 5,044 that can be seen with the naked eye, and the
+Milky Way. They are where they really are: what stands behind a country changes
+through the day as the Earth turns, and goes with the time slider of the weather.
+The stars are the list that comes with
+[d3-celestial](https://github.com/ofrohn/d3-celestial) (Olaf Frohn, BSD licence, in
+`web/public/data/stars-licence.txt`); the Milky Way is NASA's [Deep Star Maps
+2020](https://science.nasa.gov/svs/deep-star-maps-2020/) (Goddard Scientific
+Visualization Studio, from ESA's Gaia). `scripts/build-sky.py` makes both files, 48 KB
+together.
+
 **Photos** — each outlet's own, from its feed, loaded straight from that outlet
 and never stored here.
 
@@ -847,6 +857,13 @@ Runs the camera on its own against a pretend screen and clock, so it takes a
 second: the ground stays under the finger, nothing starts or stops with a lurch,
 and any movement can be caught by another. It also checks that a slow computer is
 given fewer pixels to draw while things move, and that a fast one never is.
+
+```bash
+npm run test:sky
+```
+
+Holds the stars behind the globe against the positions astronomers give for eight of
+them, and how far the sky has turned against a worked example in a textbook.
 
 ```bash
 npm run test:search
@@ -988,7 +1005,9 @@ web/src/
   street-map.ts     Reads streets from a map tile, and finds room for their names
   towns.ts          Names of towns
   marks.ts, label.ts    What those share: coming and going, and how a name is drawn
-  earth.ts          Day, night, city lights and the glow round the edge
+  earth.ts          Day, night and city lights
+  space.ts          What is behind the globe: the glow of its air, the sun and the stars
+  stars.ts          Where the stars are at a given time
   sky.ts            Rain and cloud: drawing them, and going through the day
   hazards.ts        The storms and fires there are now
   find.ts           What was meant by what is typed in the search box
@@ -1001,6 +1020,7 @@ scripts/
   build-countries.mjs   Generates the country registry from those shapes
   build-search.mjs      What the search box looks through, from both of those
   build-lights.py       Draws the city lights from NASA's survey
+  build-sky.py          Makes the stars and the Milky Way behind the globe
   with-fixture.mjs      Runs the app, or a test, against sample news
   fixture-bridge.mjs    The sample sources
   dev-fetch-bridge.mjs  Local relay for workerd's DNS limitation

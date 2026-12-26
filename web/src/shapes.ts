@@ -195,6 +195,70 @@ export function simplify(line: Point[], tolerance: number): Point[] {
   return line.filter((_, i) => keep.has(i));
 }
 
+/**
+ * Visvalingam-Whyatt: drops whatever covers less than this much, in square
+ * degrees. A fjord is long, so the way above keeps it, but too narrow to be
+ * more than two lines on top of each other; this closes it.
+ */
+export function unfrayed(line: Point[], least: number): Point[] {
+  const last = line.length - 1;
+  if (last < 4) return line;
+  const before = Int32Array.from(line, (_, i) => i - 1);
+  const after = Int32Array.from(line, (_, i) => i + 1);
+  const covers = new Float64Array(line.length).fill(Infinity);
+  const measure = (i: number): number => {
+    const [x, y] = line[i]!;
+    // Where the map is cut, the cut has to stay.
+    if (i === 0 || i === last || Math.abs(x) === 180) return Infinity;
+    const [ax, ay] = line[before[i]!]!;
+    const [bx, by] = line[after[i]!]!;
+    return (Math.abs((ax - x) * (by - y) - (bx - x) * (ay - y)) / 2) * Math.max(0.02, Math.cos(y * RAD));
+  };
+  // A heap with the smallest first. What was measured again since is skipped.
+  const heap: Array<[number, number]> = [];
+  const push = (i: number, floor = 0): void => {
+    const size = Math.max(measure(i), floor);
+    covers[i] = size;
+    if (size >= least) return;
+    let at = heap.push([size, i]) - 1;
+    while (at) {
+      const up = (at - 1) >> 1;
+      if (heap[up]![0] <= heap[at]![0]) break;
+      [heap[up], heap[at]] = [heap[at]!, heap[up]!];
+      at = up;
+    }
+  };
+  const pop = (): [number, number] => {
+    const top = heap[0]!;
+    const end = heap.pop()!;
+    if (heap.length) {
+      heap[0] = end;
+      for (let at = 0; ; ) {
+        let to = at;
+        for (const down of [at * 2 + 1, at * 2 + 2]) if (down < heap.length && heap[down]![0] < heap[to]![0]) to = down;
+        if (to === at) break;
+        [heap[to], heap[at]] = [heap[at]!, heap[to]!];
+        at = to;
+      }
+    }
+    return top;
+  };
+  for (let i = 1; i < last; i++) push(i);
+  let left = line.length;
+  while (heap.length && left > 5) {
+    const [size, i] = pop();
+    if (covers[i] !== size) continue;
+    covers[i] = -1;
+    left--;
+    const [a, b] = [before[i]!, after[i]!];
+    after[a] = b;
+    before[b] = a;
+    if (a > 0) push(a, size);
+    if (b < last) push(b, size);
+  }
+  return line.filter((_, i) => covers[i] !== -1);
+}
+
 /** Cut into dashes this many degrees long, with gaps two thirds of that. */
 function dashed(line: Point[], dash: number): Point[][] {
   const pieces: Point[][] = [[line[0]!]];
@@ -544,7 +608,7 @@ export function makeLevel(world: World, drawn: Drawn[]): Level {
 }
 
 /** The outlines of a country as they are drawn round it, from far off or near. */
-export function outlineOf({ points, of }: Rings, iso2: string, afar: boolean): Point[][] {
+export function outlineOf({ points, of }: Rings, iso2: string, tolerance: number): Point[][] {
   const polygons = of.find(([name]) => name === iso2)?.[1] ?? [];
   const closed = polygons.flatMap((ends) => {
     const rings: Point[][] = [];
@@ -556,9 +620,17 @@ export function outlineOf({ points, of }: Rings, iso2: string, afar: boolean): P
     }
     return rings;
   });
-  const seen = afar ? closed.map(fromAfar).filter((ring) => ring !== null) : closed;
-  // All that a small country has may be too small to draw from here.
-  return (seen.length ? seen : closed).flatMap(withoutSeams).map(spaced);
+  // Rocks and islets are only specks round a coast, unless there is nothing much larger.
+  const sizes = closed.map(across);
+  const least = Math.min(tolerance * 7, Math.max(...sizes) * 0.12);
+  return closed
+    .flatMap((ring, i) => {
+      if (sizes[i]! < least) return [];
+      const fine = Math.min(tolerance, sizes[i]! * 0.05);
+      return [unfrayed(simplify(ring, fine * 0.7), fine * fine * 7)];
+    })
+    .flatMap(withoutSeams)
+    .map(spaced);
 }
 
 /** Tells whose ground a place is on. */

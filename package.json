@@ -19,6 +19,7 @@
     "test:weather": "node scripts/weather-test.mjs",
     "test:fires": "node scripts/fires-test.mjs",
     "test:motion": "node scripts/motion-test.mjs",
+    "test:sky": "node scripts/sky-test.mjs",
     "test:search": "node scripts/search-test.mjs",
     "test:streets": "node scripts/streets-test.mjs",
     "test:live": "node scripts/with-fixture.mjs node scripts/realtime-test.mjs",

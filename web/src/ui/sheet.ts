@@ -111,7 +111,7 @@ export class Sheet {
 
   private pixels(snap: Snap): number {
     const h = window.innerHeight;
-    return snap === 'low' ? 132 : snap === 'half' ? Math.round(h * 0.54) : h - 64;
+    return snap === 'low' ? 132 : snap === 'half' ? Math.round(h * 0.48) : h - 64;
   }
 
   private nearest(speed: number): Snap {

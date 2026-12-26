@@ -249,6 +249,7 @@
 .credits .cesium-widget-credits { display: inline; position: static; padding: 0; color: inherit; font-size: inherit; text-shadow: none; }
 .credits[data-imagery='esri']::before { content: 'Satellite: Esri. '; }
 .credits[data-fallback]::before { content: 'Satellite imagery is not loading. '; }
+.credits .credit-short { display: none; }
 .credits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .credits .cesium-credit-expand-link { margin-left: 4px; cursor: pointer; }
 
@@ -468,7 +469,7 @@
    * The globe is sized by where the sheet comes to rest, not by the drag, so
    * it is laid out once per gesture. Behind a full sheet it stays as it was.
    */
-  .stage { position: absolute; inset: 0 0 54dvh; }
+  .stage { position: absolute; inset: 0 0 48dvh; }
   [data-sheet='low'] .stage { bottom: 132px; }
 
   .sheet-head {
@@ -536,7 +537,12 @@
   /* Its own way in would fight with the sheet's. */
   .pane-country { z-index: 12; animation-name: fade-in; }
 
-  .stage-foot { padding: 4px 12px; border: 0; }
+  .stage-foot { padding: 3px 12px 4px; border: 0; }
+  /* Who made what is behind the link: here every line of it is a line less of the globe. */
+  .credits { font-size: 10px; }
+  .credits[data-imagery='esri']::before { content: 'Esri, '; }
+  .credits .credit-long { display: none; }
+  .credits .credit-short { display: inline; }
   .side,
   .map-tools > #whole-window { display: none; }
   .map-tools { top: auto; right: 10px; bottom: 6px; }
