@@ -20,6 +20,7 @@
  *   POST /quake    {"mag": 6.4, "place": "...", "lon": 0, "lat": 0}
  *   POST /discuss  [{"title": "...", "comments": 12}]   the forum's posts from now on
  *   POST /fail     {"host": "feeds.npr.org", "status": 503}   status 0 clears it
+ *   POST /rain     {"sooner": 1}    how many newer rain pictures there are, up to 2
  *   GET  /hits     request counts per upstream URL, with 304s counted apart
  */
 
@@ -361,6 +362,8 @@ const sampleSky = (kind, at) => {
 };
 const compact = (at) => new Date(at).toISOString().replace(/\D/g, '').slice(0, 14);
 
+/** How many ten minutes sooner than usual rain is published. */
+let sooner = 0;
 /** What a bucket holds under a prefix: a few recent files, as if the rest of the day had been lost. */
 function bucket(target) {
   const prefix = target.searchParams.get('prefix') ?? '';
@@ -372,7 +375,7 @@ function bucket(target) {
     if (key.startsWith(prefix)) keys.push(key);
   };
   if (target.host.includes('rainrate')) {
-    for (let at = Math.floor((now - 20 * MIN) / (10 * MIN)) * 10 * MIN; at > now - 150 * MIN; at -= 10 * MIN) {
+    for (let at = (Math.floor((now - 20 * MIN) / (10 * MIN)) + sooner) * 10 * MIN; at > now - 150 * MIN; at -= 10 * MIN) {
       // Published again as each satellite reports. Only the last has them all.
       for (const n of [2, 5]) add('BLEND/RainRate-Blend-INST', at, (t) => `RRQPE-INST-GLB-${n}_v1r1_blend_${t}.nc`);
     }
@@ -532,6 +535,10 @@ createServer(async (req, res) => {
       if (status) failing.set(host, status);
       else failing.delete(host);
       return json(res, { ok: true, failing: [...failing] });
+    }
+    if (req.method === 'POST' && url.pathname === '/rain') {
+      sooner = Math.min(2, Number((await readBody(req)).sooner) || 0);
+      return json(res, { sooner });
     }
     if (req.method === 'POST' && url.pathname === '/translate') {
       const input = await readBody(req);

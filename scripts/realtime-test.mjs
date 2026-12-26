@@ -79,6 +79,21 @@ check('a picture has the rain where the sample has it', cells.length === 1800 * 
   `${cells[117 * 1800 + 912]}, ${packed.length} bytes`);
 check('and may be kept, as the past does not change', picture.headers.get('cache-control')?.includes('immutable'), picture.headers.get('cache-control'));
 check('a time there is no picture of is not found', (await fetch(`${APP}/api/weather/rain/${newest?.at + 1}/far`)).status === 404);
+// Between the half hours only the newest is kept, but not taken from under a page that was just told of it.
+let last = newest?.at;
+let replaced;
+for (let sooner = 1; sooner <= 2 && !replaced; sooner += 1) {
+  await post('/rain', { sooner });
+  const w = await until(async () => {
+    const now = await get('/api/weather');
+    return now.rain.at(-1).at > last ? now : null;
+  }, 45_000, 500);
+  if (!w) break;
+  if (last % 1_800_000) replaced = { at: last, listed: w.rain.some((f) => f.at === last) };
+  last = w.rain.at(-1).at;
+}
+const still = replaced && (await fetch(`${APP}/api/weather/rain/${replaced.at}/near`)).status;
+check('a picture a newer one took the place of can still be had for a while', replaced?.listed === false && still === 200, `${JSON.stringify(replaced)} ${still}`);
 const hazards = await until(async () => {
   const h = await get('/api/hazards');
   return h.fires.length ? h : null;

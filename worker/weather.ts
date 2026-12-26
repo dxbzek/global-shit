@@ -136,7 +136,8 @@ export class WeatherHub extends DurableObject<Env> {
   }
 
   private index(now: number): WeatherIndex {
-    const { rain, clouds, world, late } = this.state;
+    const { world, late } = this.state;
+    const { rain, clouds } = this.day();
     return {
       now,
       rain,
@@ -361,14 +362,27 @@ export class WeatherHub extends DurableObject<Env> {
     }
   }
 
-  /** Lets go of what is more than a day old, and of rain between the half hours once there is newer. */
-  private prune(): void {
+  /**
+   * The day as it is given out: rain every half hour, and the newest whenever
+   * that is. An hour more of cloud, so that the first rain picture has some on
+   * both sides.
+   */
+  private day(): { rain: RainFrame[]; clouds: number[] } {
     const newest = this.state.rain.at(-1)?.at ?? 0;
     const from = newest - DAY;
-    const stays = (f: RainFrame) => f.at >= from && (f.at % EVERY === 0 || f.at === newest);
+    return {
+      rain: this.state.rain.filter((f) => f.at >= from && (f.at % EVERY === 0 || f.at === newest)),
+      clouds: this.state.clouds.filter((c) => c >= from - HOUR),
+    };
+  }
+
+  /** Lets go of what left the day an hour ago. A page goes by the list it last asked for, and may only now want one of those. */
+  private prune(): void {
+    const newest = this.state.rain.at(-1)?.at ?? 0;
+    const from = newest - DAY - HOUR;
+    const stays = (f: RainFrame) => f.at >= from && (f.at % EVERY === 0 || f.at >= newest - HOUR);
     for (const { at } of this.state.rain.filter((f) => !stays(f))) this.drop('rain', at);
     this.state.rain = this.state.rain.filter(stays);
-    // An hour more of cloud, so that the first rain picture has some on both sides.
     for (const at of this.state.clouds.filter((c) => c < from - HOUR)) this.drop('clouds', at);
     this.state.clouds = this.state.clouds.filter((c) => c >= from - HOUR);
     this.state.storms = this.state.storms.filter((s) => s.cycle >= cycleOf(Date.now()) - DAY);
