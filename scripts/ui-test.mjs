@@ -991,6 +991,18 @@ async function onPhone(browser) {
     const said = `${seen.tall}px of ${Math.round(seen.free)}, ${seen.above} above and ${seen.below} below`;
     must(seen.above >= 2 && seen.below >= 2 && seen.tall > seen.free * 0.8, said);
     must(Math.abs(seen.above - seen.below) <= 8, `not in the middle: ${said}`);
+    // Before there is news the bar is not to be seen, but the globe already knows of it.
+    const [now, early] = await page.locator('.rounds').evaluate(async (bar) => {
+      const look = () => ({ seen: getComputedStyle(bar).visibility, top: bar.getBoundingClientRect().top });
+      const now = look();
+      bar.setAttribute('data-empty', '');
+      // Less motion is a transition of next to nothing, which is still not at once.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      const early = look();
+      bar.removeAttribute('data-empty');
+      return [now, early];
+    });
+    must(early.seen === 'hidden' && early.top === now.top, `its place is not kept until there is news: ${JSON.stringify([now, early])}`);
     await shot('whole');
     return said;
   });
@@ -1127,6 +1139,12 @@ async function onPhone(browser) {
     must((await top()) > before + 200, 'the news is still in the way');
     const [bar, rounds, globe] = [await page.locator('.weather').boundingBox(), await page.locator('.rounds').boundingBox(), await page.locator('#globe').boundingBox()];
     must(bar.y + bar.height <= rounds.y && bar.y > globe.y + globe.height / 2, `the bar is at ${JSON.stringify(bar)}`);
+    // The words of each hour are all there, or not at all.
+    const cut = await page.locator('.weather-marks > span').evaluateAll((marks) => marks.filter((mark) => {
+      const [room, words] = [mark.getBoundingClientRect(), mark.firstElementChild.getBoundingClientRect()];
+      return words.top < room.bottom - 1 && words.right > room.right + 0.5;
+    }).map((mark) => mark.textContent));
+    must(!cut.length, `cut off: ${cut}`);
     // The globe moves up for it, and is all there.
     await page.waitForTimeout(1200);
     const seen = await globeAbove('.weather');

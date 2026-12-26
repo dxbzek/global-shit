@@ -245,8 +245,8 @@ export class Weather {
     for (let at = mark.getTime(); at <= first + span * 60_000; at += 6 * HOUR) {
       const place = ((at - first) / 60_000 / span) * 100;
       const text = new Date(at).getHours() === 0 ? weekday(at) : clockTime(at);
-      // One at the very end would run off it.
-      if (place < 97) this.marks.append(el('span', { style: `left:${place.toFixed(2)}%`, text }));
+      // At the very end it would be under the handle.
+      if (place < 97) this.marks.append(el('span', { style: `left:${place.toFixed(2)}%` }, [el('span', { text })]));
     }
   }
 

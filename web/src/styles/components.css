@@ -217,7 +217,10 @@
 .weather-slider::-moz-range-thumb { width: 8px; height: 16px; background: var(--ink); border: 2px solid var(--bg); border-radius: 0; }
 /* The marks stand under where the middle of the thumb would be. */
 .weather-marks { position: relative; height: 15px; margin: -4px 6px 0; font-size: 11px; color: var(--ink-faint); }
-.weather-marks span { position: absolute; padding-left: 4px; line-height: 13px; white-space: nowrap; border-left: 1px solid var(--rule-strong); }
+/* As wide as there is room for. Words that do not fit go to a second line, which is out of sight, and the mark stays. */
+.weather-marks > span { position: absolute; right: -6px; height: 13px; overflow: hidden; line-height: 13px; border-left: 1px solid var(--rule-strong); }
+.weather-marks > span::before { display: inline-block; content: ''; }
+.weather-marks > span > span { display: inline-block; padding-left: 4px; white-space: nowrap; }
 
 .weather-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 3px; font-size: 12px; }
 .weather-key { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; color: var(--ink); }

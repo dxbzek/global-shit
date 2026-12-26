@@ -68,7 +68,7 @@ export class Rounds {
       this.show(this.menu.hidden),
     );
     this.menu = el('div', { class: 'menu rounds-menu', role: 'group', 'aria-label': 'Go round the world for', hidden: 'hidden' });
-    this.root = el('div', { class: 'rounds', role: 'group', 'aria-label': 'Go from country to country', hidden: 'hidden' }, [
+    this.root = el('div', { class: 'rounds', role: 'group', 'aria-label': 'Go from country to country', 'data-empty': '' }, [
       step(-1, 'Previous', 'p', 'M9.8 3.5 5.3 8l4.5 4.5'),
       this.here,
       step(1, 'Next', 'n', 'M6.2 3.5 10.7 8l-4.5 4.5'),
@@ -139,7 +139,7 @@ export class Rounds {
 
   private draw(): void {
     // Kept in reach when a filter leaves nowhere to go, as another choice may.
-    this.root.hidden = this.countries.length === 0;
+    this.root.toggleAttribute('data-empty', this.countries.length === 0);
     const at = this.at();
     const stop = this.stops[at];
     const war = this.subject.id === 'war';

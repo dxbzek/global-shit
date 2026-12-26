@@ -328,7 +328,7 @@
   background: var(--bg);
   border: 1px solid var(--rule);
 }
-.rounds[hidden] { display: none; }
+.rounds[data-empty] { display: none; }
 .rounds > button {
   height: 36px;
   color: var(--ink-dim);
@@ -563,7 +563,7 @@
   :not([data-sheet='low']) > .desk .weather-slot { bottom: 6px; }
   .rounds { bottom: 6px; left: 10px; max-width: calc(100% - 72px); }
   /* Its place is kept until there is news, or the globe would move up for it then. */
-  .rounds[hidden] { display: flex; width: 279px; visibility: hidden; }
+  .rounds[data-empty] { display: flex; width: 279px; visibility: hidden; }
   .rounds > button { height: 44px; }
   .rounds-step { width: 44px; }
   .rounds-here { padding: 0 10px; }
