@@ -1,10 +1,10 @@
 import {
-  ArcType,
   ArcGisMapServerImageryProvider,
   BillboardCollection,
   buildModuleUrl,
   Cartesian2,
   Cartesian3,
+  Cartographic,
   Cesium3DTileset,
   CesiumWidget,
   Color,
@@ -13,7 +13,6 @@ import {
   DirectionalLight,
   DynamicAtmosphereLightingType,
   EllipsoidTerrainProvider,
-  GeometryInstance,
   HeightmapTerrainData,
   HorizontalOrigin,
   Ion,
@@ -21,9 +20,6 @@ import {
   Math as CMath,
   NearFarScalar,
   PolylineCollection,
-  PolylineGeometry,
-  PolylineMaterialAppearance,
-  Primitive,
   PrimitiveCollection,
   SceneMode,
   SceneTransforms,
@@ -42,9 +38,11 @@ import { type Box, Near, type PlaceRow } from './near';
 import { Streets } from './streets';
 import { Towns, TOWNS_BELOW } from './towns';
 import { Earth, Halo, sunDirection } from './earth';
-import { Land, type Look, NEAR_BELOW, smooth, withoutSpikes } from './land';
+import { Lines, type Pen } from './ink';
+import { Land, type Look, NEAR_BELOW, smooth } from './land';
 import { Pace } from './pace';
 import { Rig, type View } from './rig';
+import { lineShape } from './shapes';
 import { SkyLayer } from './sky';
 
 /**
@@ -52,7 +50,7 @@ import { SkyLayer } from './sky';
  *
  * Everything on it is a batched primitive rather than a Cesium entity: country
  * fills and borders (land.ts), and one each for pins, quakes and names. A status
- * change is then a colour attribute write, not a rebuild of every country, and
+ * change is then a dot of colour written, not a rebuild of every country, and
  * scenes are only rendered when something moved, so a page left open on a
  * second screen does not keep the GPU busy.
  *
@@ -66,9 +64,6 @@ export type Layer = 'night' | 'quakes' | 'names' | 'pins';
 /*
  * Status fills, in the same print tones the interface uses. Alpha stays low
  * because the imagery has to read through them.
- *
- * "No data" is nearly but not quite transparent: a fragment with an alpha of
- * exactly zero is discarded, and the country could not be clicked.
  */
 const FILL: Record<StatusId, Color> = {
   war: Color.fromCssColorString('#c8372d').withAlpha(0.52),
@@ -128,28 +123,12 @@ const FAILURES = 6;
 const NAME_FADE = 0.22;
 
 /** A paper line with a soft edge, drawn round the open country. */
-const outlineMaterial = (): Material =>
-  new Material({
-    fabric: {
-      type: 'WorldPulseOutline',
-      uniforms: { ink: PAPER, shown: 1 },
-      source: `
-czm_material czm_getMaterial(czm_materialInput here) {
-  czm_material material = czm_getDefaultMaterial(here);
-  float off = abs(here.st.t - 0.5) * 2.0;
-  material.diffuse = ink.rgb;
-  material.alpha = max(1.0 - smoothstep(0.16, 0.34, off), pow(1.0 - off, 2.0) * 0.32) * shown;
-  return material;
-}`,
-    },
-    translucent: true,
-  });
-
-function outlineAppearance(): PolylineMaterialAppearance {
-  const material = outlineMaterial();
-  const { vertexShaderSource } = new PolylineMaterialAppearance({ material, translucent: true });
-  return new PolylineMaterialAppearance({ material, translucent: true, vertexShaderSource: withoutSpikes(vertexShaderSource) });
-}
+const OUTLINE_PEN: Pen = {
+  width: 5.5,
+  source: `
+  float out_ = off / 3.0;
+  colour.a *= max(1.0 - smoothstep(0.16, 0.34, out_), pow(1.0 - min(out_, 1.0), 2.0) * 0.32);`,
+};
 
 /** A line that is drawn outwards by moving `head` from 0 to 1, and thins as it goes. */
 const arcMaterial = (ink: Color, end: number): Material =>
@@ -205,6 +184,8 @@ export interface GlobeOptions {
   credits: HTMLElement;
   /** A phone: smaller pictures, and less imagery loaded ahead. */
   lowDetail: boolean;
+  /** It took too much memory here before: everything that can be done without is. */
+  light: boolean;
   reducedMotion: boolean;
   imagery: ImagerySource;
   ionToken?: string | null;
@@ -215,6 +196,8 @@ export interface GlobeOptions {
   onHover: (hit: { iso2?: string; quake?: string; place?: string; x: number; y: number } | null) => void;
   /** Satellite tiles cannot load. The built-in map underneath still shows. */
   onImageryError: (message: string) => void;
+  /** Nothing more will be drawn: the device took the picture away, or the engine gave up. */
+  onStopped: () => void;
   /** What lies over the map and has to stay legible. No name is put under it. */
   over: Element[];
   /** The view has moved: what is in the middle of it, and how much ground a pixel covers. */
@@ -243,6 +226,7 @@ export class Globe {
   private readonly reducedMotion: boolean;
   private readonly land: Land;
   private readonly outlines: PrimitiveCollection;
+  private outline: Lines | null = null;
   private statuses = new Map<string, StatusId>();
   private selected: string | null = null;
   private hovered: string | null = null;
@@ -308,11 +292,18 @@ export class Globe {
       requestRenderMode: true,
       maximumRenderTimeChange: Infinity,
       useBrowserRecommendedResolution: false,
+      showRenderLoopErrors: false,
       orderIndependentTranslucency: false,
       contextOptions: { webgl: { alpha: true, powerPreference: 'high-performance' } },
     });
 
     const { scene } = this.widget;
+    const stopped = () => {
+      this.widget.useDefaultRenderLoop = false;
+      opts.onStopped();
+    };
+    this.widget.canvas.addEventListener('webglcontextlost', stopped);
+    scene.renderError.addEventListener(stopped);
     this.stretch = this.widget.canvas.style.imageRendering;
     this.fitScreen();
 
@@ -332,8 +323,9 @@ export class Globe {
     scene.fog.enabled = false;
     scene.globe.enableLighting = false;
     scene.highDynamicRange = false;
-    // Enough of it kept that turning back the way you came does not load it again.
-    scene.globe.tileCacheSize = 480;
+    // Enough of it kept that turning back the way you came does not load it
+    // again. Each is a third of a megabyte or more, which a phone has less of.
+    scene.globe.tileCacheSize = opts.light ? 30 : opts.lowDetail ? 140 : 480;
     scene.globe.preloadSiblings = !opts.lowDetail;
 
     // The engine's own controls glide only after a very quick drag and zoom in
@@ -357,10 +349,11 @@ export class Globe {
         this.render();
       },
       () => this.drawOutline(),
+      !opts.light,
     );
     this.near = new Near(file, {
       onSquare: (square) => {
-        void this.land.addNear(square);
+        this.land.addNear(square);
         this.lookNear();
       },
       onDrop: (name) => this.land.dropNear(name),
@@ -421,12 +414,13 @@ export class Globe {
   private fitScreen(): void {
     const ratio = window.devicePixelRatio || 1;
     const { clientWidth, clientHeight } = this.widget.canvas;
-    const affordable = Math.sqrt(MOST_PIXELS / Math.max(1, clientWidth * clientHeight));
+    const affordable = this.opts.light ? 2 : Math.sqrt(MOST_PIXELS / Math.max(1, clientWidth * clientHeight));
     const density = Math.min(ratio, Math.max(2, affordable));
     this.widget.resolutionScale = (density * this.drawnShare) / ratio;
     if (density === this.density && this.sharp) return;
     this.sharp = true;
     this.density = density;
+    this.smooth();
     // The engine counts imagery in CSS pixels, so on a sharp screen it stops at
     // half the detail there is room for. Past two a photograph gains nothing.
     this.widget.scene.globe.maximumScreenSpaceError = (this.opts.lowDetail ? 1.6 : 1.3) / Math.min(2, density);
@@ -480,9 +474,14 @@ export class Globe {
     this.drawnShare = share;
     this.widget.resolutionScale = (this.density * share) / (window.devicePixelRatio || 1);
     // Smoothing edges costs as much again, and nobody sees it on the move.
-    this.widget.scene.msaaSamples = share < 1 ? 1 : 4;
+    this.smooth();
     // The engine has it stretched in blocks.
     this.widget.canvas.style.imageRendering = share < 1 ? 'auto' : this.stretch;
+  }
+
+  /** Edges are smoothed by drawing each pixel several times over. Past two and a half pixels to a point nobody can tell four from two, which take half the room. */
+  private smooth(): void {
+    this.widget.scene.msaaSamples = this.drawnShare < 1 ? 1 : this.opts.light || this.density > 2.5 ? 2 : 4;
   }
 
   private fovy(): number {
@@ -519,12 +518,7 @@ export class Globe {
 
   /** The open country's outline gives way to its finer border close to. */
   private showOutline(): void {
-    const shown = 1 - this.land.closeUp;
-    this.outlines.show = shown > 0;
-    for (let i = 0; i < this.outlines.length; i++) {
-      const { material } = (this.outlines.get(i) as Primitive).appearance as PolylineMaterialAppearance;
-      (material.uniforms as { shown: number }).shown = shown;
-    }
+    if (this.outline) this.outline.shown = 1 - this.land.closeUp;
   }
 
   /** What is in view, in degrees, or null while that is half the world. */
@@ -744,7 +738,6 @@ export class Globe {
       const strength = (status === 'unknown' ? faint : BORDER[status].alpha) * (veiled ? 0.6 : 1);
       const border = BORDER[status].withAlpha(strength);
       looks.set(iso2, {
-        key: `${status}${hovered ? '+hover' : ''}${veiled ? '+veil' : ''}${status === 'unknown' ? this.borderStep : ''}${this.weather ? '+weather' : ''}`,
         // The open country's own lines are never veiled by a neighbour's.
         rank: RANK[status] + (iso2 === open ? 10 : 0),
         fill,
@@ -896,26 +889,11 @@ export class Globe {
    */
   private drawOutline(): void {
     this.outlines.removeAll();
-    const rings = this.selected ? this.land.rings(this.selected) : [];
+    this.outline = null;
+    const rings = this.selected ? this.land.outline(this.selected) : [];
     if (rings.length) {
-      this.outlines.add(
-        new Primitive({
-          geometryInstances: rings.map(
-            (ring) =>
-              new GeometryInstance({
-                geometry: new PolylineGeometry({
-                  positions: ring,
-                  width: 5.5,
-                  arcType: ArcType.NONE,
-                  vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT,
-                }),
-              }),
-          ),
-          appearance: outlineAppearance(),
-          allowPicking: false,
-          asynchronous: false,
-        }),
-      );
+      this.outline = this.outlines.add(new Lines(lineShape(rings.map((line) => ({ line, owners: [] }))), OUTLINE_PEN));
+      this.outline!.paint(0, PAPER);
     }
     this.showOutline();
     this.render();
@@ -1212,14 +1190,31 @@ export class Globe {
   // -------------------------------------------------------------------------
 
   private pick(at: Cartesian2, reach: number): PickId | null {
+    const country = this.countryAt(at.x, at.y);
     // A street's name leads nowhere: what is under it is what was meant.
     const { show } = this.streets;
     this.streets.show = false;
-    const id: unknown = (this.widget.scene.pick(at, reach, reach) as { id?: unknown } | undefined)?.id;
+    // On land it has to be on the mark, or no small country next to one could be opened.
+    const wide = country ? 3 : reach;
+    const id: unknown = (this.widget.scene.pick(at, wide, wide) as { id?: unknown } | undefined)?.id;
     this.streets.show = show;
-    // Fill instances carry a plain "UA:3"; everything else an object.
-    if (typeof id === 'string') return { iso2: id.slice(0, 2) };
-    return id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'place' in id) ? (id as PickId) : null;
+    if (id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'place' in id)) return id as PickId;
+    if (country) return { iso2: country };
+    // An island may be smaller than what points at it.
+    for (let off = 2; off <= reach / 2; off += 2) {
+      for (let turn = 0; turn < 8; turn++) {
+        const near = this.countryAt(at.x + off * Math.cos((turn * Math.PI) / 4), at.y + off * Math.sin((turn * Math.PI) / 4));
+        if (near) return { iso2: near };
+      }
+    }
+    return null;
+  }
+
+  private countryAt(x: number, y: number): string | null {
+    const { camera } = this.widget;
+    const ground = camera.pickEllipsoid(new Cartesian2(x, y), undefined, new Cartesian3());
+    const at = ground && Cartographic.fromCartesian(ground);
+    return at ? this.land.whose(CMath.toDegrees(at.longitude), CMath.toDegrees(at.latitude)) : null;
   }
 
   private tap(x: number, y: number): void {

@@ -6,7 +6,9 @@ import './styles/base.css';
 import './styles/layout.css';
 import './styles/components.css';
 
-import { Globe, type ImagerySource, type Layer } from './globe';
+import type { ImagerySource, Layer } from './globe';
+import { type AnyGlobe, noGlobe, sayWhy } from './no-globe';
+import { Steady } from './steady';
 import { api, subscribeLive, ApiError, type AppMeta, type Place, type Quake, type StoryView } from './api';
 import { Model, type Change, type City } from './model';
 import { Finder } from './find';
@@ -14,7 +16,6 @@ import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
 import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist, weatherOn } from './prefs';
-import { skySupported } from './sky';
 import { PLACE_HOURS, placeKey, type StatusId } from '../../shared/live';
 import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals, type Scene } from './ui/arrivals';
@@ -29,7 +30,7 @@ import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
 import { announce, toast } from './ui/toast';
 import type { StoryContext } from './ui/story';
-import { Weather } from './ui/weather';
+import type { Weather } from './ui/weather';
 
 declare global {
   interface Window {
@@ -61,6 +62,11 @@ const PAN: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = window.matchMedia('(max-width: 900px)');
 
+/** Only phones and tablets end a page for the room it takes. */
+const steady = new Steady(window.matchMedia('(pointer: coarse)').matches);
+/** The engine is most of what there is to load, so it is asked for at once, and not at all where it is not wanted. */
+const engine = steady.less === 2 ? null : import('./with-globe').catch(() => null);
+
 async function boot(): Promise<void> {
   const app = $('#app');
   const lastVisit = startVisit(now);
@@ -79,6 +85,7 @@ async function boot(): Promise<void> {
     });
     return;
   }
+  const kit = await engine;
 
   // -------------------------------------------------------------------------
   // Model and views
@@ -197,35 +204,58 @@ async function boot(): Promise<void> {
   /** The weather's bar goes in here once there is a globe for it. */
   const weatherSlot = el('div', { class: 'weather-slot' });
   $('#map').append(weatherSlot);
-  const globe = new Globe({
-    container: $('#globe'),
-    credits: $('#credits'),
-    lowDetail: small.matches,
-    reducedMotion,
-    imagery: meta.imagery.active as ImagerySource,
-    onPickCountry: (iso2) => {
-      hideQuake();
-      const { country, place } = store.get();
-      // The ground round a city: back to its country's news, from where the reader is.
-      if (iso2 && iso2 === country && place) stay(() => store.set({ place: null }, true));
-      else if (iso2) open(iso2);
-      else if (country) close();
-    },
-    onPickPlace: (key) => {
-      hideQuake();
-      const city = cities.get(key);
-      if (city) stay(() => openPlace(city.place));
-    },
-    onPickQuake: showQuake,
-    onHover: showHover,
-    onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
-    over: [scale.root, $('.map-tools'), rounds.root, weatherSlot],
-    onView: (view) => {
-      scale.show(view);
-      weather?.look(view);
-      if (view.height < CITIES_FROM) model.approach();
-    },
-  });
+  const again = { label: 'Try the globe again', run: () => steady.again() };
+  const withGlobe = (): InstanceType<NonNullable<typeof kit>['Globe']> | null => {
+    if (steady.less === 2) sayWhy(app, $('#map'), 'This device closed the page twice with the globe on, so it is off for now. The news works without it.', again);
+    else if (!kit) sayWhy(app, $('#map'), 'The globe could not be loaded. The news works without it.', again);
+    if (!kit) return null;
+    try {
+      return new kit.Globe({
+        container: $('#globe'),
+        credits: $('#credits'),
+        lowDetail: small.matches,
+        light: steady.less > 0,
+        reducedMotion,
+        imagery: meta.imagery.active as ImagerySource,
+        onPickCountry: (iso2) => {
+          hideQuake();
+          const { country, place } = store.get();
+          // The ground round a city: back to its country's news, from where the reader is.
+          if (iso2 && iso2 === country && place) stay(() => store.set({ place: null }, true));
+          else if (iso2) open(iso2);
+          else if (country) close();
+        },
+        onPickPlace: (key) => {
+          hideQuake();
+          const city = cities.get(key);
+          if (city) stay(() => openPlace(city.place));
+        },
+        onPickQuake: showQuake,
+        onHover: showHover,
+        onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
+        over: [scale.root, $('.map-tools'), rounds.root, weatherSlot],
+        onView: (view) => {
+          scale.show(view);
+          weather?.look(view);
+          if (view.height < CITIES_FROM) model.approach();
+        },
+        onStopped: () => {
+          // Taken away while the reader was elsewhere, it is simply there again when they are back.
+          if (document.hidden) document.addEventListener('visibilitychange', () => window.location.reload(), { once: true });
+          else sayWhy(app, $('#map'), 'The globe has stopped. The news works without it.', { label: again.label, run: () => steady.easier() });
+        },
+      });
+    } catch (err) {
+      console.error(err);
+      sayWhy(app, $('#map'), 'This browser cannot draw the globe. The news works without it.');
+      return null;
+    }
+  };
+  const whole = withGlobe();
+  const globe: AnyGlobe = whole ?? noGlobe();
+  if (whole && steady.ended) {
+    toast('This device closed the page a moment ago, so the globe is now drawn more simply.', { key: 'lighter', ms: 12_000, action: { label: 'Draw it in full', run: again.run } });
+  }
   /** Those inside the filters, as on the globe. */
   const renderRounds = () => {
     const { country, statuses, regions } = store.get();
@@ -243,12 +273,12 @@ async function boot(): Promise<void> {
   const arrivals = new Arrivals($('#arrivals'), globe, [rounds.root, weatherSlot, $('.map-tools'), $('#side-left'), $('#side-right')]);
   installMapTools(globe);
   const cloudButton = $('#weather-toggle');
-  if (skySupported()) {
+  if (whole && kit?.skySupported()) {
     const makeRoom = () => {
       if (small.matches && sheet.position !== 'low') sheet.set('low');
     };
-    weather = new Weather({
-      globe, map: $('#map'), slot: weatherSlot, toggle: cloudButton, reducedMotion, makeRoom,
+    weather = new kit.Weather({
+      globe: whole, map: $('#map'), slot: weatherSlot, toggle: cloudButton, reducedMotion, makeRoom,
       onTurned: (on) => {
         weatherOn.set(on);
         // On a phone the news takes half the screen, and this is asking for the globe.
@@ -256,7 +286,8 @@ async function boot(): Promise<void> {
         else if (small.matches && sheet.position === 'low') sheet.set('half');
       },
     });
-    weather.set(weatherOn.get(), false);
+    // It is as much again to draw, so it waits to be asked for where that was too much.
+    weather.set(weatherOn.get() && steady.less === 0, false);
   } else cloudButton.hidden = true;
 
   // -------------------------------------------------------------------------
@@ -746,7 +777,7 @@ function installTabs(app: HTMLElement, sheet: Sheet, feed: FeedView): (id: strin
   return show;
 }
 
-function installMapTools(globe: Globe): void {
+function installMapTools(globe: AnyGlobe): void {
   for (const [id, direction] of [['#zoom-in', 1], ['#zoom-out', -1]] as const) {
     const node = $(id);
     let timer: number | undefined;

@@ -783,6 +783,15 @@ closes, that borders join up, and that capitals and markers are in their own
 country.
 
 ```bash
+npm run test:shapes
+```
+
+Checks what the globe makes of those files: that every country is coloured once
+and all over, that long straight borders run where they do on the ground, and
+that all of it stays small enough for a phone. Also what the page asks of a phone
+that has closed it before.
+
+```bash
 npm run test:motion
 ```
 
@@ -921,6 +930,10 @@ web/src/
   pace.ts           How finely to draw while things move, on this computer
   air.ts            The air round the edge, at an eighth of the engine's cost
   land.ts           Countries: fills, borders and coasts, each in several details
+  shapes.ts         Makes those out of the map files, in shapes.worker.ts
+  ink.ts            Draws them, from plain lists on the graphics card
+  steady.ts         Asks less of a phone that closed the page
+  no-globe.ts       Stands in for the globe where there is none
   near.ts           Fine borders and towns, loaded for the part in view
   streets.ts        Names of streets, close to the ground
   street-map.ts     Reads streets from a map tile, and finds room for their names
@@ -1015,6 +1028,12 @@ hand-authored.
   attribution, which must hold, and reports headline drift separately.
 - **Cesium is a large bundle** (~1.1 MB gzipped). It is split into its own
   chunk so app changes do not force a re-download.
+- **Phones close pages that take too much memory**, without telling the page. One
+  that was closed comes back with a lighter globe, and closed again with the news
+  alone, for a day each or until the reader asks for the globe again
+  (`steady.ts`). An iPhone that has to close it twice running says "A problem
+  repeatedly occurred", and this is there to avoid that. The room it takes was
+  measured in Safari's engine on Linux, not on a real iPhone.
 - **Alerts depend on the phone.** They are sent within a minute or so of the
   second outlet's report being found. While no page is open the wires are asked
   every two minutes, other main outlets every six to ten and national papers

@@ -14,6 +14,7 @@
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json",
     "test:map": "node scripts/map-test.mjs",
+    "test:shapes": "node scripts/shapes-test.mjs",
     "test:labels": "node scripts/labels-test.mjs",
     "test:weather": "node scripts/weather-test.mjs",
     "test:motion": "node scripts/motion-test.mjs",
@@ -38,6 +39,7 @@
     "wrangler": "^3.86.0"
   },
   "dependencies": {
-    "cesium": "^1.123.0"
+    "cesium": "^1.123.0",
+    "earcut": "^3.0.2"
   }
 }

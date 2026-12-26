@@ -1,4 +1,4 @@
-import type { Globe } from '../globe';
+import type { AnyGlobe } from '../no-globe';
 import type { StoryView } from '../api';
 import { button, el } from './dom';
 
@@ -46,7 +46,7 @@ export class Arrivals {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly globe: Globe,
+    private readonly globe: AnyGlobe,
     /** What lies over the map and must not have a headline under it. */
     private readonly over: HTMLElement[],
   ) {

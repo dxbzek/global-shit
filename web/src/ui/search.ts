@@ -100,11 +100,12 @@ export function installSearch({ finder, onCountry, onPlace, onHeadlines, onBusy 
   };
 
   input.addEventListener('pointerenter', fetchFile);
-  input.addEventListener('focus', () => {
+  const use = () => {
     fetchFile();
     onBusy(true);
     look();
-  });
+  };
+  input.addEventListener('focus', use);
   input.addEventListener('blur', () => {
     onBusy(false);
     close();
@@ -124,5 +125,7 @@ export function installSearch({ finder, onCountry, onPlace, onHeadlines, onBusy 
       else input.blur();
     }
   });
+  // The box is there before the rest of the page is, and somebody may be typing in it already.
+  if (document.activeElement === input) use();
   return input;
 }

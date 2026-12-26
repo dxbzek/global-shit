@@ -627,6 +627,23 @@ async function atDesk(browser) {
     return `${far.metres} m to ${near.metres} m`;
   });
 
+  await check('what is typed before the page is ready is answered as soon as it is', async () => {
+    const slow = /\/assets\/with-globe[^/]*\.js/;
+    let held = 0;
+    await page.route(slow, async (route) => {
+      held++;
+      await new Promise((done) => setTimeout(done, 2500));
+      await route.continue();
+    });
+    await page.goto(BASE);
+    await page.locator('#search-input').fill('london');
+    must(!(await page.locator('.search-result').count()), 'the page was ready before anything was typed');
+    await page.locator('.search-result', { hasText: /^\s*London/ }).first().waitFor();
+    await page.unroute(slow);
+    must(held, 'the engine was not held back');
+    await page.locator('#search-input').fill('');
+  });
+
   await check('close to the ground streets have their names, and only there', async () => {
     const asked = [];
     const listen = (r) => /openfreemap/.test(r.url()) && asked.push(r.url());
@@ -941,6 +958,84 @@ async function onPhone(browser) {
   await check('reduced motion is respected', async () => {
     const speed = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--t-base').trim());
     must(speed === '1ms', `transitions take ${speed}`);
+  });
+
+  // A phone ends a page that takes too much memory without telling it. What it leaves behind is a visit that never said it was leaving.
+  const end = (tab) =>
+    tab.evaluate(() => {
+      const cut = () => sessionStorage.setItem('world-pulse:drawing', '1');
+      window.addEventListener('pagehide', cut);
+      document.addEventListener('visibilitychange', cut);
+      window.location.reload();
+    });
+  await check('tapping a country on the globe opens it, and reloading is not taken for a crash', async () => {
+    await page.goto(`${BASE}/?c=DZ`);
+    await page.locator('#country h2', { hasText: 'Algeria' }).waitFor();
+    await page.waitForTimeout(2500);
+    await page.goto(`${BASE}/`);
+    await page.locator('#latest .story-title').first().waitFor();
+    await page.reload();
+    await page.locator('#globe canvas').waitFor();
+    must(!(await page.locator('.globe-off').count()) && !(await page.evaluate(() => localStorage.getItem('world-pulse:less'))), 'a reload counted as one');
+    const box = await page.locator('#globe canvas').boundingBox();
+    // The Sahara, a little left of the middle, once the shapes have arrived.
+    for (let tries = 0; ; tries++) {
+      await page.waitForTimeout(1500);
+      await page.touchscreen.tap(box.x + box.width / 2 - 30, box.y + box.height * 0.46);
+      if (await has(page, 'c=').then(() => true, () => false)) break;
+      must(tries < 2, 'no country opened');
+    }
+    return new URL(page.url()).searchParams.get('c');
+  });
+
+  await check('a phone that closed the page gets a lighter globe', async () => {
+    await page.goto(BASE);
+    const full = await page.locator('#globe canvas').evaluate((c) => c.width);
+    await end(page);
+    await page.locator('.toast', { hasText: 'drawn more simply' }).waitFor();
+    const lighter = await page.locator('#globe canvas').evaluate((c) => c.width);
+    must(lighter <= full, `${lighter} pixels across, ${full} before`);
+  });
+
+  await check('closed again, it gets the news without one, and can ask for it back', async () => {
+    let engine = 0;
+    const count = (req) => /cesium-/.test(req.url()) && engine++;
+    page.on('request', count);
+    await end(page);
+    await page.locator('.globe-off', { hasText: 'closed the page twice' }).waitFor();
+    await page.locator('#latest .story-title').nth(1).waitFor();
+    page.off('request', count);
+    must(!engine, 'the engine was fetched for nothing');
+    must(!(await page.locator('.map-tools').isVisible()), 'the buttons of the globe are still there');
+    await shot('no-globe');
+    await page.locator('#latest .story-title').first().tap();
+    await page.goto(BASE);
+    await page.locator('.globe-again').tap();
+    await page.locator('#globe canvas').waitFor();
+    must(!(await page.locator('.globe-off').count()), 'the message stayed');
+  });
+
+  await check('a device that takes the picture away says so', async () => {
+    await page.waitForTimeout(1000);
+    await page.locator('#globe canvas').evaluate((c) => c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+    await page.locator('.globe-off', { hasText: 'The globe has stopped' }).waitFor();
+    must(await page.locator('#latest .story-title').first().isVisible(), 'the news went with it');
+  });
+
+  await check('a browser without 3D still has the news', async () => {
+    const plain = await context.newPage();
+    await plain.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, options) {
+        return /webgl/.test(kind) ? null : real.call(this, kind, options);
+      };
+    });
+    await plain.goto(BASE);
+    await plain.locator('.globe-off', { hasText: 'cannot draw the globe' }).waitFor();
+    await plain.locator('#latest .story-title').nth(1).waitFor();
+    await plain.locator('[role=tab][data-tab=countries]').tap();
+    await plain.locator('#countries .country-row, #countries li').first().waitFor();
+    await plain.close();
   });
   await context.close();
 }

@@ -37,11 +37,10 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       output: {
-        manualChunks: {
-          // Keeps app code in a small chunk that can change without forcing a
-          // re-download of the engine.
-          cesium: ['cesium'],
-        },
+        // Keeps app code in small chunks that can change without forcing a
+        // re-download of the engine. What fetches a chunk when it is wanted
+        // has to be apart, or the page would fetch the engine to get at it.
+        manualChunks: (id) => (id.includes('node_modules') ? 'cesium' : id.includes('vite/preload-helper') ? 'preload' : undefined),
       },
     },
   },
