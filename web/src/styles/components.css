@@ -666,6 +666,16 @@
 .row .detail { margin-top: 6px; }
 .person { margin-right: 8px; font: 600 18px/1.3 var(--serif); letter-spacing: -0.01em; }
 .since { display: inline-block; font-size: 12.5px; color: var(--ink-faint); }
+.government-title { margin-top: 16px; }
+.government-title .count { margin-left: 6px; color: var(--ink-faint); }
+.government-title + .reason { margin-bottom: 8px; }
+.members li { padding: 7px 0; }
+.members li + li { border-top: 1px solid var(--rule); }
+.member-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13.5px; }
+.member-name .since { font-size: 12px; }
+.member-role { display: block; font-size: 12.5px; color: var(--ink-faint); }
+.members-from { margin-top: 10px; }
+.members-from .cite { font-size: inherit; }
 .no-data { font-size: 13px; color: var(--ink-faint); cursor: help; text-decoration: underline dotted var(--rule-strong); text-underline-offset: 3px; }
 
 .chip-static { overflow: hidden; border-color: transparent; padding: 0; margin-right: 6px; min-height: 22px; }

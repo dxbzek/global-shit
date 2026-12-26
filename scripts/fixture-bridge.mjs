@@ -313,7 +313,45 @@ const usgs = () => ({
 
 const b = (v) => ({ value: v });
 
+/** Days before the bridge was started, as the CIA writes them and as Wikidata does. */
+const daysAgo = (n) => new Date(START - n * 1440 * MIN).toISOString().slice(0, 10);
+
+/**
+ * Governments, in a directory laid out as the CIA's is. Ukraine's list is
+ * recent, France's is old, Japan's is from before its present leader took
+ * office, and Kenya's knows of a leader Wikidata has yet to hear of.
+ */
+const cabinet = (...names) => ['Agriculture & Food', 'Defense', 'Education', 'Energy', 'Finance', 'Foreign Affairs', 'Health', 'Interior', 'Justice'].map((of, i) => [`Min. of ${of}`, names[i] ?? `SAMPLE ${of.split(' ')[0]}-Minister`]);
+const governments = {
+  ukraine: [100, ['Pres.', 'SAMPLE Head of State'], ['Prime Min.', 'SAMPLE Head of Government'], ['Dep. Prime Min.', 'SAMPLE Deputy'], ...cabinet(), ['Min. of Sport', ''], ['Governor, National Bank', 'SAMPLE Banker']],
+  france: [500, ['Pres.', 'SAMPLE Head of State'], ['Prime Min.', 'SAMPLE Head of Government'], ...cabinet()],
+  japan: [1400, ['Emperor', 'SAMPLE Head of State'], ['Prime Min.', 'EARLIER Leader'], ...cabinet()],
+  kenya: [30, ['Pres.', 'NEWLY Elected'], ...cabinet()],
+};
+function directory(path) {
+  const [on, ...members] = governments[/foreign-governments\/([a-z-]+)\//.exec(path)?.[1]] ?? [];
+  if (!on) return null;
+  const [y, m, d] = daysAgo(on).split('-').map(Number);
+  return ['text/html', `<!doctype html><html><body><h1>Sample</h1><p><b>Last Updated</b>: <span>${m}/${d}/${y}</span></p>${members.map(([role, name]) =>
+    `<div><h4 class="role">${esc(role)}</h4><p>${name}${role.startsWith('Dep.') ? '<i class="honorific">, <!-- -->Dr.</i>' : ''}</p></div>`).join('')}</body></html>`];
+}
+
+/** Ministers who came and went, by country. */
+const tenures = {
+  UA: [['Q700001', 'Sample Defense-Minister', 'Q1', 'Minister of Defence of Ukraine', 900, 40], ['Q700002', 'Sample Successor', 'Q1', 'Minister of Defence of Ukraine', 40, null]],
+  JP: [['Q700003', 'Sample Treasurer', 'Q2', 'Minister of Finance', 300, null], ['Q700004', 'Sample Diplomat', 'Q3', 'Minister for Foreign Affairs of Japan', 300, null]],
+  US: [['Q700005', 'Sample Envoy', 'Q4', 'United States Secretary of State', 300, null]],
+};
+
 function sparql(query) {
+  if (query.includes('p:P39')) {
+    const iso = query.includes('Q639738') ? 'US' : /wdt:P297 "([A-Z]{2})"/.exec(query)?.[1];
+    return (tenures[iso] ?? []).map(([person, personLabel, post, postLabel, start, end]) => ({
+      person: b(`http://www.wikidata.org/entity/${person}`), personLabel: b(personLabel),
+      post: b(`http://www.wikidata.org/entity/${post}`), postLabel: b(postLabel),
+      start: b(`${daysAgo(start)}T00:00:00Z`), ...(end === null ? {} : { end: b(`${daysAgo(end)}T00:00:00Z`) }),
+    }));
+  }
   if (query.includes('p:P35') || query.includes('p:P6 ')) {
     const role = query.includes('p:P35') ? 'state' : 'government';
     return ['UA', 'KE', 'JP', 'FR', 'DE', 'BR', 'IN', 'SD', 'GB', 'US', 'NG', 'TR'].map((iso, i) => ({
@@ -499,6 +537,7 @@ function answer(target) {
   if (host === 'eonet.gsfc.nasa.gov') return fireNames();
   if (host === 'api.gdeltproject.org') return ['application/json', JSON.stringify(gdelt())];
   if (host === 'earthquake.usgs.gov') return ['application/json', JSON.stringify(usgs())];
+  if (host === 'www.cia.gov') return directory(target.pathname);
   if (host === 'query.wikidata.org') {
     return ['application/json', JSON.stringify({ results: { bindings: sparql(target.searchParams.get('query') ?? '') } })];
   }

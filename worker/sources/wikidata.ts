@@ -10,7 +10,8 @@ import { errorMessage, fetchJson, type FetchOptions } from '../lib/http';
 
 const ENDPOINT = 'https://query.wikidata.org/sparql';
 
-type Bindings = Array<Record<string, { value: string }>>;
+type Row = Record<string, { value: string }>;
+type Bindings = Row[];
 
 /** Wikidata rejects requests that do not carry a descriptive User-Agent. */
 async function sparql(query: string, opts: FetchOptions, timeoutMs = 25_000): Promise<Bindings> {
@@ -29,7 +30,7 @@ async function sparql(query: string, opts: FetchOptions, timeoutMs = 25_000): Pr
 }
 
 /** Wikidata intermittently answers 502; one retry clears it in practice. */
-async function sparqlWithRetry(query: string, opts: FetchOptions, timeoutMs?: number): Promise<Bindings> {
+export async function sparqlWithRetry(query: string, opts: FetchOptions, timeoutMs?: number): Promise<Bindings> {
   try {
     return await sparql(query, opts, timeoutMs);
   } catch (first) {
@@ -63,6 +64,30 @@ const mkHealth = (
 });
 
 /**
+ * Whoever holds an office now, by country, out of everybody without a last day
+ * in it. Many who left long ago are recorded without one. Wikidata marks the
+ * present holder as the one to go by, and nobody dead can be that. With no such
+ * mark it is whoever came last.
+ */
+export function inOffice(rows: readonly Row[]): Row[] {
+  const by = new Map<string, Row[]>();
+  for (const r of rows) {
+    const [iso2, name, rank] = [r.iso?.value ?? '', r.personLabel?.value ?? '', r.rank?.value ?? ''];
+    // A person without an English name comes as a number, which is worse than nothing.
+    if (!/^[A-Z]{2}$/.test(iso2) || !name || /^Q\d+$/.test(name) || !r.person || r.died || rank.endsWith('DeprecatedRank')) continue;
+    by.set(iso2, [...(by.get(iso2) ?? []), r]);
+  }
+  const start = (r: Row) => r.start?.value ?? '';
+  return [...by.values()].flatMap((all) => {
+    const marked = all.filter((r) => r.rank?.value.endsWith('PreferredRank'));
+    const newest = all.reduce((last, r) => (start(r) > last ? start(r) : last), '');
+    // Some offices are held by two or three at once, who are then all marked.
+    const now = (marked.length ? marked : all.filter((r) => start(r) === newest)).sort((a, b) => start(b).localeCompare(start(a)));
+    return now.filter((r, i) => now.findIndex((o) => o.person!.value === r.person!.value) === i);
+  });
+}
+
+/**
  * Current heads of state and heads of government.
  *
  * Two queries rather than one UNION: combined they take around 40 seconds and
@@ -86,25 +111,20 @@ export async function fetchLeaders(opts: FetchOptions = {}): Promise<Fetched<Lea
       ['P6', 'Head of government'],
     ] as const) {
       const rows = await sparqlWithRetry(`
-        SELECT ?iso ?person ?personLabel ?start WHERE {
+        SELECT ?iso ?person ?personLabel ?start ?rank ?died WHERE {
           ?country wdt:P297 ?iso ; p:${prop} ?st .
-          ?st ps:${prop} ?person .
+          ?st ps:${prop} ?person ; wikibase:rank ?rank .
           FILTER NOT EXISTS { ?st pq:P582 ?end }
           OPTIONAL { ?st pq:P580 ?start }
-          SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
+          OPTIONAL { ?person wdt:P570 ?died }
+          SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul" }
         }
       `, opts);
-      for (const r of rows) {
-        const iso2 = r.iso?.value;
-        const name = r.personLabel?.value;
-        const entity = r.person?.value;
-        if (!iso2 || !/^[A-Z]{2}$/.test(iso2) || !name || !entity) continue;
-        // An unresolved label comes back as the bare Q-id; showing that to a
-        // reader is worse than showing nothing.
-        if (/^Q\d+$/.test(name)) continue;
-        const qid = entity.split('/').pop() ?? '';
+      for (const r of inOffice(rows)) {
+        const name = r.personLabel!.value;
+        const qid = r.person!.value.split('/').pop() ?? '';
         leaders.push({
-          countryIso2: iso2,
+          countryIso2: r.iso!.value,
           position: role,
           name,
           since: r.start?.value?.slice(0, 10) ?? null,

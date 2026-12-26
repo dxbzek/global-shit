@@ -1,4 +1,5 @@
-import type { AppMeta, CountryDetail, Meta, Organization } from '../api';
+import { api, type AppMeta, type CountryDetail, type Meta, type Organization } from '../api';
+import type { Government } from '../../../shared/government';
 import type { Watchlist } from '../prefs';
 import { starButton } from './countries';
 import { button, el, exactTime, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
@@ -23,6 +24,14 @@ import { DEFAULT_STATE, toSearch } from '../state';
 /** Stories shown before "Show all", so the sections below stay within reach. */
 const STORIES_SHOWN = 8;
 const MEMBERSHIPS_SHOWN = 8;
+/** Of a government's thirty or so. The first are those who stand in for its head and the great offices. */
+const MEMBERS_SHOWN = 6;
+/** A list from before this has most likely lost some of those in it, and after two years many. */
+const OLD_LIST_MS = 300 * 86_400_000;
+const VERY_OLD_LIST_MS = 730 * 86_400_000;
+/** A government nobody asked for before takes some seconds to fetch. */
+const ASK_AGAIN_MS = 4000;
+const ASK_TIMES = 8;
 /** Evidence listed before the rest is asked for. The newest comes first. */
 const EVIDENCE_SHOWN = 3;
 
@@ -38,6 +47,9 @@ export class CountryPanel {
   private topics: readonly string[] = [];
   /** The city its news is narrowed to, by its `placeKey`, and what it is called if that is known yet. */
   private place: { key: string; name: string | null } | null = null;
+  /** Who is in the government: asked for once a page, and null where that did not work. */
+  private government: Government | null | undefined;
+  private allMembers = false;
   private list: StoryContext;
 
   constructor(
@@ -64,6 +76,9 @@ export class CountryPanel {
   open(iso2: string, name: string, place: string): void {
     this.detail = null;
     this.showAll = false;
+    this.government = undefined;
+    this.allMembers = false;
+    void this.askGovernment(iso2);
     this.sections.clear();
     this.place = null;
     this.list = { ...this.context, omitCountry: iso2 };
@@ -147,7 +162,7 @@ export class CountryPanel {
     this.section('status', [status], () => statusSection(detail));
     if (this.place && detail.place) this.place.name = detail.place.name;
     this.section('news', [this.place, detail.newsTotal, detail.topics, detail.everyTopicTotal, topics, this.showAll, filtered, detail.earlier], () => this.newsSection(detail));
-    this.section('leaders', [leaders, freshness(meta.leaders)], () => leadersSection(detail));
+    this.section('leaders', [leaders, freshness(meta.leaders), this.government, this.allMembers], () => this.leadersSection(detail));
     this.stories?.update(this.showAll ? detail.stories : detail.stories.slice(0, STORIES_SHOWN));
     this.section('conflicts', [conflicts, status.basis, freshness(meta.conflicts)], () => conflictSection(detail));
     this.section('relations', [relations, lines, freshness(meta.relations)], () => relationsSection(detail, this.context));
@@ -185,6 +200,40 @@ export class CountryPanel {
     else this.body.append(node);
     if (focused) node.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     this.sections.set(id, { key, node });
+  }
+
+  /** Beside the rest of the page, which does not wait for it. */
+  private async askGovernment(iso2: string): Promise<void> {
+    const here = () => !this.root.hidden && this.head.dataset.iso2 === iso2 && this.government === undefined;
+    let answer: Government | null = null;
+    for (let n = 0; n < ASK_TIMES; n++) {
+      answer = await api.government(iso2).catch(() => null);
+      if (!here() || !answer?.pending) break;
+      await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+      if (!here()) return;
+    }
+    if (!here()) return;
+    this.government = answer?.pending ? null : answer;
+    if (this.detail) this.update(this.detail);
+  }
+
+  private leadersSection(detail: CountryDetail): HTMLElement {
+    const { government } = this;
+    return el('section', { class: 'section' }, [
+      el('h3', { class: 'eyebrow', text: 'Leadership' }),
+      ...leaderRows(government?.leaders ?? detail.leaders),
+      metaLine(detail.meta.leaders),
+      el('h4', { class: 'eyebrow government-title' }, [
+        'Government',
+        government?.members.length ? el('span', { class: 'count num', text: String(government.members.length) }) : null,
+      ]),
+      ...(government === undefined
+        ? [skeleton(92)]
+        : governmentRows(government, this.allMembers, () => {
+            this.allMembers = true;
+            this.update(detail);
+          })),
+    ]);
   }
 
   /** What the news here is about. It opens on all of it. */
@@ -297,23 +346,58 @@ function evidenceList(evidence: CountryDetail['status']['evidence']): HTMLElemen
   return el('div', {}, [el('h4', { class: 'eyebrow', text: 'Evidence' }), list]);
 }
 
-function leadersSection(detail: CountryDetail): HTMLElement {
-  return el('section', { class: 'section' }, [
-    el('h3', { class: 'eyebrow', text: 'Leadership' }),
-    ...(detail.leaders.length
-      ? detail.leaders.map((l) =>
-          dataRow(
-            l.role,
-            [
-              el('span', { class: 'person', text: l.name }),
-              el('span', { class: 'since', text: l.since ? `since ${sinceDay(l.since)}` : 'start date not recorded', title: l.since ?? null }),
-            ],
-            l.source,
-          ),
-        )
-      : [dataRow('Leader', [noData('Wikidata has no current head of state or government for this country.')])]),
-    metaLine(detail.meta.leaders),
-  ]);
+function leaderRows(leaders: CountryDetail['leaders']): HTMLElement[] {
+  return leaders.length
+    ? leaders.map((l) =>
+        dataRow(
+          l.role,
+          [
+            el('span', { class: 'person', text: l.name }),
+            el('span', { class: 'since', text: l.since ? `since ${sinceDay(l.since)}` : 'start date not recorded', title: l.since ?? null }),
+          ],
+          l.source,
+        ),
+      )
+    : [dataRow('Leader', [noData('Neither source has a current head of state or government for this country.')])];
+}
+
+/** Everybody else in it, and how far the list is to be trusted. */
+function governmentRows(government: Government | null, all: boolean, showAll: () => void): Array<HTMLElement | null> {
+  if (!government || government.failed) return [el('p', { class: 'detail', text: 'The list of its members could not be fetched. Open the page again later.' })];
+  const { members, basis, listedOn, changed, compared, directory } = government;
+  const link = (href: string, text: string) => el('a', { class: 'cite', href, target: '_blank', rel: 'noopener noreferrer' }, [text]);
+  const wikidata = link('https://www.wikidata.org/', 'Wikidata');
+  const listing = directory ? link(directory, 'World Leaders') : null;
+  if (!members.length) {
+    return [el('p', { class: 'detail' }, listing && listedOn
+      ? ['The CIA’s ', listing, ` has a list, but it is from ${sinceDay(listedOn)}, before the present government. `, wikidata, ' has nobody new yet.']
+      : ['Neither the CIA’s World Leaders nor ', wikidata, ' has its members.'])];
+  }
+  const rest = members.length - MEMBERS_SHOWN;
+  const shown = all || rest < 3 ? members : members.slice(0, MEMBERS_SHOWN);
+  const age = basis === 'listed' && listedOn ? Date.now() - Date.parse(listedOn) : 0;
+  return [
+    age > OLD_LIST_MS ? el('p', { class: 'reason', text: `This list is from ${sinceDay(listedOn!)}. ${age > VERY_OLD_LIST_MS ? 'Many' : 'Some'} of these people may have left since.` }) : null,
+    el('ul', { class: 'members' }, shown.map((m) => el('li', {}, [
+      el('span', { class: 'member-name' }, [
+        m.name,
+        m.since ? el('span', { class: 'since', text: `since ${sinceDay(m.since)}` }) : null,
+      ]),
+      el('span', { class: 'member-role', text: m.role }),
+    ]))),
+    shown.length < members.length ? button({ class: 'chip show-all', 'data-key': 'members' }, [`Show all ${members.length}`], showAll) : null,
+    el('p', { class: 'detail members-from' }, basis === 'listed'
+      ? [
+          'From the CIA’s ', listing, `, as it was on ${sinceDay(listedOn!)}.`,
+          ...(changed
+            ? [` ${changed === 1 ? 'One change' : `${changed} changes`} since then ${changed === 1 ? 'is' : 'are'} from `, wikidata, '.']
+            : compared ? [' ', wikidata, ' has no change since then.'] : []),
+        ]
+      : [
+          'From ', wikidata, ', which may not have everybody. ',
+          ...(listing && listedOn ? ['The CIA’s ', listing, ` still has the government before, of ${sinceDay(listedOn)}.`] : []),
+        ]),
+  ];
 }
 
 /** "20 May 2019", or only the year when that is all the source has. */

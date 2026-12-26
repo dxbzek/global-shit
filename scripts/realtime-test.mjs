@@ -310,6 +310,33 @@ check('an older report is kept for a page that would be empty, and not counted a
   nauru?.earlier.map((e) => `${e.publishedAt.slice(0, 10)} ${e.title}`).join());
 check('nor kept for one that has plenty', (await get('/api/country/UA')).earlier.length === 0);
 
+// --- who is in the government ---------------------------------------------------
+
+const governing = (iso2) => until(async () => {
+  const g = await get(`/api/government/${iso2}`);
+  return g.pending ? null : g;
+}, 30_000);
+const rada = await governing('UA');
+const defends = rada?.members.find((m) => m.role === 'Minister of Defense');
+check("a government is the CIA's list, in whole words, without the posts nobody has", rada?.basis === 'listed' && rada.members.length === 11
+  && rada.members[0].role === 'Deputy Prime Minister' && rada.members[0].name === 'Sample Deputy', JSON.stringify(rada?.members[0]));
+check('with whoever took over since by Wikidata', defends?.name === 'Sample Successor' && defends.url?.endsWith('Q700002') && rada.changed === 1, JSON.stringify(defends));
+const diet = await governing('JP');
+check('a list from before the present leader is not shown as the government', diet?.basis === 'recent' && Boolean(diet.listedOn)
+  && diet.members.map((m) => `${m.role}: ${m.name}`).join() === 'Minister for Foreign Affairs: Sample Diplomat,Minister of Finance: Sample Treasurer', JSON.stringify(diet?.members));
+const abroad = await governing('US');
+check('a country the directory has not is by Wikidata alone', abroad?.basis === 'recent' && abroad.directory === null && abroad.members.length === 1);
+const elected = await governing('KE');
+check('a leader the directory has later than Wikidata is the one shown, here and on the country',
+  elected?.leaders.map((l) => l.name).join() === 'Newly Elected,Newly Elected' && (await get('/api/country/KE')).leaders.every((l) => l.name === 'Newly Elected' && l.source.source.includes('CIA')),
+  JSON.stringify(elected?.leaders));
+await post('/fail', { host: 'www.cia.gov', status: 503 });
+// One that is neither in the news nor early in the alphabet has not been asked for yet.
+const unread = await governing('KZ');
+check('and where the directory could not be read, that is said', unread?.failed === true && !unread.members.length, JSON.stringify(unread));
+await post('/fail', { host: 'www.cia.gov', status: 0 });
+check('no such country is not found', (await fetch(`${APP}/api/government/XX`)).status === 404);
+
 // --- an earthquake ----------------------------------------------------------
 
 at = Date.now();

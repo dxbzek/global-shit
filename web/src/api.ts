@@ -15,6 +15,7 @@ import type {
   SourceSummary,
   StoryView,
 } from '../../shared/live';
+import type { Government } from '../../shared/government';
 import type { HazardIndex } from '../../shared/hazards';
 import type { WeatherIndex } from '../../shared/weather';
 
@@ -195,6 +196,7 @@ export const api = {
   cities: (query: string) => get<CitiesResponse>(`/api/cities${query ? `?${query}` : ''}`),
   countries: () => get<{ revision: number; countries: CountryRow[]; meta: Meta }>('/api/countries'),
   country: (iso2: string, query = '') => surely<CountryDetail>(`/api/country/${iso2}?${query}`),
+  government: (iso2: string) => get<Government>(`/api/government/${iso2}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
   quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
   hazards: () => get<HazardIndex>('/api/hazards'),

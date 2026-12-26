@@ -378,8 +378,8 @@ async function atDesk(browser) {
       must((await page.locator('#country .reason').first().innerText()).length > 20, 'the status gives no reason');
       must((await page.locator('#country .row .k', { hasText: /Head of/ }).count()) > 0, 'no leaders');
       must((await page.locator('#country .cite').count()) >= 2, 'facts without sources');
-      const skeletons = await page.locator('#country .skeleton').count();
-      must(skeletons === 0, `${skeletons} placeholders left`);
+      // The government may have to be asked for first.
+      await page.waitForFunction(() => !document.querySelector('#country .skeleton'), null, { timeout: 40_000 });
       return (await page.locator('.status-label').innerText()).trim();
     });
   }
@@ -482,6 +482,31 @@ async function atDesk(browser) {
     await page.keyboard.press('c');
     await lacks(page, 'q=election');
   });
+
+  // The samples are of the test's own making.
+  if (FIXTURE) {
+    await check('a country shows who is in its government, and where that is from', async () => {
+      const go = async (iso2) => {
+        await page.goto(`${BASE}/?c=${iso2}`);
+        await page.locator('#country .members-from').waitFor();
+      };
+      await go('UA');
+      const members = page.locator('#country .members li');
+      must((await members.count()) === 6, `${await members.count()} at first`);
+      must((await members.first().innerText()).replace(/\s+/g, ' ') === 'Sample Deputy Deputy Prime Minister', await members.first().innerText());
+      await page.locator('#country .chip', { hasText: 'Show all 11' }).click();
+      must((await members.count()) === 11, `${await members.count()} after asking for all`);
+      must((await members.filter({ hasText: 'Minister of Defense' }).innerText()).startsWith('Sample Successor'), 'the new minister is not there');
+      const from = await page.locator('#country .members-from').innerText();
+      must(/World Leaders, as it was on .+\. One change since then is from Wikidata\./.test(from), from);
+      must((await page.locator('#country .section:has(.members) .reason').count()) === 0, 'a recent list is called old');
+      await go('FR');
+      must((await page.locator('#country .section:has(.members) .reason').innerText()).includes('may have left since'), 'an old list is not called old');
+      await go('JP');
+      must((await page.locator('#country .members-from').innerText()).includes('still has the government before'), 'nothing says why the list is short');
+      return from;
+    });
+  }
 
   await check('a country opens on its news, with its topics to choose from', async () => {
     await page.goto(`${BASE}/?c=BR`);
@@ -728,7 +753,8 @@ async function atDesk(browser) {
       slider.value = String(now * slider.max + 30 * 60);
       for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
     });
-    await until(/^forecast, in (29|30|31|32) hours/);
+    // There is a picture every three hours, and the nearest is shown.
+    await until(/^forecast, in (2[7-9]|3[0-3]) hours/);
     await page.locator('.weather-score').click();
     const panel = await page.locator('.weather-panel').innerText();
     must(/How past ones came true/.test(panel) && /forecasts made (a day|2 days) before/.test(panel) && /Global Forecast System/.test(panel) && !/Not a forecast/.test(panel), `its score says "${panel}"`);
@@ -743,7 +769,7 @@ async function atDesk(browser) {
     await page.locator('.storm-name', { hasText: 'Sample' }).click();
     await page.waitForFunction(() => /Forecast to be here/.test(document.querySelector('.storm-card')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {});
     const card = await page.locator('.storm-card').innerText();
-    must(/Forecast to be here in (29|30|31|32) hours/.test(card) && !/km\/h/.test(card), `the storm says "${card}"`);
+    must(/Forecast to be here in (2[7-9]|3[0-3]) hours/.test(card) && !/km\/h/.test(card), `the storm says "${card}"`);
     await page.locator('.weather-latest').click();
     await until(/^latest/);
     await page.waitForFunction(() => /km\/h/.test(document.querySelector('.storm-card')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => must(false, 'the storm did not come back to now'));

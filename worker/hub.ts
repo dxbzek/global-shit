@@ -3,6 +3,7 @@ import type { Cached, Leader, NewsItem, PriceQuote, Relation, SourceHealth } fro
 import type { DeltaMessage, Discussion, EarlierReport, Language, LiveMessage, Quake, SourceSummary } from '../shared/live';
 import type { Env } from './env';
 import { Alerts } from './alerts';
+import { Governments } from './government';
 import { paceFor } from './pace';
 import { HubStore, hourOf } from './store';
 import { buildRollup, diffRollups, type ConflictBlock, type Rollup } from './rollup';
@@ -113,7 +114,7 @@ const REFERENCE = {
   prices: { every: 3600, from: 'datahub' },
   discussions: { every: 15 * 60, from: 'lemmy.world' },
   conflicts: { every: 6 * 3600, from: 'ucdp' },
-  leaders: { every: 12 * 3600, from: 'wikidata' },
+  leaders: { every: 12 * 3600, from: 'wikidata, those in office' },
   relations: { every: 12 * 3600, from: 'wikidata' },
 } as const;
 type ReferenceId = keyof typeof REFERENCE;
@@ -212,6 +213,7 @@ export class PulseHub extends DurableObject<Env> {
   private discussions: Cached<Discussion[]> | null;
   private readonly translation: Translation;
   private readonly alerts: Alerts;
+  private readonly governments: Governments;
   private translating = false;
   /** Something is held that is not stored yet. The end of the sweep stores it. */
   private heldMore = false;
@@ -240,6 +242,7 @@ export class PulseHub extends DurableObject<Env> {
       waiting: [], done: {}, day: '', neurons: 0, failures: 0, restUntil: 0, health: null,
     };
     this.alerts = new Alerts(this.store, env, this.scale());
+    this.governments = new Governments(this.store, { bridge: env.FETCH_BRIDGE }, this.scale());
 
     // A feed removed from the registry must not keep reporting its last
     // failure forever, which reads as a broken app rather than a shorter list.
@@ -305,6 +308,11 @@ export class PulseHub extends DurableObject<Env> {
       return json({ ok: true, checkedAt: this.meta.checkedAt, counts: this.rollup.counts });
     }
     if (path === '/api/alerts') return this.answerAlerts(request, url.origin);
+    if (path.startsWith('/api/government/')) {
+      const iso2 = path.slice(-2).toUpperCase();
+      const answer = await this.governments.of(iso2, this.leadersOf(iso2), (work) => this.ctx.waitUntil(work));
+      return answer ? json(answer) : json({ error: 'not found' }, 404);
+    }
     return respond(path, url, this.snapshot(), this.env);
   }
 
@@ -457,6 +465,18 @@ export class PulseHub extends DurableObject<Env> {
     }
     this.ctx.waitUntil(this.refreshReference());
     this.ctx.waitUntil(this.translateWaiting());
+    // The countries most in the news first.
+    if (this.leaders) this.ctx.waitUntil(this.governments.next(() => this.byNews(), (iso2) => this.leadersOf(iso2)));
+  }
+
+  private leadersOf(iso2: string): Leader[] {
+    return (this.leaders?.data ?? []).filter((l) => l.countryIso2 === iso2);
+  }
+
+  private byNews(): string[] {
+    const named = new Map<string, number>();
+    for (const story of this.rollup.stories) for (const c of story.countries) named.set(c, (named.get(c) ?? 0) + 1);
+    return [...named].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   }
 
   private async sendAlerts(): Promise<void> {
@@ -1025,6 +1045,7 @@ export class PulseHub extends DurableObject<Env> {
       watching: this.ctx.getWebSockets().length,
       nextCheckAt: this.nextSweepAt ? new Date(this.nextSweepAt).toISOString() : null,
       leaders: this.leaders,
+      leadersOf: (iso2) => this.governments.leadersOf(iso2, this.leadersOf(iso2)),
       relations: this.relations,
       conflicts: this.conflicts,
       prices: this.prices,

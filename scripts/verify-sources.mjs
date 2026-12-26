@@ -337,6 +337,22 @@ const SOURCES = [
 
   // ---- Leaders and alliances --------------------------------------------
   {
+    id: 'cia-world-leaders',
+    name: 'CIA World Leaders (members of governments)',
+    required: true,
+    doc: 'https://www.cia.gov/resources/world-leaders/',
+    async run() {
+      const res = await fetchThrottled('https://www.cia.gov/resources/world-leaders/foreign-governments/france/');
+      expect(res.ok, `HTTP ${res.status}`);
+      const text = await res.text();
+      const [, on] = /Last Updated<\/b>:?\s*<span>\s*([\d/]+)/.exec(text) ?? [];
+      const posts = [...text.matchAll(/<h4[^>]*>(.*?)<\/h4>\s*<p[^>]*>(.*?)<\/p>/gs)];
+      expect(on, 'the page does not say what day it is from');
+      expect(posts.length > 10, `only ${posts.length} posts on it`);
+      return { count: posts.length, note: `France, as it was on ${on}`, sample: { role: posts[0][1], name: posts[0][2].replace(/<[^>]+>/g, '') } };
+    },
+  },
+  {
     id: 'wikidata-leaders',
     name: 'Wikidata SPARQL (current office holders)',
     required: true,

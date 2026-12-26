@@ -1,3 +1,4 @@
+import type { LeaderView } from '../shared/government';
 import type { Cached, ConflictRecord, Leader, PriceQuote, Relation, SourceHealth } from './types';
 import {
   compareStories,
@@ -76,6 +77,8 @@ export interface Snapshot {
   watching: number;
   nextCheckAt: string | null;
   leaders: Cached<Leader[]> | null;
+  /** The same for one country, put right by the CIA's directory where that is newer. */
+  leadersOf: (iso2: string) => LeaderView[];
   relations: Cached<Relation[]> | null;
   conflicts: Cached<ConflictBlock> | null;
   prices: Cached<PriceQuote[]> | null;
@@ -341,7 +344,7 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
   if (!country) return notFound();
 
   const q = parseQuery(url);
-  const leaders = (s.leaders?.data ?? []).filter((l) => l.countryIso2 === iso2);
+  const leaders = s.leadersOf(iso2);
   const relation = (s.relations?.data ?? []).find((r) => r.countryIso2 === iso2) ?? null;
   const conflict: ConflictRecord | null = s.conflicts?.data.byCountry.find((r) => r.countryIso2 === iso2) ?? null;
   const status = s.rollup.statusDetail.get(iso2) ?? null;
@@ -352,7 +355,7 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
 
   const confidence = scoreCountry({
     hasLeader: leaders.length > 0,
-    leaderSource: leaders[0]?.provenance.source ?? null,
+    leaderSource: leaders[0]?.source.source ?? null,
     statusBasis: status?.basis ?? 'none',
     statusReason: status?.reason ?? 'No conflict dataset row and no confirmed conflict reporting.',
     storyCount: mine.length,
@@ -421,7 +424,7 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
       centroid: country.centroid,
       bbox: country.bbox,
     },
-    leaders: leaders.map((l) => ({ role: l.position, name: l.name, since: l.since, source: l.provenance })),
+    leaders,
     status: status
       ? {
           status: status.status,

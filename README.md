@@ -458,12 +458,44 @@ about every twelve hours, and what they saw takes some three more to arrive.
 
 ### Leaders
 
-Heads of state and government come from Wikidata, excluding any statement with
-an end date, so a former holder never shows as current. The **role is taken
+Heads of state and government come from Wikidata. Statements with an end date are
+left out, and so is anybody who has died: many who left long ago are recorded
+without a last day, and going by that alone Luxembourg had eighteen heads of
+government. Of the rest the one Wikidata marks as the present holder counts, and
+where it marks nobody, whoever came last. The **role is taken
 from the property used** (P35 head of state, P6 head of government) rather than
 from the country's designated-office property (P1906/P1313). Those two can
 disagree — for Iran, P1906 reads "President of Iran" while the head-of-state
 statement names the Supreme Leader — and the property cannot mismatch.
+
+Wikidata still has the person before where nobody has put in a change, and now and
+then a prank. So the leaders are held against the directory below, and **the newer
+of the two is believed**: the directory about anybody who would have been in office
+on the day its list is from, and Wikidata about whoever came after. The row names
+the source it is from.
+
+### Government
+
+Below its leaders a country's page has the other members of its government:
+deputies, ministers, and whom the directory counts with them, such as the governor of
+the central bank. It does not have members of parliament.
+
+- **The list is the CIA's.** [World Leaders](https://www.cia.gov/resources/world-leaders/)
+  is its directory of the governments of other countries. It is in the public domain,
+  has every post, and says of each country what day its list is from. Some are from
+  this month, and some are years old.
+- **Wikidata says what has changed since.** It has most changes within days but not
+  every post, so it only ever takes somebody off the list or puts their successor
+  there. It adds no posts.
+- **A list from before the present head of government is not shown**, as it is another
+  government's. Then the page has only those Wikidata says took office since, and
+  says that this may not be everybody.
+- **The United States is not in the directory**, being the one country that is not
+  foreign to it. Its cabinet is by Wikidata alone.
+
+The page gives the day of the list and how many changes came after it, and a list of
+more than ten months is said to be old. `worker/lib/government.ts` has the rules, and
+`npm run test:government` checks them.
 
 ### Alliances
 
@@ -697,6 +729,11 @@ only; no transcripts and no claims are taken from video.
 separately: combined they take ~40s and risk Wikidata's 60s timeout, while each
 half returns in 3–9s.
 
+**Governments** — the CIA's [World Leaders](https://www.cia.gov/resources/world-leaders/),
+a page for each country, and Wikidata for the changes since. The directory's
+robots.txt asks for ten seconds between two pages. The hub keeps to that, asks for one
+country every minute and a half at most, and comes back to each after a day and a half.
+
 **Conflicts** — UCDP (now requires a token), optionally ACLED.
 
 **Translation** — [Workers AI](https://developers.cloudflare.com/workers-ai/),
@@ -876,6 +913,13 @@ npm run test:fires
 
 Holds up made-up sightings against the rules for [which fires](#which-fires) are
 shown, where they are said to be and what they are called.
+
+```bash
+npm run test:government
+```
+
+Puts leaders and [governments](#government) together from made-up pages of both
+sources, each of which is behind the other in some of them.
 
 ```bash
 npm run test:map
@@ -1151,6 +1195,9 @@ hand-authored.
   is looking, and light rain, snow and drizzle are often missed. The forecast is one
   model's, up to ten hours after it was begun, and gives no warnings. For those there
   is your weather service. Nobody should go to sea by it.
+- **A list of a government can be behind.** One change in several may reach neither
+  source for weeks, mostly in small countries, and names from other scripts are
+  spelled as each source spells them. The page says what day a list is from.
 - **Wikidata completeness varies.** The African Union returns 54 of 55 members.
   The app shows what the source holds and links to it rather than patching
   gaps from memory.
