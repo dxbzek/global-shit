@@ -11,7 +11,6 @@ import type {
   EarlierReport,
   LiveMessage,
   Place,
-  PulseSlice,
   Quake,
   SourceSummary,
   StoryView,
@@ -19,7 +18,7 @@ import type {
 import type { HazardIndex } from '../../shared/hazards';
 import type { WeatherIndex } from '../../shared/weather';
 
-export type { Band, Citation, CountryLive, Counts, DeltaMessage, Discussion, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
+export type { Band, Citation, CountryLive, Counts, DeltaMessage, Discussion, Place, Quake, SourceSummary, StoryView } from '../../shared/live';
 
 export interface Meta {
   updatedAt: string | null;
@@ -135,7 +134,6 @@ export interface FeedResponse {
   stories: StoryView[];
   total: number;
   counts: Counts;
-  pulse: PulseSlice[];
   discussions: Discussion[];
   meta: Meta;
 }

@@ -262,31 +262,6 @@
 .storm[data-left] .storm-card { right: -13px; left: auto; }
 .storm[data-up] .storm-card { top: auto; bottom: 20px; }
 
-/* --- the last 24 hours --------------------------------------------------- */
-
-.pulse-caption {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 4px;
-  font-size: 11px;
-  color: var(--ink-faint);
-}
-.pulse-readout { color: var(--ink-dim); }
-.pulse-bars { display: flex; align-items: flex-end; height: 34px; border-bottom: 1px solid var(--rule-strong); }
-.pulse-bars i { display: flex; flex: 1; align-items: flex-end; height: 100%; padding: 0 1.5px; }
-.pulse-bars i::before {
-  content: '';
-  flex: 1;
-  height: max(2px, calc(var(--h) * 100%));
-  background: var(--ink-faint);
-  transition: height var(--t-slow) var(--ease-out);
-}
-.pulse-bars i[data-empty]::before { visibility: hidden; }
-.pulse-bars i:last-child::before { background: var(--ink); }
-.pulse-bars i[data-on]::before { background: var(--ink); }
-.pulse-axis { display: flex; justify-content: space-between; margin-top: 3px; font-size: 10.5px; color: var(--ink-faint); }
-
 /* --- countries ----------------------------------------------------------- */
 
 /* The key to the globe's colours, which is also a filter. */

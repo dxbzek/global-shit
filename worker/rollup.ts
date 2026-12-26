@@ -1,5 +1,5 @@
 import type { ConflictRecord, NewsItem, Provenance, Story } from './types';
-import { MATCHED_AT_HOME, placeKey, type Counts, type CountryLive, type PulseSlice, type StoryView } from '../shared/live';
+import { MATCHED_AT_HOME, placeKey, type Counts, type CountryLive, type StoryView } from '../shared/live';
 import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
@@ -28,14 +28,9 @@ export interface Rollup {
   /** Full status detail, including the rule and evidence that produced it. */
   statusDetail: Map<string, StatusResult>;
   counts: Counts;
-  pulse: PulseSlice[];
 }
 
 const HOUR = 3_600_000;
-
-/** Width of one bar in the activity strip, and how far back it reaches. */
-const SLICE_MS = HOUR / 2;
-const SLICES = 48;
 
 /**
  * When coverage of a country counts as rising: at least this many stories in
@@ -127,7 +122,6 @@ export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, 
       confirmed: views.filter((s) => s.confidence === 'confirmed').length,
       newest: newestOf(views),
     },
-    pulse: pulseOf(items, now),
   };
 }
 
@@ -141,21 +135,6 @@ function newestOf(views: StoryView[]): Counts['newest'] {
 /** Told by one paper, of its own place, and of no interest to anybody else. */
 const isLocal = (s: Story): boolean =>
   s.outletCount === 1 && (s.primary.matchedBy === MATCHED_AT_HOME || (s.primary.local === true && !s.categories.length));
-
-/** Reports per half hour over the last day, oldest first, empty slices kept. */
-function pulseOf(items: NewsItem[], now: number): PulseSlice[] {
-  // Slices are aligned to the clock, so a bar covers "14:00 to 14:30" rather
-  // than an interval that slides every time the page is refreshed.
-  const end = (Math.floor(now / SLICE_MS) + 1) * SLICE_MS;
-  const start = end - SLICES * SLICE_MS;
-  const reports = new Array<number>(SLICES).fill(0);
-  for (const item of items) {
-    if (wasSearched(item.via)) continue;
-    const at = Math.floor((Date.parse(item.publishedAt) - start) / SLICE_MS);
-    if (at >= 0 && at < SLICES) reports[at]! += 1;
-  }
-  return reports.map((n, i) => ({ at: new Date(start + i * SLICE_MS).toISOString(), reports: n }));
-}
 
 /** The leading report's own picture, or failing that another outlet's. */
 function pictureOf(s: Story): StoryView['image'] {

@@ -24,7 +24,6 @@ import { Arrivals, type Scene } from './ui/arrivals';
 import { CountriesView, storiesToday } from './ui/countries';
 import { FeedView } from './ui/feed';
 import { CountryPanel } from './ui/panel';
-import { PulseStrip } from './ui/pulse';
 import { Rounds } from './ui/rounds';
 import { Scale } from './ui/scale';
 import { installSearch } from './ui/search';
@@ -182,8 +181,6 @@ async function boot(): Promise<void> {
     if (iso2) void loadCountry(iso2);
   }, () => store.set({ place: null }, true), close);
   $('#today').textContent = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-  const pulse = new PulseStrip();
-  $('#pulse').append(pulse.root);
 
   const sheet = new Sheet(app, $('#sheet-head'));
   const showTab = installTabs(app, sheet, feed);
@@ -320,7 +317,6 @@ async function boot(): Promise<void> {
     if (change.arrived.length) feed.arrive(change.arrived);
     if (change.feed) {
       feed.renderList(model);
-      pulse.update(model.pulse);
     }
     if (change.countries && change.reloaded) finder.setCountries(model.countries.values());
     if (change.countries) {

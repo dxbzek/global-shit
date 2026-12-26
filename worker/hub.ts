@@ -886,7 +886,7 @@ export class PulseHub extends DurableObject<Env> {
       at: new Date().toISOString(),
       ...diff,
       counts: after.counts,
-      pulse: after.pulse,
+      pulse: [],
       ...extra,
     });
   }

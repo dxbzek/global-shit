@@ -183,7 +183,8 @@ function feed(url: URL, s: Snapshot): Response {
     stories: matched.slice(q.offset, q.offset + q.limit),
     total: matched.length,
     counts: s.rollup.counts,
-    pulse: s.rollup.pulse,
+    // See DeltaMessage.
+    pulse: [],
     discussions: s.discussions?.data ?? [],
     meta: newsMeta(s),
   });

@@ -467,9 +467,9 @@ for (const group of SAME_WITH_SUMMARIES) {
   check(backed.outletCount === 2, 'together they count as one beside an outlet that is known');
 
   const small = ['Harbour reopens in Peru', 'Teachers march in Lima, Peru', 'Peru signs lithium contract', 'Peru museum recovers stolen mask'];
-  const row = (via) => { const { countries, pulse } = buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null); return { rising: countries.get('PE').rising, reports: pulse.reduce((sum, p) => sum + p.reports, 0) }; };
-  check(row('bbc-world').rising && row('bbc-world').reports === 4, 'four stories within the hour are a rise');
-  check(!row('gdelt-doc').rising && row('gdelt-doc').reports === 0, 'four that a search found within the hour are not');
+  const rising = (via) => buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null).countries.get('PE').rising;
+  check(rising('bbc-world'), 'four stories within the hour are a rise');
+  check(!rising('gdelt-doc'), 'four that a search found within the hour are not');
 }
 
 // What a national paper says without naming its own country, and what is kept of sport.

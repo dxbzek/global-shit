@@ -54,7 +54,6 @@ check('earthquakes are loaded', filled.quakes > 0, `${filled.quakes}`);
 const feed = await get('/api/feed?limit=300&since=168');
 check('stories carry an arrival time and outlet domains',
   feed.stories.every((s) => s.addedAt && s.citations.every((c) => c.domain)));
-check('the activity strip covers 24 hours', feed.pulse.length === 48 && feed.pulse.some((p) => p.reports > 0));
 const cacheHeader = (await fetch(`${APP}/api/feed`)).headers.get('cache-control');
 check('live data is never cached', cacheHeader === 'no-store', cacheHeader);
 

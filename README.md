@@ -90,8 +90,8 @@ written from memory, and anything a source does not provide reads **No data**.
   can be removed on its own, and all are in the URL, so any view can be shared.
   A source type with nothing in the time range is not offered until it has.
 - **Room for the globe.** The buttons on its edges hide the column beside them,
-  and the one under the zoom hides both, and the chart below. It is remembered. Opening a country
-  brings the right one back until the country is closed.
+  and the one under the zoom hides both. It is remembered. Opening a country brings
+  the right one back until the country is closed.
 - **On a phone** the panels become one sheet you drag over the globe.
 
 Keys: `/` search, `Esc` close, `c` clear filters, arrows move the globe, `+` `-`
@@ -646,7 +646,7 @@ Best-effort: GDELT rate-limits hard and reports some errors as plain text with
 HTTP 200, so a failure degrades coverage and is reported in `/api/health`
 rather than breaking a refresh.
 GDELT gives the time it found a report, not when it was published, so what it
-finds never counts towards the activity chart or towards a country "rising".
+finds never counts towards a country "rising".
 Once an hour it is also asked, by name, about places with no paper to read:
 Pitcairn, Saint-Barthélemy, Norfolk Island, Tuvalu and a few more. If
 the outlet's own feed lists the same article, that copy takes over, with its

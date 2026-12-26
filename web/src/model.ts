@@ -1,6 +1,6 @@
 import type { AppState } from './state';
 import { storyFilter, toApiQuery } from './state';
-import { api, type CountryRow, type Counts, type DeltaMessage, type Discussion, type Place, type PulseSlice, type Quake, type StoryView } from './api';
+import { api, type CountryRow, type Counts, type DeltaMessage, type Discussion, type Place, type Quake, type StoryView } from './api';
 import { compareStories, matchesFilter, matchesInCity, PLACE_HOURS, placeKey } from '../../shared/live';
 import { now } from './clock';
 
@@ -54,7 +54,6 @@ export class Model {
   stories: StoryView[] = [];
   total = 0;
   counts: Counts | null = null;
-  pulse: PulseSlice[] = [];
   countries = new Map<string, CountryRow>();
   quakes: Quake[] = [];
   discussions: Discussion[] = [];
@@ -112,7 +111,6 @@ export class Model {
         this.stories = feed.stories;
         this.total = feed.total;
         this.counts = feed.counts;
-        this.pulse = feed.pulse;
         this.discussions = feed.discussions ?? [];
         this.checkedAt = feed.meta.updatedAt;
       }
@@ -203,7 +201,6 @@ export class Model {
     }
     this.revision = delta.revision;
     this.counts = delta.counts;
-    this.pulse = delta.pulse;
     if (delta.quakes) this.quakes = delta.quakes;
     if (delta.discussions) this.discussions = delta.discussions;
 

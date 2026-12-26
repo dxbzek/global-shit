@@ -134,13 +134,6 @@ export interface Discussion {
   postedAt: string;
 }
 
-/** Reports published in one slice of the last 24 hours. */
-export interface PulseSlice {
-  /** ISO 8601 start of the slice. */
-  at: string;
-  reports: number;
-}
-
 export interface CountryLive {
   iso2: string;
   status: StatusId;
@@ -203,7 +196,8 @@ export interface DeltaMessage {
   /** Only the countries whose status or counts moved. */
   countries: CountryLive[];
   counts: Counts;
-  pulse: PulseSlice[];
+  /** There was a chart of this once. Pages opened before it went still ask how long it is. */
+  pulse: [];
   /** The full current list, present only when it changed. */
   quakes?: Quake[];
   /** The full current list, present only when it changed. */

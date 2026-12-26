@@ -631,7 +631,7 @@ async function atDesk(browser) {
     must((await page.locator('#countries').isVisible()) && (await page.locator('#latest').isVisible()), 'f twice did not bring both back');
     await page.locator('#whole-window').click();
     must((await wide()) === all, `the globe is ${await wide()} of ${all} wide`);
-    must(!(await page.locator('#pulse').isVisible()) && (await page.locator('#credits').isVisible()), 'the chart goes and the credits stay');
+    must(await page.locator('#credits').isVisible(), 'the credits are gone');
     await page.waitForTimeout(700);
     must((await page.locator('#globe canvas').first().evaluate((n) => n.getBoundingClientRect().width)) === all, 'the globe is not drawn as wide as its frame');
     await shot('only-globe');
