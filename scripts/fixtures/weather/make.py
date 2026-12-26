@@ -1,14 +1,18 @@
 """Makes the sample weather the tests run on, in the shape NOAA publishes it.
 
-    pip install h5py numpy
+    pip install h5py numpy eccodes
     python scripts/fixtures/weather/make.py
 
 Two moments of a made-up sky: a cyclone north-east of the Philippines and a
 band of rain over France, both a little further on in the second. Everything
 else is dry. The files are the full size of the real ones, 18000 by 6501, but
 being nearly all zeros they pack into a few kilobytes. They are kept packed.
+
+The forecast is for some hours on, by when both have moved further, as fields of NOAA's
+global model: how hard it rains, and how cold a satellite would find each place.
 """
 import gzip, io, os
+import eccodes
 import h5py
 import numpy as np
 
@@ -61,3 +65,24 @@ for later in (0, 1):
     save(f'clouds-{later}.nc.gz', lambda f: clouds(f, later))
 # The first again, with everything north of 30 seen too badly to tell.
 save('unseen.nc.gz', lambda f: rain(f, 0, low=30))
+
+def ahead(name, values):
+    """One GRIB message, packed the way NOAA packs its own."""
+    h = eccodes.codes_grib_new_from_samples('regular_ll_sfc_grib2')
+    for key, value in dict(Ni=1440, Nj=721, latitudeOfFirstGridPointInDegrees=90, longitudeOfFirstGridPointInDegrees=0,
+                           latitudeOfLastGridPointInDegrees=-90, longitudeOfLastGridPointInDegrees=359.75,
+                           iDirectionIncrementInDegrees=0.25, jDirectionIncrementInDegrees=0.25).items():
+        eccodes.codes_set(h, key, value)
+    eccodes.codes_set(h, 'packingType', 'grid_complex_spatial_differencing')
+    eccodes.codes_set(h, 'orderOfSpatialDifferencing', 2)
+    eccodes.codes_set(h, 'bitsPerValue', 12)
+    eccodes.codes_set_values(h, values.ravel())
+    raw = eccodes.codes_get_message(h)
+    with open(os.path.join(HERE, name), 'wb') as out, gzip.GzipFile(filename='', fileobj=out, mode='wb', compresslevel=9, mtime=0) as z:
+        z.write(raw)
+    print(name, os.path.getsize(os.path.join(HERE, name)) // 1024, 'KB')
+
+lon, lat = np.meshgrid((np.arange(1440) * 0.25 + 180) % 360 - 180, 90 - np.arange(721) * 0.25)
+wet, high = sky(lon, lat, 2)
+ahead('ahead-rain.grb.gz', wet / 3600)
+ahead('ahead-clouds.grb.gz', 288 - 88 * high)

@@ -685,13 +685,73 @@ async function atDesk(browser) {
     await page.locator('.weather-play').click();
     await page.locator('.weather-play[aria-label="Pause"]').waitFor();
     await page.waitForFunction((was) => Number(document.querySelector('.weather-slider').value) > was, middle, { timeout: 15_000 });
-    await page.waitForFunction(() => /^latest/.test(document.querySelector('.weather-age').textContent), null, { timeout: 30_000 });
+    // Past the end, back to the start, and so to now.
+    await page.waitForFunction(() => /^latest/.test(document.querySelector('.weather-age').textContent), null, { timeout: 60_000 });
     await page.locator('.weather-play[aria-label="Pause"]').click();
     if (await page.locator('.weather-latest').isVisible()) await page.locator('.weather-latest').click();
     await page.reload();
     await page.locator('.weather-score').waitFor({ timeout: 30_000 });
     await page.locator('#weather-toggle').click();
     must(await page.locator('.weather').isHidden() && (await page.locator('.storm-name').count()) === 1, 'it did not go away, or took the storm with it');
+  });
+
+  if (FIXTURE) await check('the weather goes on into the forecast, which is told apart from what was seen', async () => {
+    // It comes last, once the day behind is filled.
+    for (let tries = 0; ; tries += 1) {
+      if ((await (await fetch(`${BASE}/api/weather`)).json()).ahead) break;
+      must(tries < 90, 'there is no forecast');
+      await page.waitForTimeout(1000);
+    }
+    await page.goto(`${BASE}/?c=PH`);
+    await page.locator('#weather-toggle').click();
+    await page.locator('.weather-score').waitFor({ timeout: 30_000 });
+    const says = async () => (await page.locator('.weather-age').innerText()).trim();
+    const until = (what) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('.weather-age').textContent) && !document.querySelector('.weather-score').hidden, what.source, { timeout: 30_000 });
+    must(/^latest/.test(await says()), `it starts at "${await says()}"`);
+    must((await page.locator('.weather-now').innerText()) === 'Now' && (await page.locator('.weather-latest').isHidden()), 'it is not marked where now is');
+    const [now, line, thumb] = await page.evaluate(() => {
+      const slider = document.querySelector('.weather-slider');
+      const box = slider.getBoundingClientRect();
+      return [document.querySelector('.weather-now').getBoundingClientRect().left, box.width, box.left + 6 + (box.width - 12) * (slider.value / slider.max)];
+    });
+    must(Math.abs(now - thumb) < 4, `the mark for now is at ${now} and the handle at ${thumb} of ${line}`);
+    await page.locator('.weather-slider').focus();
+    await page.keyboard.press('ArrowRight');
+    await until(/^forecast, (for now|in 1 hour)/);
+    await page.keyboard.press('End');
+    await until(/^forecast, in (2½|3|3½) days/);
+    // The words come at once, the picture once it is here.
+    await page.locator('.storm-name').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => must(false, 'the storm is still there days after its forecast ends'));
+    // A day and a half on, where the forecast has the storm further west.
+    await page.locator('.weather-slider').evaluate((slider) => {
+      const now = Number(getComputedStyle(slider).getPropertyValue('--turn').replace('%', '')) / 100;
+      slider.value = String(now * slider.max + 30 * 60);
+      for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
+    });
+    await until(/^forecast, in (29|30|31|32) hours/);
+    await page.locator('.weather-score').click();
+    const panel = await page.locator('.weather-panel').innerText();
+    must(/How past ones came true/.test(panel) && /forecasts made (a day|2 days) before/.test(panel) && /Global Forecast System/.test(panel) && !/Not a forecast/.test(panel), `its score says "${panel}"`);
+    const points = await page.locator('.weather-panel .pts').allInnerTexts();
+    must(points.reduce((n, p) => n + parseInt(p, 10), 0) === Number(await page.locator('.weather-panel .score').innerText()), `the parts are ${points.join()}`);
+    await shot('forecast');
+    await page.keyboard.press('Escape');
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('#zoom-out').click();
+      await page.waitForTimeout(300);
+    }
+    await page.locator('.storm-name', { hasText: 'Sample' }).click();
+    await page.waitForFunction(() => /Forecast to be here/.test(document.querySelector('.storm-card')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => {});
+    const card = await page.locator('.storm-card').innerText();
+    must(/Forecast to be here in (29|30|31|32) hours/.test(card) && !/km\/h/.test(card), `the storm says "${card}"`);
+    await page.locator('.weather-latest').click();
+    await until(/^latest/);
+    await page.waitForFunction(() => /km\/h/.test(document.querySelector('.storm-card')?.textContent ?? ''), null, { timeout: 15_000 }).catch(() => must(false, 'the storm did not come back to now'));
+    // From now it plays on, not back.
+    await page.locator('.weather-play').click();
+    await until(/^forecast/);
+    await page.locator('.weather-play').click();
+    await page.locator('#weather-toggle').click();
     // As the ones after this expect to find it.
     await page.goto(BASE);
     await page.locator('#latest .story-title').first().waitFor();
@@ -768,6 +828,24 @@ async function atDesk(browser) {
     await page.unroute(slow);
     must(held, 'the engine was not held back');
     await page.locator('#search-input').fill('');
+  });
+
+  await check('weather asked for before the globe is there comes with it', async () => {
+    const slow = /\/assets\/with-globe[^/]*\.js/;
+    await page.route(slow, async (route) => {
+      await new Promise((done) => setTimeout(done, 2500));
+      await route.continue();
+    });
+    await page.goto(BASE);
+    const cloud = page.locator('#weather-toggle');
+    must((await cloud.getAttribute('aria-pressed')) === 'false', 'it was on already');
+    await cloud.click();
+    must((await page.locator('.weather').count()) === 0, 'the globe was ready before it was asked for');
+    must((await cloud.getAttribute('aria-pressed')) === 'true', 'the button does not show it was pressed');
+    await page.locator('.weather-score').waitFor({ timeout: 60_000 });
+    await page.unroute(slow);
+    await cloud.click();
+    must(await page.locator('.weather').isHidden(), 'it did not go away');
   });
 
   await check('close to the ground streets have their names, and only there', async () => {
@@ -1140,7 +1218,7 @@ async function onPhone(browser) {
     const [bar, rounds, globe] = [await page.locator('.weather').boundingBox(), await page.locator('.rounds').boundingBox(), await page.locator('#globe').boundingBox()];
     must(bar.y + bar.height <= rounds.y && bar.y > globe.y + globe.height / 2, `the bar is at ${JSON.stringify(bar)}`);
     // The words of each hour are all there, or not at all.
-    const cut = await page.locator('.weather-marks > span').evaluateAll((marks) => marks.filter((mark) => {
+    const cut = await page.locator('.weather-marks > span').evaluateAll((marks) => marks.filter((mark) => mark.firstElementChild).filter((mark) => {
       const [room, words] = [mark.getBoundingClientRect(), mark.firstElementChild.getBoundingClientRect()];
       return words.top < room.bottom - 1 && words.right > room.right + 0.5;
     }).map((mark) => mark.textContent));

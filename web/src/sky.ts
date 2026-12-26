@@ -4,6 +4,7 @@ import {
   CLOUD_LEVELS,
   NORTH,
   rateOf,
+  scoreForecast,
   scoreWeather,
   sizeOf,
   SOUTH,
@@ -19,7 +20,7 @@ import { api } from './api';
 import { now } from './clock';
 
 /**
- * Rain and cloud on the globe, now and over the last day.
+ * Rain and cloud on the globe, now, over the last day and in the next three.
  *
  * The server sends numbers rather than a picture: how hard it rains and how
  * thick the cloud is in each cell. They become colours only in the graphics
@@ -177,7 +178,7 @@ async function cellsOf({ packed }: Picture): Promise<Uint8Array> {
 
 export const skySupported = (): boolean => typeof DecompressionStream === 'function';
 
-/** Milliseconds to go from one picture to the next: while playing, after a move of the slider, and to a sharper one. */
+/** Milliseconds to go from one picture to the next: while playing half an hour on, after a move of the slider, and to a sharper one. */
 const PLAY_MS = 260;
 const MOVE_MS = 170;
 /** Under the reader's hand, where the next one is wanted already. */
@@ -203,8 +204,11 @@ const GIVE_UP = 6;
 const REST_MS = 1600;
 /** How often a newer picture is asked for. */
 const RENEW_MS = 5 * 60_000;
+const HOUR = 3_600_000;
 /** Clouds further off in time than this are another sky. */
-const SAME_SKY = 3 * 3_600_000;
+const SAME_SKY = 3 * HOUR;
+/** The forecast has fewer pictures. Those further apart take longer, up to this many times, though not so long as to go by the clock. */
+const SLOWEST = 2.5;
 
 export interface SkyOptions {
   layer: SkyLayer;
@@ -223,14 +227,15 @@ export class Sky {
   /** Why there is nothing to see, if there is not. */
   problem: string | null = null;
   private on = false;
-  private shown: { at: number; detail: Detail } | null = null;
+  /** `id` tells what was seen at a time from what one forecast or another had for it. */
+  private shown: { at: number; detail: Detail; id: string } | null = null;
   private cells: { of: string; data: Uint8Array } | null = null;
   private driving = false;
   /** Whether the reader is near enough to tell a sharp picture from a rough one. */
   private close = false;
   private readonly pictures = new Map<string, Promise<Picture>>();
   private readonly ready = new Map<string, Uint8Array>();
-  private readonly heads = new Map<number, PictureHead>();
+  private readonly heads = new Map<string, PictureHead>();
   private renewing: number | undefined;
   /** The pictures that are here, and not only asked for. */
   private readonly here = new Set<string>();
@@ -249,13 +254,20 @@ export class Sky {
     });
   }
 
-  /** Every time there is a picture of, oldest first. */
+  /** Every time there is a picture of, oldest first: what was seen, and then what is forecast. */
   get times(): number[] {
-    return this.index?.rain.map((f) => f.at) ?? [];
+    const { index, newest } = this;
+    return index ? [...index.rain.map((f) => f.at), ...(index.ahead?.rain.filter((at) => at > newest) ?? [])] : [];
   }
 
+  /** The last that satellites have seen. */
   get newest(): number {
     return this.index?.rain.at(-1)?.at ?? 0;
+  }
+
+  /** Whether a time is one the satellites have not come to. */
+  isAhead(at: number): boolean {
+    return at > this.newest;
   }
 
   /** The time of what can be seen, or null while there is nothing yet. */
@@ -295,13 +307,15 @@ export class Sky {
     if (!this.on) return;
     this.gone.clear();
     if (this.index && !this.index.rain.length) window.setTimeout(() => this.on && void this.renew(), 8000);
-    const kept = new Set(this.times);
-    if (following || !kept.has(this.target)) this.target = this.newest;
-    for (const at of this.heads.keys()) if (!kept.has(at)) this.heads.delete(at);
-    const clouds = new Set(this.index?.clouds);
+    const { times } = this;
+    if (following) this.target = this.newest;
+    // Gone from the day, or from a newer forecast.
+    else if (times.length && !times.includes(this.target)) this.target = times.reduce((best, at) => (Math.abs(at - this.target) < Math.abs(best - this.target) ? at : best));
+    const ids = new Set(times.map((at) => this.idOf(at)));
+    for (const id of this.heads.keys()) if (!ids.has(id)) this.heads.delete(id);
+    const kept = new Set(times.flatMap((at) => [...this.parts(at, 'far'), ...this.parts(at, 'near')].map((p) => p.key)));
     for (const key of this.pictures.keys()) {
-      const [kind, at] = key.split('/');
-      if ((kind === 'rain' ? kept : clouds).has(Number(at))) continue;
+      if (kept.has(key)) continue;
       this.pictures.delete(key);
       this.here.delete(key);
     }
@@ -319,6 +333,11 @@ export class Sky {
     this.options.onChange();
     this.nudge();
     void this.drive();
+  }
+
+  /** Back to the last that was seen. */
+  latest(): void {
+    this.seek(this.times.indexOf(this.newest));
   }
 
   /**
@@ -357,7 +376,7 @@ export class Sky {
     if (this.playing === on || !this.times.length) return;
     this.playing = on;
     // From the end there is nowhere to go but back to the start.
-    if (on && this.target === this.newest) this.target = this.times[0]!;
+    if (on && this.target === this.times.at(-1)) this.target = this.times[0]!;
     if (!on && this.shown) this.target = this.shown.at;
     this.options.onChange();
     void this.drive();
@@ -380,7 +399,8 @@ export class Sky {
     try {
       while (this.on && this.target) {
         const { shown, target } = this;
-        if (shown?.at === target && this.playing) {
+        const there = shown?.id === this.idOf(target);
+        if (there && this.playing) {
           const { times } = this;
           const next = times[times.indexOf(target) + 1];
           if (next === undefined) {
@@ -392,8 +412,9 @@ export class Sky {
           for (const at of times.slice(times.indexOf(next) + 1, times.indexOf(next) + 5)) this.fetchAll(at, 'far');
           continue;
         }
-        const detail: Detail = shown?.at === target ? 'near' : 'far';
-        if (shown?.at === target && (shown.detail === 'near' || !this.close)) break;
+        const detail: Detail = there ? 'near' : 'far';
+        // A forecast is no sharper than it is from afar.
+        if (there && (shown?.detail === 'near' || !this.close || this.isAhead(target))) break;
         // Sharpened only where the reader stays.
         if (detail === 'near') {
           await pause(280);
@@ -420,10 +441,10 @@ export class Sky {
         if (this.target !== target && (this.playing || detail === 'near' || !this.nearer(at))) continue;
         this.options.layer.load(data, detail);
         const from = shown?.at ?? null;
-        this.shown = { at, detail };
+        this.shown = { at, detail, id: this.idOf(at) };
         this.cells = { of: detail, data };
         if (detail === 'far') this.options.onChange();
-        await this.blend(from, at, from === null ? 420 : detail === 'near' ? SHARPEN_MS : this.playing ? PLAY_MS : this.held ? HELD_MS : MOVE_MS);
+        await this.blend(from, at, from === null ? 420 : detail === 'near' ? SHARPEN_MS : this.playing ? pace(from, at) : this.held ? HELD_MS : MOVE_MS);
       }
     } catch (err) {
       this.playing = false;
@@ -469,11 +490,25 @@ export class Sky {
 
   /** Everything there is to see at one time. */
   private moment(at: number, detail: Detail = 'far'): Promise<unknown> {
-    return Promise.all([this.picture('rain', at, detail), ...this.cloudsAt(at).map(([time]) => this.picture('clouds', time, detail))]);
+    return Promise.all(this.parts(at, detail).map((p) => this.picture(p.key)));
   }
 
   private keysOf(at: number): string[] {
-    return [`rain/${at}/far`, ...this.cloudsAt(at).map(([time]) => `clouds/${time}/far`)];
+    return this.parts(at, 'far').map((p) => p.key);
+  }
+
+  private idOf(at: number): string {
+    return `${this.isAhead(at) ? this.index?.ahead?.run : 'seen'}/${at}`;
+  }
+
+  /** The files one time is made of: its rain, and the cloud either side of it with how much of each to take. */
+  private parts(at: number, detail: Detail): Array<{ key: string; share: number }> {
+    const ahead = this.isAhead(at) ? this.index?.ahead : null;
+    const address = (kind: 'rain' | 'clouds', time: number): string => (ahead ? `ahead/${ahead.run}/${kind}/${time}` : `${kind}/${time}/${detail}`);
+    return [
+      { key: address('rain', at), share: 1 },
+      ...around((ahead ?? this.index)?.clouds ?? [], at).map(([time, share]) => ({ key: address('clouds', time), share })),
+    ];
   }
 
   private isHere(at: number): boolean {
@@ -494,8 +529,7 @@ export class Sky {
     return best;
   }
 
-  private picture(kind: 'rain' | 'clouds', at: number, detail: Detail): Promise<Picture> {
-    const key = `${kind}/${at}/${detail}`;
+  private picture(key: string): Promise<Picture> {
     let picture = this.pictures.get(key);
     if (!picture) {
       picture = api.weatherPicture(key).then(unpack);
@@ -513,32 +547,20 @@ export class Sky {
     return picture;
   }
 
-  /** The cloud pictures either side of a time, and how much of each to take. */
-  private cloudsAt(at: number): Array<[at: number, share: number]> {
-    const clouds = this.index?.clouds ?? [];
-    const before = clouds.filter((c) => c <= at && at - c < SAME_SKY).at(-1);
-    const after = clouds.find((c) => c >= at && c - at < SAME_SKY);
-    if (before === undefined || after === undefined || before === after) {
-      const only = before ?? after;
-      return only === undefined ? [] : [[only, 1]];
-    }
-    const share = (at - before) / (after - before);
-    return [[before, 1 - share], [after, share]];
-  }
-
   /** Rain and cloud of one moment, side by side for the graphics card. */
   private async combine(at: number, detail: Detail): Promise<Uint8Array> {
-    const key = `${at}/${detail}`;
+    const parts = this.parts(at, detail);
+    const id = this.idOf(at);
+    const key = [...parts.map((p) => p.key), detail].join();
     const held = this.ready.get(key);
     if (held) return held;
-    const around = this.cloudsAt(at);
-    const [rain, ...clouds] = await Promise.all([this.picture('rain', at, detail), ...around.map(([time]) => this.picture('clouds', time, detail))]);
-    this.heads.set(at, rain!.head);
+    const [rain, ...clouds] = await Promise.all(parts.map((p) => this.picture(p.key)));
+    this.heads.set(id, rain!.head);
     const [wet, ...cover] = await Promise.all([cellsOf(rain!), ...clouds.map(cellsOf)]);
     const both = new Uint8Array(wet!.length * 2);
     for (let i = 0; i < wet!.length; i++) both[i * 2] = wet![i]!;
     cover.forEach((cells, n) => {
-      const share = around[n]![1];
+      const { share } = parts[n + 1]!;
       for (let i = 0; i < cells.length; i++) both[i * 2 + 1]! += cells[i]! * share;
     });
     this.ready.set(key, both);
@@ -565,11 +587,17 @@ export class Sky {
 
   /** How far to trust what is on show, in this part of the world or in all of it. */
   score(box: Box | null): WeatherScore | null {
-    const at = this.shown?.at;
-    const head = at === undefined ? undefined : this.heads.get(at);
-    const frame = this.index?.rain.find((f) => f.at === at);
-    if (!head?.cells || !frame) return null;
+    if (!this.shown) return null;
+    const { at, id } = this.shown;
+    const head = this.heads.get(id);
+    if (!head?.cells) return null;
     const { seen, check } = within(head.cells, box);
+    const run = this.index?.ahead?.run;
+    if (this.isAhead(at)) {
+      return run === undefined ? null : scoreForecast({ check, world: within(head.cells, null).check, hours: Math.max(0, (at - now()) / HOUR), run: (at - run) / HOUR });
+    }
+    const frame = this.index?.rain.find((f) => f.at === at);
+    if (!frame) return null;
     return scoreWeather({
       check: frame.check && check,
       world: frame.check ?? this.index!.world,
@@ -578,6 +606,22 @@ export class Sky {
     });
   }
 }
+
+/** The cloud pictures either side of a time, and how much of each to take. */
+function around(clouds: number[], at: number): Array<[at: number, share: number]> {
+  const before = clouds.filter((c) => c <= at && at - c < SAME_SKY).at(-1);
+  const after = clouds.find((c) => c >= at && c - at < SAME_SKY);
+  if (before === undefined || after === undefined || before === after) {
+    const only = before ?? after;
+    return only === undefined ? [] : [[only, 1]];
+  }
+  const share = (at - before) / (after - before);
+  return [[before, 1 - share], [after, share]];
+}
+
+/** How long to take from one picture to the next while playing. Back to the start it is no time at all. */
+const pace = (from: number, to: number): number =>
+  PLAY_MS * (to < from ? 1 : Math.max(1, Math.min(SLOWEST, Math.sqrt((to - from) / (HOUR / 2)))));
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const frame = (): Promise<number> => new Promise((done) => requestAnimationFrame(done));

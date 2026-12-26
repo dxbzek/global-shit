@@ -115,6 +115,23 @@ export async function fetchBytes(url: string, options: FetchOptions = {}): Promi
   return result.body;
 }
 
+/**
+ * Fetches part of a file, up to the end where `to` is not given. The files are
+ * half a gigabyte, so an answer with the whole of one is not read.
+ */
+export async function fetchPart(url: string, from: number, to: number | null, options: FetchOptions = {}): Promise<Uint8Array> {
+  const result = await persist(options, () =>
+    fetchOnce(url, { ...options, headers: { ...options.headers, range: `bytes=${from}-${to ?? ''}` } }, {}, async (res) => {
+      if (res.status !== 206) {
+        await res.body?.cancel();
+        throw new HttpError('the whole file came for a part of it', 0);
+      }
+      return new Uint8Array(await res.arrayBuffer());
+    }));
+  if (!result.changed) throw new HttpError('HTTP 304 to an unconditional request', 304);
+  return result.body;
+}
+
 const asText = (res: Response): Promise<string> => res.text();
 
 async function fetchOnce<T>(

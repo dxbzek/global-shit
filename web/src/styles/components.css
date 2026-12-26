@@ -211,16 +211,28 @@
 .weather-line { margin-top: 4px; }
 [data-waiting] > :is(.weather-line, .weather-foot) { display: none; }
 .weather-slider { display: block; width: 100%; height: 26px; margin: 0; cursor: pointer; background: none; appearance: none; touch-action: none; }
-.weather-slider::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--ink-dim) var(--at, 100%), var(--rule-strong) var(--at, 100%)); }
-.weather-slider::-moz-range-track { height: 3px; background: linear-gradient(90deg, var(--ink-dim) var(--at, 100%), var(--rule-strong) var(--at, 100%)); }
+/* A whole line for what was seen, and a broken one for what is forecast. */
+.weather-slider {
+  --line:
+    repeating-linear-gradient(90deg, transparent 0 5px, var(--bg) 5px 8px) 100% 0 / calc(100% - var(--turn, 100%)) 100% no-repeat,
+    linear-gradient(90deg, var(--ink-dim) var(--at, 100%), var(--rule-strong) var(--at, 100%));
+}
+.weather-slider::-webkit-slider-runnable-track { height: 3px; background: var(--line); }
+.weather-slider::-moz-range-track { height: 3px; background: var(--line); }
 .weather-slider::-webkit-slider-thumb { width: 12px; height: 20px; margin-top: -8.5px; background: var(--ink); border: 2px solid var(--bg); border-radius: 0; appearance: none; }
 .weather-slider::-moz-range-thumb { width: 8px; height: 16px; background: var(--ink); border: 2px solid var(--bg); border-radius: 0; }
+/* Round the handle, as round the whole line it would cross out the days below. */
+.weather-slider:focus-visible { outline: none; }
+.weather-slider:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ink); outline-offset: 1px; }
+.weather-slider:focus-visible::-moz-range-thumb { outline: 2px solid var(--ink); outline-offset: 1px; }
 /* The marks stand under where the middle of the thumb would be. */
 .weather-marks { position: relative; height: 15px; margin: -4px 6px 0; font-size: 11px; color: var(--ink-faint); }
 /* As wide as there is room for. Words that do not fit go to a second line, which is out of sight, and the mark stays. */
 .weather-marks > span { position: absolute; right: -6px; height: 13px; overflow: hidden; line-height: 13px; border-left: 1px solid var(--rule-strong); }
 .weather-marks > span::before { display: inline-block; content: ''; }
 .weather-marks > span > span { display: inline-block; padding-left: 4px; white-space: nowrap; }
+.weather-marks > .weather-now { font-weight: 600; color: var(--ink); border-color: var(--ink); }
+[data-ahead] > .weather-top .weather-age { color: var(--ink); }
 
 .weather-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 3px; font-size: 12px; }
 .weather-key { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; color: var(--ink); }
@@ -736,7 +748,8 @@
   .weather { padding: 8px 10px 6px; }
   .weather-play { width: 40px; height: 40px; }
   .weather-score { height: 40px; line-height: 38px; }
-  .weather-latest { height: 40px; }
+  /* Down by the keys, where there is room for it. */
+  .weather-latest { position: absolute; right: 10px; bottom: 3px; height: 40px; }
   .weather-score-label { display: none; }
   .weather-slider { height: 34px; }
   .weather-key { min-height: 34px; }

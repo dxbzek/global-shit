@@ -398,6 +398,38 @@ function stormBulletin(target) {
   return ['text/plain', `${row('27W', 1300 + west * 10, '45')}\n${row('91W', 1500, '10')}\n`];
 }
 
+const packed = {};
+/** A run of the forecast, all of it out four hours after it began. Every hour of it is the same sample. */
+function forecast(target) {
+  const [, day, hour, kind, ahead, list] = /gfs\.(\d{8})\/(\d{2})\/atmos\/gfs\.t\d{2}z\.(pgrb2|goessimpgrb2)\.0p25\.f(\d{3})(\.idx)?$/.exec(target.pathname) ?? [];
+  const run = Date.UTC(day?.slice(0, 4), day?.slice(4, 6) - 1, day?.slice(6), hour);
+  if (!day || run > Date.now() - 4 * HOUR) return null;
+  // Simulated satellites are only had for every third hour.
+  if (kind === 'goessimpgrb2' && ahead % 3) return null;
+  const name = kind === 'pgrb2' ? 'rain' : 'clouds';
+  const field = (packed[name] ??= gunzipSync(readFileSync(new URL(`./fixtures/weather/ahead-${name}.grb.gz`, import.meta.url))));
+  // Other fields lie before it, and after the rain as well.
+  const file = [Buffer.alloc(300, 'x'), field, ...(name === 'rain' ? [Buffer.alloc(200, 'x')] : [])];
+  if (!list) return ['application/octet-stream', Buffer.concat(file)];
+  const what = name === 'rain' ? ['CNWAT:surface', 'PRATE:surface', 'CPRAT:surface'] : ['SBTAGR10:top of atmosphere', 'SBTAGR13:top of atmosphere'];
+  let from = 0;
+  return ['text/plain', what.map((w, i) => {
+    const line = `${i + 1}:${from}:d=${day}${hour}:${w}:${Number(ahead)} hour fcst:`;
+    from += file[i].length;
+    return line;
+  }).join('\n') + '\n'];
+}
+
+/** The storm of the bulletins goes on to the west, and is lost sight of after two days. */
+function stormTracks(target) {
+  const [, day, hour] = /gfs\.(\d{8})\/(\d{2})\/tctrack\//.exec(target.pathname) ?? [];
+  const run = Date.UTC(day?.slice(0, 4), day?.slice(4, 6) - 1, day?.slice(6), hour);
+  if (!day || run > Date.now() - 4 * HOUR) return null;
+  const lon = 1300 + Math.round((Date.now() - run) / (6 * HOUR)) * 10;
+  return ['text/plain', Array.from({ length: 9 }, (_, i) =>
+    `WP, 27, ${day}${hour}, 03, AVNX, ${String(i * 6).padStart(3, '0')}, 160N, ${lon - i * 10}E,  60,  980, XX,  34, NEQ, 0000, 0000, 0000, 0000\n`).join('')];
+}
+
 /** Airports, some of which the sample sky agrees with: 6 of 8 with rain, 1 of 4 with snow, 36 of 40 dry. */
 function airportReports() {
   const time = new Date(Date.now() - 25 * MIN).toISOString();
@@ -451,7 +483,8 @@ function fireNames() {
 
 function weather(target) {
   if (target.host === 'aviationweather.gov') return airportReports();
-  if (target.host === 'noaa-gfs-bdp-pds.s3.amazonaws.com') return stormBulletin(target);
+  if (target.host === 'noaa-gfs-bdp-pds.s3.amazonaws.com') return target.pathname.endsWith('.tm00') ? stormBulletin(target) : forecast(target);
+  if (target.host === 'nomads.ncep.noaa.gov') return stormTracks(target);
   if (target.searchParams.has('prefix')) return bucket(target);
   const stamp = /_s(\d{14})/.exec(target.pathname)?.[1];
   if (!stamp) return null;
@@ -461,7 +494,7 @@ function weather(target) {
 
 function answer(target) {
   const { host } = target;
-  if (host.startsWith('noaa-') || host === 'aviationweather.gov') return weather(target);
+  if (host.startsWith('noaa-') || host === 'aviationweather.gov' || host === 'nomads.ncep.noaa.gov') return weather(target);
   if (host === 'firms.modaps.eosdis.nasa.gov') return firesSeen(target);
   if (host === 'eonet.gsfc.nasa.gov') return fireNames();
   if (host === 'api.gdeltproject.org') return ['application/json', JSON.stringify(gdelt())];
@@ -588,6 +621,12 @@ createServer(async (req, res) => {
       return;
     }
     row.ok += 1;
+    const part = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+    if (part) {
+      const bytes = Buffer.from(body[1]).subarray(Number(part[1]), part[2] ? Number(part[2]) + 1 : undefined);
+      res.writeHead(206, { 'content-type': body[0], etag }).end(bytes);
+      return;
+    }
     res.writeHead(200, { 'content-type': body[0], etag }).end(body[1]);
   } catch (err) {
     json(res, { error: err.message }, 500);

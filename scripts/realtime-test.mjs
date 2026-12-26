@@ -94,6 +94,34 @@ for (let sooner = 1; sooner <= 2 && !replaced; sooner += 1) {
 }
 const still = replaced && (await fetch(`${APP}/api/weather/rain/${replaced.at}/near`)).status;
 check('a picture a newer one took the place of can still be had for a while', replaced?.listed === false && still === 200, `${JSON.stringify(replaced)} ${still}`);
+// The days to come, once the day behind is there.
+const SIX_HOURS = 21_600_000;
+const foreseen = await until(async () => {
+  const w = await get('/api/weather');
+  return w.ahead ? w : null;
+}, 100_000, 500);
+const { ahead } = foreseen ?? {};
+const gaps = new Set(ahead?.rain.slice(1).map((t, i) => (t - ahead.rain[i]) / 3_600_000));
+check('a forecast follows, by the hour at first and then every three, from where the satellites leave off',
+  ahead?.run % SIX_HOURS === 0 && ahead.rain[0] > foreseen.rain.at(-1).at && ahead.rain.at(-1) === ahead.run + 84 * 3_600_000 && [...gaps].join() === '1,3' && ahead.clouds.at(-1) === ahead.rain.at(-1),
+  `${ahead?.rain.length} of rain, ${ahead?.clouds.length} of cloud, ${[...gaps]}`);
+check('it is shown once all of it is there', ahead?.rain.length > 24 && ahead?.clouds.length > 20);
+const unpacked = async (path) => {
+  const res = await fetch(`${APP}/api/weather/${path}`);
+  const file = Buffer.from(await res.arrayBuffer());
+  const length = res.ok ? file.readUInt32LE(0) : 0;
+  return { res, head: res.ok ? JSON.parse(file.subarray(4, 4 + length)) : null, cells: res.ok ? inflateSync(file.subarray(4 + length)) : [] };
+};
+const tomorrow = ahead?.rain.find((t) => t - ahead.run > 86_400_000);
+const [wet, cover] = await Promise.all([unpacked(`ahead/${ahead?.run}/rain/${tomorrow}`), unpacked(`ahead/${ahead?.run}/clouds/${tomorrow}`)]);
+check('its pictures have the rain and the cloud where the model has them',
+  wet.cells.length === 1800 * 650 && wet.cells[112 * 1800 + 912] > 15 && wet.cells[150 * 1800 + 912] === 0 && cover.cells[265 * 1800 + 1545] > 20 && cover.cells[350 * 1800 + 700] === 0,
+  `${wet.cells[112 * 1800 + 912]}, ${cover.cells[265 * 1800 + 1545]}`);
+const sum = (i) => wet.head?.cells?.reduce((n, c) => n + c[i], 0);
+check('each says how forecasts made as long before did against the airports', [2, 3, 4, 5, 6, 7].map(sum).join() === '8,6,4,1,40,36', [2, 3, 4, 5, 6, 7].map(sum).join());
+check('and may be kept too, as a newer forecast has another address', wet.res.headers.get('cache-control')?.includes('immutable') && (await fetch(`${APP}/api/weather/ahead/${ahead?.run - SIX_HOURS}/rain/${tomorrow}`)).status === 404);
+const typhoon = foreseen?.storms[0];
+check('the storm goes on along its forecast', typhoon?.ahead?.length >= 5 && typhoon.ahead[0].at > typhoon.track.at(-1).at && typhoon.ahead.at(-1).lon < typhoon.ahead[0].lon, JSON.stringify(typhoon?.ahead?.slice(0, 2)));
 const hazards = await until(async () => {
   const h = await get('/api/hazards');
   return h.fires.length ? h : null;

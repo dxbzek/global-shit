@@ -25,7 +25,7 @@ export interface Rain {
 }
 
 /** Lets whoever is waiting be served. Reading a grid takes seconds, and answers must not. */
-const breathe = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+export const breathe = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 
 /** Of NOAA's rain grid: 50 to a degree, from 70 north and 180 west. */
 const FINE = 50;
@@ -107,14 +107,16 @@ export async function readRain(bytes: Uint8Array, reports: Report[]): Promise<Ra
   }
 
   const cells = squares.map((seen, i): CellRow => [i, seen, 0, 0, 0, 0, 0, 0]);
-  for (const a of airports) {
-    const cell = cells[Math.min(CELL_ROWS - 1, Math.floor((NORTH - a.lat) / CELL)) * CELL_COLS + (Math.floor((a.lon + 180) / CELL) % CELL_COLS)]!;
-    const shown = a.most >= WET;
-    const slot = a.falls === 'rain' ? 2 : a.falls === 'snow' ? 4 : 6;
-    cell[slot]!++;
-    if (shown === (a.falls !== null)) cell[slot + 1]!++;
-  }
+  for (const a of airports) tally(cells, a, a.most >= WET);
   return { pictures: { near, far }, cells, missing: missing / (rows * cols) };
+}
+
+/** Counts an airport in its square: what fell there, and whether the map has it. */
+export function tally(cells: CellRow[], { lon, lat, falls }: Report, shown: boolean): void {
+  const cell = cells[Math.min(CELL_ROWS - 1, Math.floor((NORTH - lat) / CELL)) * CELL_COLS + (Math.floor((lon + 180) / CELL) % CELL_COLS)]!;
+  const slot = falls === 'rain' ? 2 : falls === 'snow' ? 4 : 6;
+  cell[slot]!++;
+  if (shown === (falls !== null)) cell[slot + 1]!++;
 }
 
 /**
@@ -176,7 +178,16 @@ const FADE = 45;
 export async function readClouds(bytes: Uint8Array): Promise<Pictures> {
   const { cold, wide, high } = await onOurGrid(await pixelsOf(new Hdf5(bytes)));
   await breathe();
-  return overGround(cold, wide, high);
+  const near = await overGround(cold, wide, high, distanceToGap(cold, wide, high));
+  const small = sizeOf('far');
+  const far = new Uint8Array(small.cols * small.rows);
+  for (let y = 0; y < small.rows; y++) {
+    for (let x = 0; x < small.cols; x++) {
+      const i = y * 2 * wide + x * 2;
+      far[y * small.cols + x] = Math.round((near[i]! + near[i + 1]! + near[i + wide]! + near[i + wide + 1]!) / 4);
+    }
+  }
+  return { near, far };
 }
 
 const NO_PIXEL = 255;
@@ -211,7 +222,7 @@ async function pixelsOf(file: Hdf5): Promise<Uint8Array> {
 }
 
 /** Fractions of the file's unit that `cold` counts in. */
-const FINER = 32;
+export const FINER = 32;
 
 /** The same on this app's grid, in units of 1/32. Under nought is where there is no picture. */
 async function onOurGrid(pixels: Uint8Array): Promise<{ cold: Int16Array; wide: number; high: number }> {
@@ -261,9 +272,12 @@ async function onOurGrid(pixels: Uint8Array): Promise<{ cold: Int16Array; wide: 
  * a cloud over Spain. Cloud is therefore what is colder than the clear parts
  * round about: the ground is taken from the warmest fifth of each square and
  * its neighbours, and only what stands out from that is drawn.
+ *
+ * `clear` is how far each cell is from where there is no picture, if there is
+ * such a place.
  */
-async function overGround(cold: Int16Array, wide: number, high: number): Promise<Pictures> {
-  const size = CELL * 10;
+export async function overGround(cold: Int16Array, wide: number, high: number, clear: Uint8Array | null): Promise<Uint8Array> {
+  const size = wide / CELL_COLS;
   const ground = new Float32Array(CELL_COLS * CELL_ROWS);
   const counts = new Uint32Array(256);
   for (let cell = 0; cell < ground.length; cell++) {
@@ -302,8 +316,7 @@ async function overGround(cold: Int16Array, wide: number, high: number): Promise
   });
 
   await breathe();
-  const clear = distanceToGap(cold, wide, high);
-  const near = new Uint8Array(wide * high);
+  const cloud = new Uint8Array(wide * high);
   for (let y = 0; y < high; y++) {
     if (y % 200 === 0) await breathe();
     const gy = Math.min(CELL_ROWS - 1, Math.max(0, (y + 0.5) / size - 0.5));
@@ -321,19 +334,10 @@ async function overGround(cold: Int16Array, wide: number, high: number): Promise
         (smooth[y0 * CELL_COLS + a]! * (1 - fx) + smooth[y0 * CELL_COLS + b]! * fx) * (1 - fy) +
         (smooth[y1 * CELL_COLS + a]! * (1 - fx) + smooth[y1 * CELL_COLS + b]! * fx) * fy;
       const above = (v - base - 10) / (228 - base - 10);
-      if (above > 0) near[i] = Math.round(Math.min(1, above) * Math.min(1, clear[i]! / FADE) * CLOUD_LEVELS);
+      if (above > 0) cloud[i] = Math.round(Math.min(1, above) * (clear ? Math.min(1, clear[i]! / FADE) : 1) * CLOUD_LEVELS);
     }
   }
-
-  const small = sizeOf('far');
-  const far = new Uint8Array(small.cols * small.rows);
-  for (let y = 0; y < small.rows; y++) {
-    for (let x = 0; x < small.cols; x++) {
-      const i = y * 2 * wide + x * 2;
-      far[y * small.cols + x] = Math.round((near[i]! + near[i + 1]! + near[i + wide]! + near[i + wide + 1]!) / 4);
-    }
-  }
-  return { near, far };
+  return cloud;
 }
 
 /** Cells to the nearest part no satellite sees, up to FADE, counted along rows and columns. */

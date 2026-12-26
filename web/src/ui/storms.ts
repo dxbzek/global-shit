@@ -1,8 +1,8 @@
-import type { Storm, StormPoint } from '../../../shared/weather';
+import type { Storm } from '../../../shared/weather';
 import { now } from '../clock';
 import type { Globe } from '../globe';
-import { stormAt } from '../storm-track';
-import { ago, button, el, icon, STORM_SIGN } from './dom';
+import { stormAt, type StormThen } from '../storm-track';
+import { ago, ahead, button, el, icon, STORM_SIGN } from './dom';
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const compass = (degrees: number): string => COMPASS[Math.round(degrees / 45) % 8]!;
@@ -11,7 +11,7 @@ const compass = (degrees: number): string => COMPASS[Math.round(degrees / 45) % 
 export class Storms {
   private readonly root = el('div', { class: 'storms' });
   private readonly lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  private readonly shown = new Map<string, { storm: Storm; at: StormPoint; node: HTMLElement; line: SVGPathElement; card: HTMLElement }>();
+  private readonly shown = new Map<string, { storm: Storm; at: StormThen; node: HTMLElement; line: SVGPathElement; card: HTMLElement }>();
   private open: string | null = null;
   /** Those there are now. */
   private live: Storm[] = [];
@@ -86,7 +86,7 @@ export class Storms {
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     this.lines.append(line);
     this.root.append(node);
-    const entry = { storm, at: storm.track[0]!, node, line, card };
+    const entry = { storm, at: storm.track[0]! as StormThen, node, line, card };
     this.shown.set(storm.id, entry);
     this.describe(storm.id);
     return entry;
@@ -103,11 +103,20 @@ export class Storms {
 
   private describe(id: string): void {
     const { storm, at, card } = this.shown.get(id)!;
+    const name = el('strong', { text: `${storm.kind} ${storm.name}` });
+    if (at.ahead && at.at > now() + 1_800_000) {
+      card.replaceChildren(
+        name,
+        el('span', { text: `Forecast to be here ${ahead(at.at)}` }),
+        el('span', { class: 'detail', text: 'How strong it will be then is not shown. The line is where it has been and where the forecast has it go. For a warning, go by your weather service.' }),
+      );
+      return;
+    }
     card.replaceChildren(
-      el('strong', { text: `${storm.kind} ${storm.name}` }),
+      name,
       el('span', { text: `Winds of ${at.wind} km/h${at.pressure ? `, pressure ${at.pressure} hPa` : ''}` }),
       el('span', { text: at.speed ? `Moving ${compass(at.heading)} at ${at.speed} km/h` : 'Hardly moving' }),
-      el('span', { class: 'detail', text: `Reported ${ago(at.at)}. The line is where it has been in the last day.` }),
+      el('span', { class: 'detail', text: `Reported ${ago(at.ahead ? storm.track.at(-1)!.at : at.at)}. The line is where it has been in the last day.` }),
     );
   }
 
@@ -123,7 +132,7 @@ export class Storms {
         node.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
         node.toggleAttribute('data-left', p.x > w - 250);
         node.toggleAttribute('data-up', p.y > h - 300);
-        const been = storm.track.filter((t) => t.at < at.at || t === at).map((t) => this.globe.project([t.lon, t.lat]));
+        const been = [...storm.track, ...(at.ahead ? storm.ahead! : [])].filter((t) => t.at < at.at || t === at).map((t) => this.globe.project([t.lon, t.lat]));
         path = [...been, p].flatMap((q) => (q ? [`${q.x.toFixed(1)} ${q.y.toFixed(1)}`] : [])).join('L');
       }
       line.setAttribute('d', path && `M${path}`);

@@ -40,7 +40,7 @@ export default {
         ctx.waitUntil(weather.wake().catch((err: Error) => console.warn('weather asleep:', err.message)));
         return appMeta(env);
       }
-      if (path === '/api/hazards' || /^\/api\/weather(\/(rain|clouds)\/\d{12,14}\/(near|far))?$/.test(path)) return await weather.fetch(request);
+      if (path === '/api/hazards' || /^\/api\/weather(\/(rain|clouds)\/\d{12,14}\/(near|far)|\/ahead\/\d{12,14}\/(rain|clouds)\/\d{12,14})?$/.test(path)) return await weather.fetch(request);
       if (path === '/api/search') return searchCountries(url);
       if (!/^\/api\/(live|feed|countries|cities|country\/[A-Za-z]{2,3}|prices|quakes|outlets|health|refresh|alerts)$/.test(path)) {
         return notFound();

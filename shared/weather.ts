@@ -113,6 +113,12 @@ export const WEATHER_BANDS: Record<WeatherBand, { from: number; label: string; r
   fair: { from: 45, label: 'Fair', rule: 'Good for where the big areas of rain are. It misses some rain, and shows some that is not there.' },
   low: { from: 0, label: 'Low', rule: 'Old, seen badly, or little on the ground to check it against.' },
 };
+/** The same of a forecast, which is wrong in other ways. */
+const AHEAD_RULES: Record<WeatherBand, string> = {
+  good: 'Forecasts like this one mostly came true.',
+  fair: 'Good for where the big areas of rain will be. Showers can come elsewhere, or some hours sooner or later.',
+  low: 'Good for the kind of weather to expect. Do not go by the place and the hour of any one shower.',
+};
 
 export interface WeatherScorePart {
   id: 'airports' | 'age' | 'sight' | 'method';
@@ -167,13 +173,25 @@ export function skill(check: Check): number {
   return check.rain + check.snow && check.dry ? Math.max(0, wet + dry - 1) : 0;
 }
 
-export function scoreWeather({ check, world, seen, minutesOff }: Judged): WeatherScore {
+/** What airports here say of it, and those of the world where there are too few here, from 0 to 1. */
+function weigh(check: Check | null, world: Check | null): { here: Check | null; all: Check | null; trust: number; known: number } {
   const here = check && airports(check) ? check : null;
   const all = world && airports(world) ? world : null;
   // A few airports are no sample. They count for what they are, and the rest
   // is what the map manages everywhere, at half: nobody has checked it here.
   const trust = here ? Math.min(1, airports(here) / ENOUGH) * Math.min(1, (here.rain + here.snow) / 5) : 0;
   const known = (here ? trust * skill(here) : 0) + (all ? (1 - trust) * skill(all) * (here && airports(here) >= ENOUGH ? 1 : 0.5) : 0);
+  return { here, all, trust, known };
+}
+
+function total(parts: WeatherScorePart[], rules: (band: WeatherBand) => string): WeatherScore {
+  const sum = parts.reduce((n, p) => n + p.points, 0);
+  const band = (Object.keys(WEATHER_BANDS) as WeatherBand[]).find((b) => sum >= WEATHER_BANDS[b].from)!;
+  return { total: sum, band, summary: rules(band), parts };
+}
+
+export function scoreWeather({ check, world, seen, minutesOff }: Judged): WeatherScore {
+  const { here, all, trust, known } = weigh(check, world);
 
   const airportPart = (): string => {
     if (!all && !here) return 'Airport reports have not arrived, so nothing counts here yet.';
@@ -213,10 +231,59 @@ export function scoreWeather({ check, world, seen, minutesOff }: Judged): Weathe
       detail: 'Estimated from how cold the cloud tops are. Rain gauges and radar would count in full.',
     },
   ];
-  const total = parts.reduce((n, p) => n + p.points, 0);
-  const band = (Object.keys(WEATHER_BANDS) as WeatherBand[]).find((b) => total >= WEATHER_BANDS[b].from)!;
-  return { total, band, summary: WEATHER_BANDS[band].rule, parts };
+  return total(parts, (band) => WEATHER_BANDS[band].rule);
 }
+
+/** Further ahead than this nothing is given for how near it is. */
+const FAR_HOURS = 96;
+
+export interface JudgedAhead {
+  /** How forecasts made as long before as this one did, once their time had come. In the part being judged. */
+  check: Check | null;
+  world: Check | null;
+  /** From now until the time it is for. */
+  hours: number;
+  /** From the start of the model's run until then. */
+  run: number;
+}
+
+export function scoreForecast({ check, world, hours, run }: JudgedAhead): WeatherScore {
+  const { here, all, trust, known } = weigh(check, world);
+  const lead = AHEAD_LEADS[leadOf(run)]!;
+  const made = lead < 24 ? 'a few hours' : lead === 24 ? 'a day' : `${lead / 24} days`;
+  const airportPart = (): string => {
+    if (!all && !here) return 'No earlier forecast has been checked yet, so nothing counts here.';
+    if (!here) return `No airport reports from here. Counted at half of how forecasts made ${made} before do worldwide.`;
+    const more = trust < 1 ? ' Too little to go by alone, so how they do worldwide counts too.' : '';
+    const had = (right: number, of: number): string => `${right.toLocaleString('en')} (${percent(share(right, of))})`;
+    const dry = `Of ${count(here.dry, 'dry report')} they had ${had(here.drySeen, here.dry)} dry.`;
+    const falls = [
+      ...(here.rain ? [`${count(here.rain, 'airport report')} of rain, forecasts made ${made} before had ${had(here.rainSeen, here.rain)}`] : []),
+      ...(here.snow ? [`${here.snow.toLocaleString('en')} of snow ${here.rain ? '' : `forecasts made ${made} before had `}${had(here.snowSeen, here.snow)}`] : []),
+    ];
+    if (!falls.length) return `No airport here had rain. ${dry.replace('they', `forecasts made ${made} before`)}${more}`;
+    return `Of ${falls.join(', and of ')}. ${here.dry ? dry : ''}${more}`;
+  };
+  const off = Math.round(hours);
+  return total([
+    { id: 'airports', label: 'How past ones came true', points: Math.round(50 * known), max: 50, detail: airportPart() },
+    {
+      id: 'age',
+      label: 'How near it is',
+      points: Math.round(20 * Math.max(0, Math.min(1, 1 - hours / FAR_HOURS))),
+      max: 20,
+      detail: off < 1 ? 'It is for this hour.' : `It is for ${count(off, 'hour')} from now. The further off, the less is sure.`,
+    },
+    { id: 'sight', label: 'Whole world covered', points: 15, max: 15, detail: 'The model works out every place, those that satellites hardly see as well.' },
+    { id: 'method', label: 'Measured or worked out', points: 0, max: 15, detail: 'Worked out from how the air was some hours ago. Nobody can measure what has not happened yet.' },
+  ], (band) => AHEAD_RULES[band]);
+}
+
+/** Hours before its time that a forecast is looked at again, to see whether it came true. */
+export const AHEAD_LEADS = [6, 24, 48, 72] as const;
+/** Which of them speaks best for one made this many hours before. */
+export const leadOf = (hours: number): number =>
+  AHEAD_LEADS.reduce((best, lead, i) => (Math.abs(lead - hours) < Math.abs(AHEAD_LEADS[best]! - hours) ? i : best), 0);
 
 // ---------------------------------------------------------------------------
 // What the server sends
@@ -236,14 +303,17 @@ export interface RainFrame {
  */
 export interface PictureHead {
   at: number;
-  /** Of rain only. */
+  /** Of rain only. In a forecast, how earlier ones did. */
   cells?: CellRow[];
 }
 
-export interface StormPoint {
+export interface StormPlace {
   at: number;
   lon: number;
   lat: number;
+}
+
+export interface StormPoint extends StormPlace {
   /** Strongest sustained wind, km/h. */
   wind: number;
   /** At its middle, in hectopascals, where given. */
@@ -259,18 +329,34 @@ export interface Storm {
   /** What a storm this strong is called where it is. */
   kind: string;
   track: StormPoint[];
+  /** Where the forecast has it go. */
+  ahead?: StormPlace[];
   /** No longer in the latest bulletin. */
   over?: boolean;
 }
 
-/** What /api/weather answers. The pictures are at /api/weather/rain/<at>/<detail> and /api/weather/clouds/<at>/<detail>. */
+/** The hours and days to come, as the last finished run of the model has them. */
+export interface Ahead {
+  /** When the run began. The next one has other pictures of the same times. */
+  run: number;
+  rain: number[];
+  clouds: number[];
+}
+
+/**
+ * What /api/weather answers. The pictures are at /api/weather/rain/<at>/<detail>
+ * and /api/weather/clouds/<at>/<detail>, and those of the forecast at
+ * /api/weather/ahead/<run>/rain/<at> and /api/weather/ahead/<run>/clouds/<at>.
+ */
 export interface WeatherIndex {
   now: number;
   rain: RainFrame[];
   clouds: number[];
+  /** Null until there is a forecast. */
+  ahead: Ahead | null;
   storms: Storm[];
   /** The last worldwide check, for pictures that have none of their own. */
   world: Check | null;
   /** What could not be fetched, and since when. Empty when all is well. */
-  late: Array<{ what: 'rain' | 'clouds' | 'storms' | 'airports'; since: number; why: string }>;
+  late: Array<{ what: 'rain' | 'clouds' | 'storms' | 'airports' | 'forecast'; since: number; why: string }>;
 }

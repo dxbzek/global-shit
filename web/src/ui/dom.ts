@@ -72,6 +72,14 @@ export function ago(at: number): string {
   return `${Math.floor(halves / 2)}${halves % 2 ? '½' : ''} hours ago`;
 }
 
+/** The same for a time to come. */
+export function ahead(at: number): string {
+  const hours = Math.round((at - now()) / 3_600_000);
+  if (hours < 1) return 'for now';
+  if (hours <= 36) return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  return `in ${(Math.round(hours / 12) / 2).toString().replace('.5', '½')} days`;
+}
+
 /**
  * A calendar date the source gave with no time, such as a trading day. Read as
  * UTC, because local time would show the day before anywhere west of London.

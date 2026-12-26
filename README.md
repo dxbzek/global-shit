@@ -60,8 +60,9 @@ written from memory, and anything a source does not provide reads **No data**.
   and when it was last seen, open it for the rest. From afar only the strongest are
   shown. Both are there without the weather. See [Which fires](#which-fires).
 - **Weather.** The cloud button lays rain and cloud over the globe as satellites
-  saw them about half an hour ago. A slider goes back
-  through the last 24 hours, or it plays, storms move and night falls where it had. A score
+  saw them about half an hour ago. A slider goes back through the last 24 hours and
+  on through a forecast for the next three days, or it plays: storms move, and night
+  falls where it had or will. The part that is forecast is a broken line. A score
   from 0 to 100 says how far to trust the part in view, and why. See
   [the weather's score](#the-weathers-score).
 - **Controls.** Drag and the ground stays under your finger; let go while moving
@@ -202,6 +203,10 @@ for each new picture, which takes it two to four seconds: every half hour when
 nobody is looking and up to every ten minutes when somebody is. A day of
 pictures is about 45 MB of the free plan's 5 GB. A reader who plays the whole
 day downloads about 10 MB.
+
+The forecast comes four times a day, as some 65 files of about 0.75 MB. They are read
+one at a time and take 0.3 seconds each. One forecast is about 12 MB once
+drawn, and playing all of it downloads about 7 MB.
 
 Opening the page itself is one request to the worker, which is what gives a link its
 own preview. The files it then loads, pictures included, are not.
@@ -400,7 +405,27 @@ reported within 20 minutes of it, and the result is on the bar beside the time:
 - Pictures from before the server first looked have no airport reports to be
   checked against. They say so, and count at half.
 
-`shared/weather.ts` has the rule, and `npm run test:weather` checks it.
+#### The score of the forecast
+
+What has not happened yet cannot be checked, so a forecast is judged by how the last
+ones came true. Every three hours, forecasts made about 6, 24, 48 and 72 hours before
+are held against the same airports in the same way:
+
+| Component | Max | What it measures |
+|---|---|---|
+| How past ones came true | 50 | As above, for those made about as long before |
+| How near it is | 20 | In full for this hour, and nothing from four days |
+| Whole world covered | 15 | In full, as a model works out every place |
+| Measured or worked out | 15 | Nothing. Nobody can measure what has not happened |
+
+- On the day it was built, forecasts made a day before had 55% of the rain airports
+  reported, 28% of the snow and 96% of the dry places, and those made three days
+  before 42%, 23% and 95%. By that measure a forecast for tomorrow does better than
+  what satellites say of now, as it knows of snow and light rain that they miss.
+- Its grid is 28 km wide, so a single shower can be in the wrong place or not there.
+  In the tropics it has more light rain than satellites do.
+
+`shared/weather.ts` has the rules, and `npm run test:weather` checks them.
 
 ### Which fires
 
@@ -743,6 +768,12 @@ return: if it is down, the globe is as it was without them.
   the [Global Forecast System's files](https://registry.opendata.aws/noaa-gfs-bdp-pds/),
   every six hours. In between, a storm is moved on the way it was going, for up to
   twelve hours.
+- What is to come: the [Global Forecast
+  System](https://registry.opendata.aws/noaa-gfs-bdp-pds/), a model of the whole world's
+  weather, begun every six hours and here about four hours later. Rain is by the hour for
+  a day and then every three; cloud is what satellites would see. Storms follow the
+  [track it has for them](https://nomads.ncep.noaa.gov/pub/data/nccf/com/ens_tracker/prod/),
+  for as long as it has one. How hard they will blow is left out, as the model is too coarse for it.
 - Airport reports, for the score: the [Aviation Weather
   Center](https://aviationweather.gov/data/api/).
 
@@ -905,7 +936,8 @@ scored, matched to its country and pushed over the socket; that a second outlet
 confirms the same story in place; that a report in Arabic arrives in English
 with its original, that a translation with a changed number does not, and that
 nothing is lost while translation is down; that a few hours of weather fill by
-themselves, checked against airports, and say so when they stop coming; that a new
+themselves, checked against airports, and say so when they stop coming; that a
+forecast follows them, is shown only once all of it is there, and takes storms along; that a new
 discussion is pushed and is not taken for news; that a small island's French paper
 shows on its own page only, and an older report where there is nothing newer; and
 that unchanged feeds cost a 304.
@@ -980,7 +1012,8 @@ worker/
   share.ts          What a link says of itself where it is shared
   hub.ts            The Durable Object: asks sources, keeps news, pushes changes
   store.ts          Its SQLite storage
-  weather.ts        Another Durable Object: keeps the last day of weather
+  weather.ts        Another Durable Object: keeps the last day of weather and
+                    the forecast
   alerts.ts         Who hears about which story, and when
   pace.ts           How often to look for news, by who is waiting for it
   rollup.ts         Items to stories, statuses and counts; what changed between two
@@ -999,8 +1032,10 @@ worker/
     push.ts         Web Push: signing and encrypting an alert
     where.ts        Which country a headline puts the fighting in
     city.ts         Which city a story happened in
-    hdf5.ts         Reads the format NOAA's grids come in
+    hdf5.ts         Reads the format NOAA's satellite grids come in
     sky.ts          From those grids to the pictures on the globe
+    grib.ts         Reads the format its forecast comes in
+    forecast.ts     From that to the same kind of pictures, and how it did
     fires.ts        Which of the spots satellites saw glowing are large fires
 web/src/
   main.ts           Wires the reader, the news and the views together
@@ -1111,9 +1146,10 @@ hand-authored.
   news, a good way off, or in a country the headline is not about. On 95 reports the
   rules had not been written from, 5 were put on the wrong city by their summary and 6
   more could be argued about. A city is one point: which street or district is not known.
-- **The weather is what was seen, not what is coming.** It is 25 to 35 minutes
-  old while someone is looking, and there is no forecast. Light rain, snow and drizzle are
-  often missed. Nobody should go to sea by it.
+- **The weather is not for safety.** What was seen is 25 to 35 minutes old while someone
+  is looking, and light rain, snow and drizzle are often missed. The forecast is one
+  model's, up to ten hours after it was begun, and gives no warnings. For those there
+  is your weather service. Nobody should go to sea by it.
 - **Wikidata completeness varies.** The African Union returns 54 of 55 members.
   The app shows what the source holds and links to it rather than patching
   gaps from memory.

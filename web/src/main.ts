@@ -76,6 +76,15 @@ async function boot(): Promise<void> {
   const store = new Store();
   const status = new LiveStatus();
 
+  // The button is there before the globe is, and a press on it is not lost.
+  const cloudButton = $('#weather-toggle');
+  let askedForWeather: boolean | null = null;
+  const askEarly = () => {
+    askedForWeather = cloudButton.getAttribute('aria-pressed') !== 'true';
+    cloudButton.setAttribute('aria-pressed', String(askedForWeather));
+  };
+  cloudButton.addEventListener('click', askEarly);
+
   let meta: AppMeta;
   try {
     meta = await api.meta();
@@ -282,7 +291,7 @@ async function boot(): Promise<void> {
     $('#fire-count').textContent = String(hazards.fires.length);
   });
   installMapTools(globe, storms);
-  const cloudButton = $('#weather-toggle');
+  cloudButton.removeEventListener('click', askEarly);
   if (whole && storms && kit?.skySupported()) {
     const makeRoom = () => {
       if (small.matches && sheet.position !== 'low') sheet.set('low');
@@ -297,7 +306,7 @@ async function boot(): Promise<void> {
       },
     });
     // It is as much again to draw, so it waits to be asked for where that was too much.
-    weather.set(weatherOn.get() && steady.less === 0, false);
+    weather.set(askedForWeather ?? (weatherOn.get() && steady.less === 0), askedForWeather !== null);
   } else cloudButton.hidden = true;
 
   // -------------------------------------------------------------------------

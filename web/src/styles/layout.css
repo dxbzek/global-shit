@@ -561,6 +561,8 @@
   :not([data-sheet='low']) > .desk [data-weather] > .rounds,
   :not([data-sheet='low']) > .desk :is(.weather-foot, .weather-marks) { display: none; }
   :not([data-sheet='low']) > .desk .weather-slot { bottom: 6px; }
+  :not([data-sheet='low']) > .desk .weather-latest { position: static; }
+  :not([data-sheet='low']) > .desk .weather-score-band { display: none; }
   .rounds { bottom: 6px; left: 10px; max-width: calc(100% - 72px); }
   /* Its place is kept until there is news, or the globe would move up for it then. */
   .rounds[data-empty] { display: flex; width: 279px; visibility: hidden; }
@@ -576,4 +578,10 @@
   .toasts .toast { padding: 0 0 0 14px; }
   .toasts .toast-action, .toasts .toast-x { min-height: 44px; }
   .toasts .toast-x { width: 44px; }
+}
+
+/* The smallest phones, where the time and the score do not fit side by side. */
+@media (max-width: 350px) {
+  .weather-score-band,
+  :not([data-sheet='low']) > .desk .weather-latest { display: none; }
 }
