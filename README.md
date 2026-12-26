@@ -89,6 +89,10 @@ written from memory, and anything a source does not provide reads **No data**.
   minimum score, confirmed only, and words in the headline. They combine, each
   can be removed on its own, and all are in the URL, so any view can be shared.
   A source type with nothing in the time range is not offered until it has.
+- **Sharing.** The button beside a country's name, or above the news, opens the
+  phone's own share sheet; on a computer it copies the link. In a chat or a post
+  the link shows a picture of the country on the globe, and the story from there
+  that most outlets carry, with who reported it and when. See [Links](#links).
 - **Room for the globe.** The buttons on its edges hide the column beside them,
   and the one under the zoom hides both. It is remembered. Opening a country brings
   the right one back until the country is closed.
@@ -197,6 +201,9 @@ nobody is looking and up to every ten minutes when somebody is. A day of
 pictures is about 45 MB of the free plan's 5 GB. A reader who plays the whole
 day downloads about 10 MB.
 
+Opening the page itself is one request to the worker, which is what gives a link its
+own preview. The files it then loads, pictures included, are not.
+
 There is no cron trigger. Each object wakes itself with an alarm, and a request
 restarts it if it ever stops.
 
@@ -282,7 +289,9 @@ describes fighting, and for the country it places the fighting in. Deaths alone
 are not fighting: "killed in" and "death toll" once marked Peru as a conflict
 zone for a landslide and South Africa for bus crashes, so now something
 military has to have caused them. Threats, history, trials and figures of
-speech do not count either, and a trade truce is no truce. Ships hit off a coast
+speech do not count either, and a trade truce is no truce. Nor does what invades
+without an army: record numbers of fire ants, and a village's wartime history, once
+marked Japan. Ships hit off a coast
 make **tension** at most: Romania and Oman were in a conflict for theirs.
 
 A headline about a war also names countries that are not in it, so where the
@@ -752,6 +761,9 @@ The stars are the list that comes with
 Visualization Studio, from ESA's Gaia). `scripts/build-sky.py` makes both files, 48 KB
 together.
 
+**Pictures on links** — NASA's Blue Marble, in the public domain, with the outlines of
+the globe over it. `scripts/build-cards.mjs` draws all 236 and the one of the page.
+
 **Photos** — each outlet's own, from its feed, loaded straight from that outlet
 and never stored here.
 
@@ -847,7 +859,8 @@ npm run test:shapes
 Checks what the globe makes of those files: that every country is coloured once
 and all over, that long straight borders run where they do on the ground, and
 that all of it stays small enough for a phone. Also what the page asks of a phone
-that has closed it before.
+that has closed it before, that each country is looked at whole and not only its largest
+island, and that each has its picture for a link.
 
 ```bash
 npm run test:motion
@@ -961,6 +974,7 @@ shared/live.ts      What the worker and the browser agree on: story shape,
 shared/weather.ts   The same for the weather, and its score
 worker/
   index.ts          Front door: static files, and everything else to the hub
+  share.ts          What a link says of itself where it is shared
   hub.ts            The Durable Object: asks sources, keeps news, pushes changes
   store.ts          Its SQLite storage
   weather.ts        Another Durable Object: keeps the last day of weather
@@ -1021,6 +1035,7 @@ scripts/
   build-search.mjs      What the search box looks through, from both of those
   build-lights.py       Draws the city lights from NASA's survey
   build-sky.py          Makes the stars and the Milky Way behind the globe
+  build-cards.mjs       Draws the picture that a link to each country shows
   with-fixture.mjs      Runs the app, or a test, against sample news
   fixture-bridge.mjs    The sample sources
   dev-fetch-bridge.mjs  Local relay for workerd's DNS limitation
@@ -1035,6 +1050,14 @@ of it because it is one global feed and everyone sees the same one.
 one, because it slept or lost its connection, sees the gap and reloads its data
 once. If sockets are blocked on a network, the page falls back to asking once a
 minute and says so.
+
+<a id="links"></a>
+**A link says what it leads to.** The apps that show links do not run the page; they
+read a few tags in it. So the page passes through the worker, which fills those in for
+the country or city in the address and asks the hub for the story. A reader's own
+browser shows none of that, and is not made to wait for it. If the hub does not answer
+in four seconds the link goes without a headline. The pictures say nothing of war or
+peace, because a chat keeps them long after that has changed.
 
 **Search is answered in the page.** The first time the box is used it fetches
 one file of names (205 KB), and from then on each letter takes a few milliseconds

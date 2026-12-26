@@ -30,6 +30,7 @@ import { installSearch } from './ui/search';
 import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
 import { Storms } from './ui/storms';
+import { shareButton } from './ui/share';
 import { announce, toast } from './ui/toast';
 import type { StoryContext } from './ui/story';
 import type { Weather } from './ui/weather';
@@ -184,6 +185,7 @@ async function boot(): Promise<void> {
 
   const sheet = new Sheet(app, $('#sheet-head'));
   const showTab = installTabs(app, sheet, feed);
+  $('#sheet-share').append(shareButton('Share this page', () => feed.shared));
 
   // Stepping from one to the next is one visit: Back leaves it, not each stop.
   const rounds = new Rounds(meta.categories, (iso2, about) => {

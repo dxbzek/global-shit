@@ -1,7 +1,7 @@
 import { listName } from '../names';
 import type { AppMeta, CountryRow } from '../api';
 import { tour } from '../prefs';
-import { button, el } from './dom';
+import { button, el, icon } from './dom';
 
 /** What counts as trouble, gravest first. */
 const TROUBLE = ['war', 'conflict', 'tension'];
@@ -157,14 +157,4 @@ export class Rounds {
       icon('M4.5 9.8 8 6.3l3.5 3.5'),
     );
   }
-}
-
-function icon(path: string): SVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  line.setAttribute('d', path);
-  svg.append(line);
-  return svg;
 }

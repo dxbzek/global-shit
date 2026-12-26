@@ -1,5 +1,6 @@
 import type { Env } from './env';
 import { appMeta, json, notFound, searchCountries } from './api';
+import { page } from './share';
 
 export { PulseHub } from './hub';
 export { WeatherHub } from './weather';
@@ -20,6 +21,8 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
+    // The page itself, which says what it is to whoever only wants to show a link to it.
+    if (path === '/' && (request.method === 'GET' || request.method === 'HEAD')) return page(request, env);
     if (!path.startsWith('/api/')) {
       // Everything else is the single-page app, served from Workers Assets.
       return env.ASSETS.fetch(request);

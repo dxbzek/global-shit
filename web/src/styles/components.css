@@ -598,7 +598,8 @@
 
 .panel-head { display: flex; align-items: center; gap: 15px; padding-block: 20px 18px; padding-right: 10px; }
 .panel-head .star { width: 36px; height: 36px; margin-left: auto; font-size: 19px; }
-.panel-head .star + .close { margin-left: -8px; }
+.panel-head .star + .share,
+.panel-head .share + .close { margin-left: -13px; }
 .flag { flex: none; width: auto; height: 34px; border: 1px solid var(--rule); }
 .search-result .flag { width: 24px; height: 18px; object-fit: cover; }
 .panel-title { min-width: 0; }
@@ -702,7 +703,10 @@
   .country-open { min-height: 44px; font-size: 15px; }
   .star { width: 52px; height: 44px; font-size: 18px; }
   .country-row .star[aria-pressed='false'] { opacity: 0.7; }
-  .close { width: 44px; height: 44px; }
+  .close,
+  .share { width: 44px; height: 44px; }
+  .panel-head .star { width: 44px; height: 44px; }
+  .share svg { width: 18px; height: 18px; }
 
   .discussion-title { padding-block: 3px; font-size: 16px; }
   .story { padding-block: 17px 13px; }

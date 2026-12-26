@@ -2,7 +2,9 @@ import type { AppMeta, CountryDetail, Meta, Organization } from '../api';
 import type { Watchlist } from '../prefs';
 import { starButton } from './countries';
 import { button, el, exactTime, flag, timeEl, cite, dataRow, noData, skeleton } from './dom';
+import { shareButton } from './share';
 import { StoryList, translatedFrom, type StoryContext } from './story';
+import { DEFAULT_STATE, toSearch } from '../state';
 
 /**
  * The country panel.
@@ -120,6 +122,10 @@ export class CountryPanel {
       flag(iso2, name, 160),
       el('div', { class: 'panel-title' }, [this.heading, el('span', { class: 'panel-place', text: place })]),
       starButton(this.watchlist, iso2, name, this.watchlist.has(iso2)),
+      shareButton(`Share ${name}`, () => ({
+        title: `${this.place?.name ? `${this.place.name}, ` : ''}${name} — World Pulse`,
+        search: toSearch({ ...DEFAULT_STATE, country: iso2, place: this.place?.key ?? null }),
+      })),
       button({ class: 'close', 'aria-label': 'Back to the latest news', title: 'Close (Esc)' }, [
         el('span', { 'aria-hidden': 'true', text: '×' }),
       ], this.onClose),

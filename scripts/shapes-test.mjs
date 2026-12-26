@@ -9,7 +9,7 @@
  * phone gives a page: the first way of drawing it took 600 MB, and phones closed
  * the page. Also what the page asks of a phone that did.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { exit } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +162,30 @@ for (const [file, drawn, most] of LEVELS) {
     const rough = outlineOf(rings, iso2, 0).reduce((n, ring) => n + ring.length, 0);
     check(`and ${iso2}'s has no more points than its coast`, outline.reduce((n, ring) => n + ring.length, 0) <= rough);
   }
+}
+
+console.log('a link to a country');
+{
+  const { COUNTRY_LIST } = await load('worker/lib/countries.generated.ts');
+  const sizes = [...COUNTRY_LIST.map((c) => c.iso2), 'world'].map((id) => {
+    const file = resolve(root, `web/public/share/${id}.jpg`);
+    return [id, existsSync(file) ? statSync(file).size : 0];
+  });
+  const none = sizes.filter(([, size]) => !size).map(([id]) => id);
+  check('every country has its picture', !none.length, none.join(' ') || `${sizes.length}`);
+  // WhatsApp leaves out a picture that is much larger.
+  const large = sizes.filter(([, size]) => size > 250_000).map(([id]) => id);
+  check('and none is too large to be shown', !large.length, large.join(' ') || `${Math.round(Math.max(...sizes.map(([, size]) => size)) / 1024)} KB at most`);
+  const frames = Object.fromEntries(COUNTRY_LIST.map((c) => [c.iso2, c.bbox]));
+  const holds = (id, lon, lat) => {
+    const [west, south, east, north] = frames[id];
+    return lat >= south && lat <= north && (lon - west + 360) % 360 <= (east - west + 360) % 360;
+  };
+  const cities = [['JP', 141.35, 43.06], ['JP', 130.55, 31.6], ['NZ', 174.76, -36.85], ['NZ', 168.66, -45.03], ['MY', 101.69, 3.14], ['MY', 116.07, 5.98],
+    ['ID', 106.85, -6.21], ['ID', 140.7, -2.53], ['PH', 125.6, 7.07], ['DK', 12.57, 55.68], ['GR', 25.14, 35.34], ['FJ', 178.44, -18.14], ['RU', 177.5, 64.73]];
+  const out = cities.filter((c) => !holds(...c)).map(([id, lon, lat]) => `${id} ${lon},${lat}`);
+  check('a country is looked at whole, not only its largest island', !out.length, out.join('; '));
+  check('but without what lies an ocean away', !holds('FR', -52.33, 4.92) && !holds('US', -157.86, 21.31));
 }
 
 console.log('one line');

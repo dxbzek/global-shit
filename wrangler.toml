@@ -2,12 +2,14 @@ name = "world-pulse"
 main = "worker/index.ts"
 compatibility_date = "2025-07-01"
 
-# Serves the built single-page app. Any path that is not /api/* falls through
-# to these assets, so deep links like /?c=UA load the app shell.
+# Serves the built single-page app. Only the page itself and /api/* come to the
+# worker first: the page so that a link to a country can show that country where
+# it is shared (see worker/share.ts). Everything else is a file, and costs nothing.
 [assets]
 directory = "dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+run_worker_first = ["/", "/api/*"]
 
 # The hub: one Durable Object that asks the sources, stores the news in its own
 # SQLite database and pushes changes to every open page. It runs on its own

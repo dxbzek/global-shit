@@ -64,7 +64,7 @@ export class Sheet {
       held = false;
       if (!moved) {
         if (this.settling !== undefined) this.set(this.snap);
-        if (e.type === 'pointerup' && !(e.target instanceof Element && e.target.closest('[role="tab"]'))) {
+        if (e.type === 'pointerup' && !(e.target instanceof Element && e.target.closest('button'))) {
           this.set(this.snap === 'half' ? 'full' : 'half');
         }
         return;

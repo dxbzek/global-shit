@@ -11,6 +11,19 @@
       content="World news on a live globe. Stories appear where they happen as they are published, each with its sources and how well evidenced it is."
     />
 
+    <!-- What a link to this page shows where it is shared. A link to a country has its own: see worker/share.ts. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="World Pulse" />
+    <meta property="og:title" content="World Pulse — live world news globe" />
+    <meta property="og:description" content="World news on a live globe. Stories appear where they happen as they are published, each with its sources." />
+    <meta property="og:url" content="/" />
+    <meta property="og:image" content="/share/world.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Earth from space" />
+    <meta name="twitter:card" content="summary_large_image" />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!--
@@ -74,6 +87,7 @@
             <button type="button" role="tab" data-tab="latest" aria-controls="latest" aria-selected="true">Latest</button>
             <button type="button" role="tab" data-tab="countries" aria-controls="countries" aria-selected="false" tabindex="-1">Countries</button>
           </div>
+          <span id="sheet-share"></span>
         </div>
 
         <section id="countries" class="pane pane-countries" aria-label="Countries"></section>

@@ -281,6 +281,17 @@ a.cite:hover { color: var(--ink); text-decoration-color: currentColor; }
 }
 .close:hover { color: var(--ink); }
 
+.share {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  color: var(--ink-dim);
+}
+.share:hover { color: var(--ink); }
+.share svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+
 .detail {
   font-size: 12px;
   line-height: 1.5;

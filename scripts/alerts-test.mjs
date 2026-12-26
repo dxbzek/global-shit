@@ -81,8 +81,13 @@ function phone(service) {
 
 const get = async (path) => (await fetch(`${APP}${path}`)).json();
 const post = (path, body) => fetch(`${FIXTURE}${path}`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
-const ask = (method, body, type = 'application/json') =>
-  fetch(`${APP}/api/alerts`, { method, headers: { 'content-type': type }, body: JSON.stringify(body) });
+const ask = async (method, body, type = 'application/json') => {
+  for (let left = 3; ; left--) {
+    const res = await fetch(`${APP}/api/alerts`, { method, headers: { 'content-type': type }, body: JSON.stringify(body) });
+    // `wrangler dev` itself, after a body the worker did not read to its end: it asks for another try.
+    if (!left || res.status !== 503 || !(await res.clone().text()).startsWith('Your worker restarted')) return res;
+  }
+};
 const pushes = async (p) => (await (await fetch(`${FIXTURE}/pushes`)).json()).filter((x) => x.to === p.endpoint);
 const notes = async (p) => (await pushes(p)).filter((x) => x.status === 201).map((x) => p.read(b64(x.body)));
 async function until(probe, ms, every = 250) {

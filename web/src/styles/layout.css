@@ -179,6 +179,8 @@
   margin-bottom: 12px;
 }
 .pane-title > :last-child { margin-left: auto; }
+.pane-links { display: flex; align-items: center; gap: 6px; }
+.pane-links .share { width: 30px; height: 30px; margin: -8px -8px -8px 0; }
 .pane-title h2 { font-size: 25px; line-height: 1.1; letter-spacing: -0.018em; }
 .pane-count { font-size: 12px; color: var(--ink-faint); }
 
@@ -494,6 +496,7 @@
     background: var(--rule-strong);
   }
   .sheet-head [role='tablist'] { display: flex; flex: 1; gap: 22px; padding: 0 var(--gutter); }
+  #sheet-share { position: absolute; right: 6px; bottom: 0; }
   .sheet-head [role='tab'] {
     font: 600 19px var(--serif);
     letter-spacing: -0.01em;
@@ -533,7 +536,8 @@
   /* A country takes over the sheet: only the grip is left above it. */
   [data-country] { --sheet-head-h: 19px; }
   [data-country] .sheet-head { border-bottom: 0; }
-  [data-country] .sheet-head [role='tablist'] { display: none; }
+  [data-country] .sheet-head :is([role='tablist'], #sheet-share),
+  .pane-links .share { display: none; }
   /* Its own way in would fight with the sheet's. */
   .pane-country { z-index: 12; animation-name: fade-in; }
 

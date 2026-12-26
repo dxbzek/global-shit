@@ -10,6 +10,7 @@
  *   npm run test:live
  */
 
+import { request } from 'node:http';
 import { env, exit } from 'node:process';
 import { inflateSync } from 'node:zlib';
 
@@ -189,6 +190,39 @@ check('on the very city it happened in', inEnglish?.place?.name === 'Beira' && i
   const { lat, lon } = inEnglish?.place ?? {};
   const only = await get(`/api/country/MZ?since=168&place=${lat},${lon}`);
   check("and whose page has that city's news alone", only.place?.name === 'Beira' && only.stories.length > 0 && only.stories.every((s) => s.place?.name === 'Beira'), `${only.newsTotal}`);
+
+  // What an app that shows links reads: the tags, and nothing that has to be run.
+  const plain = (s) => s?.replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const shared = async (path, headers) => {
+    // Not with fetch(), which says for itself what kind of request it is.
+    const { status, html } = await new Promise((resolve, reject) => {
+      request(`${APP}${path}`, { headers: headers ?? {} }, async (res) => {
+        let all = '';
+        for await (const piece of res.setEncoding('utf8')) all += piece;
+        resolve({ status: res.statusCode, html: all });
+      }).on('error', reject).end();
+    });
+    const tag = (name) => plain(html.match(new RegExp(`<meta property="og:${name}" content="([^"]*)"`))?.[1]);
+    return { status, html, title: tag('title'), text: tag('description'), image: tag('image'), url: tag('url'), tab: html.match(/<title>([^<]*)</)?.[1] };
+  };
+  const country = await shared('/?c=mz&cat=economy');
+  check('a link to a country says which, and what is reported from there, by whom and when',
+    country.title === 'Mozambique — World Pulse' && country.tab === country.title && /^Beira port reopens.* \(.+, translated, \d+ \w+\)$/.test(country.text), country.text);
+  check('with its picture, at an address that is whole', country.image === `${APP}/share/MZ.jpg` && country.url === `${APP}/?c=MZ`, country.image);
+  const photo = await fetch(country.image);
+  check('which is there', photo.headers.get('content-type') === 'image/jpeg' && (await photo.arrayBuffer()).byteLength > 5000);
+  const city = await shared(`/?c=MZ&at=${lat},${lon}`);
+  check('a link to a city says so', city.title === 'Beira, Mozambique — World Pulse' && city.text === country.text, city.title);
+  const front = await shared('/');
+  check('a link to the page has the story of the hour', front.title.startsWith('World Pulse') && /\(.+\)$/.test(front.text) && front.image === `${APP}/share/world.jpg`, front.text);
+  const odd = await shared('/?c=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&at=x');
+  check('an address that means nothing is the page as it is', odd.title === front.title && !odd.html.includes('alert(1)') && odd.url === `${APP}/`);
+  const reading = await shared('/?c=MZ', { 'sec-fetch-mode': 'navigate', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Safari/604.1' });
+  check('a reader is not kept waiting for a headline only others see', reading.tab === 'Mozambique — World Pulse' && !reading.text.startsWith('Beira'), reading.text);
+  const showing = await shared('/?c=MZ', { 'sec-fetch-mode': 'navigate', 'user-agent': 'Mozilla/5.0 (Macintosh) facebookexternalhit/1.1 Facebot Twitterbot/1.0' });
+  check('an app that shows links with a whole browser gets one', showing.text === country.text);
+  check('and all of them get the app', [country, front, odd, reading, showing].every((x) => x.status === 200 && x.html.includes('<div id="app"')));
+  check('what the page asks the hub is not on offer to others', (await fetch(`${APP}/api/preview?c=MZ`)).status === 404);
 }
 
 await post('/inject', { title: 'Beira port in Mozambique reopens after cyclone damage', hosts: ['www.france24.com'] });

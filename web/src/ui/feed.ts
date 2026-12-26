@@ -1,6 +1,7 @@
 import type { AppMeta, Counts, StoryView } from '../api';
 import type { Model } from '../model';
-import { DEFAULT_STATE, hasActiveFilters, type AppState, type Store } from '../state';
+import { DEFAULT_STATE, hasActiveFilters, toSearch, type AppState, type Store } from '../state';
+import { shareButton, type Shared } from './share';
 import { now } from '../clock';
 import { button, el, exactTime, skeleton, timeAgo } from './dom';
 import { StoryList, type StoryContext } from './story';
@@ -87,7 +88,7 @@ export class FeedView {
 
     root.replaceChildren(
       el('header', { class: 'pane-head' }, [
-        el('div', { class: 'pane-title' }, [el('h2', { text: 'Latest' }), this.summary, this.filtersButton]),
+        el('div', { class: 'pane-title' }, [el('h2', { text: 'Latest' }), this.summary, el('span', { class: 'pane-links' }, [this.filtersButton, shareButton('Share this page', () => this.shared)])]),
         this.controls,
       ]),
       el('div', { class: 'pill-anchor' }, [this.pill]),
@@ -97,6 +98,11 @@ export class FeedView {
       if (this.scroller.scrollTop < AT_TOP) this.clearUnseen();
     }, { passive: true });
     this.note.append(...waiting());
+  }
+
+  /** The feed as it is filtered now. Not by whom this reader watches, which is not known elsewhere. */
+  get shared(): Shared {
+    return { title: 'World Pulse', search: toSearch({ ...this.store.get(), country: null, place: null, watching: false, countrySort: DEFAULT_STATE.countrySort }) };
   }
 
   scrollToTop(): void {

@@ -888,6 +888,27 @@ async function atDesk(browser) {
     must((await page.locator('.applied-tag', { hasText: '7 days' }).count()) === 1, 'time range lost');
   });
 
+  await check('a country, a city and a filtered feed can each be passed on', async () => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const copied = async (button) => {
+      await button.click();
+      await page.locator('.toast', { hasText: 'Link copied' }).waitFor();
+      return page.evaluate(() => navigator.clipboard.readText());
+    };
+    await page.goto(`${BASE}/?c=JP&cat=economy&watching=1`);
+    await page.locator('#country h2', { hasText: 'Japan' }).waitFor();
+    const country = await copied(page.locator('#country .share'));
+    must(country === `${new URL(BASE).origin}/?c=JP`, `it copied ${country}`);
+    await shot('shared');
+    await page.keyboard.press('Escape');
+    const feed = await copied(page.locator('#latest .share'));
+    must(feed === `${new URL(BASE).origin}/?cat=economy`, `it copied ${feed}`);
+    await page.goto(`${BASE}/?c=JP&at=35.6895,139.6917`);
+    await page.locator('#country h2').first().waitFor();
+    const city = new URL(await copied(page.locator('#country .share')));
+    must(city.searchParams.get('at') === '35.6895,139.6917', `it copied ${city}`);
+  });
+
   await check('an old link to a source that is gone still opens on the news', async () => {
     await page.goto(`${BASE}/?src=reddit`);
     await page.waitForFunction(() => document.querySelectorAll('.pane-latest .story').length > 5, null, { timeout: 20_000 });
@@ -979,6 +1000,24 @@ async function onPhone(browser) {
     must(Math.round(box.width) === 390, `panel is ${box.width}px wide`);
     await page.locator('#country .close').tap();
     must(await page.locator('#country').isHidden(), 'it did not close');
+  });
+
+  await check("sharing opens the phone's own way of doing it, and leaves the sheet where it is", async () => {
+    await page.evaluate(() => {
+      window.passedOn = [];
+      navigator.share = async (what) => void window.passedOn.push(what);
+    });
+    const last = async () => (await page.waitForFunction(() => window.passedOn.pop())).jsonValue();
+    await page.locator('#sheet-share .share').tap();
+    must((await last()).url === `${new URL(BASE).origin}/`, 'the page itself was not shared');
+    must((await page.locator('#app').getAttribute('data-sheet')) === 'half', 'the sheet moved');
+    await page.locator('#countries .country-open').first().tap();
+    const name = await page.locator('#country h2').first().innerText();
+    await page.locator('#country .share').tap();
+    const { title, url } = await last();
+    must(title === `${name} — World Pulse` && /\/\?c=[A-Z]{2}$/.test(url), `${title} ${url}`);
+    must(await page.locator('#sheet-share').isHidden(), 'there are two ways to share on one screen');
+    await page.locator('#country .close').tap();
   });
 
   await check('a thumb can go from one conflict to the next', async () => {

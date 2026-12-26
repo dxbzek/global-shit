@@ -159,6 +159,7 @@ const run = (stories: StoryView[], q: Query): StoryView[] =>
 // ---------------------------------------------------------------------------
 
 export function respond(path: string, url: URL, s: Snapshot, env: Env): Response {
+  if (path === '/api/preview') return preview(url, s);
   if (path === '/api/feed') return feed(url, s);
   if (path === '/api/countries') return countries(url, s);
   if (path === '/api/cities') return cities(url, s);
@@ -188,6 +189,38 @@ function feed(url: URL, s: Snapshot): Response {
     discussions: s.discussions?.data ?? [],
     meta: newsMeta(s),
   });
+}
+
+/** What a link shows of the news it opens on. See share.ts. */
+export interface Preview {
+  /** The city the link is to, if it is known here. */
+  city: string | null;
+  headline: string | null;
+}
+
+const PREVIEW_HOURS = 24;
+
+/**
+ * The story of the day from there: the one most outlets carry, or the newest if
+ * there has been none. A preview stays in a chat for good, so it says who
+ * reported it and on which day.
+ */
+function preview(url: URL, s: Snapshot): Response {
+  const iso2 = url.searchParams.get('c');
+  const at = url.searchParams.get('at');
+  const near = s.rollup.stories.filter((x) => (!iso2 || x.countries.includes(iso2)) && (!at || (x.place !== null && placeKey(x.place) === at)));
+  const since = new Date(Date.now() - PREVIEW_HOURS * 3_600_000).toISOString();
+  // What is told of a country first, before what only names it among others.
+  const own = (x: StoryView) => (iso2 && x.countries[0] === iso2 ? 1 : 0);
+  const today = near.filter((x) => x.latestAt >= since);
+  const [story] = today.length
+    ? today.sort((a, b) => own(b) - own(a) || b.outletCount - a.outletCount || b.latestAt.localeCompare(a.latestAt))
+    : near.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+  const day = story && new Date(story.latestAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return json({
+    city: (at && near[0]?.place?.name) || null,
+    headline: story ? `${story.title} (${story.outlet.name}${story.original ? ', translated' : ''}, ${day})` : null,
+  } satisfies Preview);
 }
 
 /** What the dots on the cities are drawn from. The page keeps it up to date with what it is pushed. */
