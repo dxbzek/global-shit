@@ -338,6 +338,36 @@ async function atDesk(browser) {
   await page.waitForTimeout(1800);
   await shot('country');
 
+  await check('a country whose answer gets lost is asked for again, and says so meanwhile', async () => {
+    const open = async (typed, name) => {
+      await page.keyboard.press('/');
+      await page.locator('#search-input').fill(typed);
+      await page.locator('.search-result', { hasText: name }).first().waitFor();
+      await page.keyboard.press('Enter');
+      await page.locator('#country h2', { hasText: name }).waitFor();
+    };
+    const reason = page.locator('#country .status .reason');
+    let asked = 0;
+    const lost = /\/api\/country\/KE/;
+    // The first is never answered, as when the server goes away in the middle.
+    await page.route(lost, (route) => (++asked === 1 ? undefined : route.continue()));
+    await open('keny', 'Kenya');
+    await page.locator('#country .empty', { hasText: 'Loading the news about Kenya' }).waitFor({ timeout: 2000 });
+    await reason.waitFor({ timeout: 15_000 });
+    must(asked === 2, `it was asked for ${asked} times`);
+    await page.unroute(lost);
+    const none = /\/api\/country\/PE/;
+    await page.route(none, (route) => route.abort('internetdisconnected'));
+    await open('peru', 'Peru');
+    await page.locator('#country .empty', { hasText: 'could not be reached' }).waitFor({ timeout: 6000 });
+    await page.unroute(none);
+    await page.locator('#country .chip', { hasText: 'Try again' }).click();
+    await reason.waitFor();
+    // As it was found.
+    await open('braz', 'Brazil');
+    await reason.waitFor();
+  });
+
   await check('a country can be watched, and the watchlist filters the feed', async () => {
     await page.locator('#country .star').click();
     must((await page.locator('#country .star').getAttribute('aria-pressed')) === 'true', 'the star did not fill');

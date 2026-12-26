@@ -70,7 +70,8 @@ export class CountryPanel {
     this.root.setAttribute('aria-label', name);
     this.renderHead(iso2, name, place);
     this.body.replaceChildren(
-      ...[60, 44, 120].map((h) => el('div', { class: 'section' }, [skeleton(10, '32%'), skeleton(h)])),
+      el('div', { class: 'section' }, [el('p', { class: 'empty', text: `Loading the news about ${name}…` }), skeleton(60)]),
+      ...[44, 120].map((h) => el('div', { class: 'section' }, [skeleton(10, '32%'), skeleton(h)])),
     );
     this.body.scrollTop = 0;
     this.heading?.focus({ preventScroll: true });

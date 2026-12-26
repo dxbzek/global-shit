@@ -117,8 +117,9 @@ czm_material czm_getMaterial(czm_materialInput here) {
   // Laid one over the next, each hiding a share of what is beneath.
   vec3 color = vec3(0.86, 0.50, 0.30) * dusk;
   float alpha = dusk;
-  float shade = dark * 0.80;
-  color = vec3(0.010, 0.016, 0.034) * shade + color * (1.0 - shade);
+  // As under a full moon: blue, and every coast can still be made out.
+  float shade = dark * 0.4;
+  color = vec3(0.095, 0.160, 0.275) * shade + color * (1.0 - shade);
   alpha = shade + alpha * (1.0 - shade);
   float glow = clamp(city * strength, 0.0, 1.0);
   vec3 lamp = mix(vec3(0.98, 0.62, 0.30), vec3(1.0, 0.92, 0.78), city);

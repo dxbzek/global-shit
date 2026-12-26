@@ -87,7 +87,7 @@ const RANK: Record<StatusId, number> = { unknown: 0, peace: 1, tension: 2, confl
 /** With the weather on, how much of a country's colour is left. It has to show through to the rain. */
 const FILL_UNDER_WEATHER = 0.3;
 /** Laid over every other country while one is open, so the eye goes to it. */
-const VEIL = Color.BLACK.withAlpha(0.46);
+const VEIL = Color.BLACK.withAlpha(0.16);
 
 const PAPER = Color.fromCssColorString('#ede8e0');
 const INK_RED = Color.fromCssColorString('#c8372d');
@@ -117,7 +117,7 @@ const CITY_PIN_FADES = new NearFarScalar(2.6e6, 1, 3.6e6, 0);
 /** Below this height the name of a city in the news makes room for its dot. */
 const CITY_PINS_BELOW = 3.1e6;
 /** How the satellite pictures are toned: as a backdrop from far off, as they are from close by. */
-const TONED = { brightness: 0.78, saturation: 0.62, contrast: 1.1 };
+const TONED = { brightness: 0.79, saturation: 0.68, contrast: 0.96 };
 const TONE_FADES = [3e5, 4e6] as const;
 /** Pictures that fail in a row before the reader is told. One lost now and then is nothing. */
 const FAILURES = 6;

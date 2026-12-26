@@ -159,6 +159,33 @@ async function get<T>(path: string, request: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Milliseconds an answer may take, and how long when it is asked for once more. */
+const PATIENCE = [8_000, 25_000] as const;
+
+/** Asks a second time when no answer comes, so that nobody is left before an empty page. */
+async function surely<T>(path: string): Promise<T> {
+  const ask = async (ms: number): Promise<T> => {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), ms);
+    try {
+      return await get<T>(path, { signal: stop.signal });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(stop.signal.aborted ? 'the server took too long to answer' : 'the server could not be reached', 0);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    return await ask(PATIENCE[0]);
+  } catch (err) {
+    const { status } = err as ApiError;
+    if (status >= 400 && status < 500) throw err;
+    await new Promise((done) => setTimeout(done, 700));
+    return ask(PATIENCE[1]);
+  }
+}
+
 const send = <T>(method: 'POST' | 'DELETE', path: string, body: unknown): Promise<T> =>
   get<T>(path, { method, headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -167,7 +194,7 @@ export const api = {
   feed: (query: string) => get<FeedResponse>(`/api/feed?${query}`),
   cities: (query: string) => get<CitiesResponse>(`/api/cities${query ? `?${query}` : ''}`),
   countries: () => get<{ revision: number; countries: CountryRow[]; meta: Meta }>('/api/countries'),
-  country: (iso2: string, query = '') => get<CountryDetail>(`/api/country/${iso2}?${query}`),
+  country: (iso2: string, query = '') => surely<CountryDetail>(`/api/country/${iso2}?${query}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
   quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
   hazards: () => get<HazardIndex>('/api/hazards'),
