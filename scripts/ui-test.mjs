@@ -487,6 +487,53 @@ async function atDesk(browser) {
     await page.keyboard.press('Escape');
   });
 
+  if (FIXTURE) await check('storms and large fires are on the globe without the weather, and can be taken off it', async () => {
+    // A link to the town where the sample burns, so that it is in the middle.
+    await page.goto(`${BASE}/?c=AU&at=${encodeURIComponent('-35.0269,117.8837')}`);
+    await page.locator('#country .city-name', { hasText: 'Albany' }).waitFor();
+    await page.waitForFunction(() => document.querySelector('#fire-count').textContent === '2', null, { timeout: 30_000 });
+    await page.waitForTimeout(2500);
+    const box = await page.locator('#globe canvas').boundingBox();
+    const pointed = page.locator('#hover-card', { hasText: /Large fire\s*At Albany, Australia\s*Seen .* ago/ });
+    // The town is framed a little above the middle, clear of what lies over the map.
+    const flame = [box.x + box.width / 2, box.y + box.height / 2 + 8];
+    while (!(await pointed.isVisible())) {
+      flame[1] -= 8;
+      must(flame[1] > box.y + box.height / 4, 'there is no flame where the fire is');
+      await page.mouse.move(...flame, { steps: 2 });
+      await page.waitForTimeout(250);
+    }
+    await page.mouse.click(...flame);
+    const card = page.locator('#event-card');
+    await card.waitFor();
+    const said = await card.innerText();
+    must(/Large fire/.test(said) && /1,200 megawatts/.test(said) && /not what lit it/.test(said), `the fire says "${said}"`);
+    must(/^https:\/\/firms\.modaps\.eosdis\.nasa\.gov\/map\//.test(await card.locator('a').getAttribute('href')), 'no link to NASA');
+    await shot('fire');
+    await page.keyboard.press('Escape');
+    must(await card.isHidden(), 'Escape did not close it');
+    must((await page.locator('#weather-toggle').getAttribute('aria-pressed')) !== 'true', 'the weather is on');
+    must((await page.locator('.storm-name', { hasText: 'Sample' }).count()) === 1 && (await page.locator('#storm-count').textContent()) === '1', 'the storm is not there');
+    const flip = async () => {
+      await page.locator('#layers-toggle').click();
+      for (const layer of ['storms', 'fires']) await page.locator(`#layers-menu input[value=${layer}]`).click();
+      await shot('layers');
+      await page.keyboard.press('Escape');
+      if (await page.locator('#layers-menu').isVisible()) await page.locator('#layers-toggle').click();
+      await page.mouse.move(flame[0] + 60, flame[1] + 60);
+      await page.waitForTimeout(400);
+      await page.mouse.move(...flame, { steps: 3 });
+      await page.waitForTimeout(400);
+    };
+    const there = async () => [await page.locator('#hover-card', { hasText: 'Large fire' }).isVisible(), await page.locator('.storms').isVisible()].join();
+    await flip();
+    must((await there()) === 'false,false', `taken off, they are still there: ${await there()}`);
+    // And they stay off for the next visit.
+    must(await page.evaluate(() => /"fires":false/.test(localStorage['world-pulse:layers'])), 'it is not remembered');
+    await flip();
+    must((await there()) === 'true,true', `put back, they are not there: ${await there()}`);
+  });
+
   if (FIXTURE) await check('the weather goes over the globe, storms by name, and says how far to trust it', async () => {
     await page.goto(`${BASE}/?c=PH`);
     await page.locator('#country .status .reason').waitFor();
@@ -499,6 +546,7 @@ async function atDesk(browser) {
     const points = await page.locator('.weather-panel .pts').allInnerTexts();
     must(points.length === 4 && points.reduce((n, p) => n + parseInt(p, 10), 0) === Number(await page.locator('.weather-panel .score').innerText()), `the parts are ${points.join()}`);
     must(/NOAA rain/.test(await page.locator('.weather-panel').innerText()), 'it does not say where it comes from');
+    must((await page.locator('.storm-name').count()) === 1, 'the storm is there twice');
     await shot('weather-score');
     await page.keyboard.press('Escape');
     must(await page.locator('.weather-panel').isHidden() && (await page.locator('#country').isVisible()), 'Escape did not close the score alone');
@@ -565,7 +613,7 @@ async function atDesk(browser) {
     await page.reload();
     await page.locator('.weather-score').waitFor({ timeout: 30_000 });
     await page.locator('#weather-toggle').click();
-    must(await page.locator('.weather').isHidden() && !(await page.locator('.storm-name').count()), 'it did not go away');
+    must(await page.locator('.weather').isHidden() && (await page.locator('.storm-name').count()) === 1, 'it did not go away, or took the storm with it');
     // As the ones after this expect to find it.
     await page.goto(BASE);
     await page.locator('#latest .story-title').first().waitFor();
@@ -1225,8 +1273,8 @@ async function leftOpen(browser) {
     const toast = page.locator('.toast', { hasText: 'Magnitude 7.1' });
     await toast.waitFor({ timeout: 40_000 });
     await toast.locator('.toast-action').click();
-    await page.locator('#quake-card', { hasText: 'Sample City' }).waitFor();
-    must(/^https:/.test(await page.locator('#quake-card a').getAttribute('href')), 'no link to USGS');
+    await page.locator('#event-card', { hasText: 'Sample City' }).waitFor();
+    must(/^https:/.test(await page.locator('#event-card a').getAttribute('href')), 'no link to USGS');
     await page.waitForTimeout(1500);
     await shot('quake');
   });

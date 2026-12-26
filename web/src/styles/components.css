@@ -68,9 +68,11 @@
 .key-ring { width: 13px; height: 13px; border: 2px solid var(--ink); border-radius: 50%; }
 .key-night { width: 14px; height: 14px; background: linear-gradient(90deg, var(--ink-dim) 50%, #26231f 50%); border-radius: 50%; }
 .key-name { font-size: 11px; }
+.key-storm { width: 16px; height: 16px; fill: none; stroke: var(--ink); stroke-width: 1.7; }
+.layers-menu .key-fire { stroke: none; width: 15px; height: 15px; fill: #ff8a26; }
 
 .hover-card,
-.quake-card {
+.event-card {
   position: absolute;
   background: var(--sheet);
   border: 1px solid var(--rule-strong);
@@ -92,13 +94,14 @@
 .hover-card .dot { display: inline-block; margin-right: 6px; }
 .hover-title { display: -webkit-box; margin-top: 4px; overflow: hidden; font: 400 13px/1.35 var(--serif); color: var(--ink); -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
-.quake-card { top: 14px; left: 14px; z-index: 6; width: min(300px, calc(100% - 76px)); padding: 12px 8px 12px 14px; }
-.quake-top { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; }
-.quake-top .detail { display: block; }
-.quake-top strong { font: 600 15px/1.3 var(--serif); }
-.quake-magnitude { font-size: 30px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
-.quake-card > .detail { margin-top: 8px; }
-.quake-card > .cite { display: inline-block; margin-top: 8px; }
+.event-card { top: 14px; left: 14px; z-index: 6; width: min(300px, calc(100% - 76px)); padding: 12px 8px 12px 14px; }
+.event-top { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; }
+.event-top .detail { display: block; }
+.event-top strong { font: 600 15px/1.3 var(--serif); }
+.event-figure { font-size: 30px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
+.event-flame svg { display: block; width: 30px; height: 30px; fill: #ff8a26; }
+.event-card > .detail { margin-top: 8px; }
+.event-card > .cite { display: inline-block; margin-top: 8px; }
 
 .toast {
   display: flex;

@@ -6,18 +6,20 @@ import './styles/base.css';
 import './styles/layout.css';
 import './styles/components.css';
 
-import type { ImagerySource, Layer } from './globe';
+import type { ImagerySource } from './globe';
 import { type AnyGlobe, noGlobe, sayWhy } from './no-globe';
 import { Steady } from './steady';
 import { api, subscribeLive, ApiError, type AppMeta, type Place, type Quake, type StoryView } from './api';
 import { Model, type Change, type City } from './model';
 import { Finder } from './find';
+import { Hazards } from './hazards';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
 import { DeviceAlerts } from './alerts';
-import { alertsOffered, introduced, layers, sides, type Sides, startVisit, Watchlist, weatherOn } from './prefs';
+import { alertsOffered, introduced, layers, type Shown, sides, type Sides, startVisit, Watchlist, weatherOn } from './prefs';
+import type { Fire } from '../../shared/hazards';
 import { PLACE_HOURS, placeKey, type StatusId } from '../../shared/live';
-import { $, button, el, refreshTimes, timeAgo } from './ui/dom';
+import { $, ago, button, el, FLAME, icon, refreshTimes, timeAgo } from './ui/dom';
 import { Arrivals, type Scene } from './ui/arrivals';
 import { CountriesView, storiesToday } from './ui/countries';
 import { FeedView } from './ui/feed';
@@ -28,6 +30,7 @@ import { Scale } from './ui/scale';
 import { installSearch } from './ui/search';
 import { Sheet } from './ui/sheet';
 import { alertsToggle, LiveStatus, renderMarkets } from './ui/status';
+import { Storms } from './ui/storms';
 import { announce, toast } from './ui/toast';
 import type { StoryContext } from './ui/story';
 import type { Weather } from './ui/weather';
@@ -218,7 +221,7 @@ async function boot(): Promise<void> {
         reducedMotion,
         imagery: meta.imagery.active as ImagerySource,
         onPickCountry: (iso2) => {
-          hideQuake();
+          hideEvent();
           const { country, place } = store.get();
           // The ground round a city: back to its country's news, from where the reader is.
           if (iso2 && iso2 === country && place) stay(() => store.set({ place: null }, true));
@@ -226,11 +229,12 @@ async function boot(): Promise<void> {
           else if (country) close();
         },
         onPickPlace: (key) => {
-          hideQuake();
+          hideEvent();
           const city = cities.get(key);
           if (city) stay(() => openPlace(city.place));
         },
         onPickQuake: showQuake,
+        onPickFire: showFire,
         onHover: showHover,
         onImageryError: () => $('#credits').setAttribute('data-fallback', ''),
         over: [scale.root, $('.map-tools'), rounds.root, weatherSlot],
@@ -271,14 +275,21 @@ async function boot(): Promise<void> {
     if (row) globe.flyTo(row.bbox, row.centroid);
   };
   const arrivals = new Arrivals($('#arrivals'), globe, [rounds.root, weatherSlot, $('.map-tools'), $('#side-left'), $('#side-right')]);
-  installMapTools(globe);
+  const storms = whole && new Storms(whole, $('#map'));
+  const hazards = new Hazards(() => {
+    storms?.set(hazards.storms);
+    globe.setFires(hazards.fires, now());
+    $('#storm-count').textContent = String(hazards.storms.length);
+    $('#fire-count').textContent = String(hazards.fires.length);
+  });
+  installMapTools(globe, storms);
   const cloudButton = $('#weather-toggle');
-  if (whole && kit?.skySupported()) {
+  if (whole && storms && kit?.skySupported()) {
     const makeRoom = () => {
       if (small.matches && sheet.position !== 'low') sheet.set('low');
     };
     weather = new kit.Weather({
-      globe: whole, map: $('#map'), slot: weatherSlot, toggle: cloudButton, reducedMotion, makeRoom,
+      globe: whole, storms, map: $('#map'), slot: weatherSlot, toggle: cloudButton, reducedMotion, makeRoom,
       onTurned: (on) => {
         weatherOn.set(on);
         // On a phone the news takes half the screen, and this is asking for the globe.
@@ -548,32 +559,58 @@ async function boot(): Promise<void> {
   function showQuake(id: string): void {
     const q = model.quakes.find((x) => x.id === id);
     if (!q) return;
-    const card = $('#quake-card');
-    card.replaceChildren(
-      el('div', { class: 'quake-top' }, [
-        el('span', { class: 'quake-magnitude num', text: q.magnitude.toFixed(1) }),
-        el('div', {}, [
-          el('strong', { text: q.place }),
-          el('span', { class: 'detail', text: [`Earthquake, ${timeAgo(q.at)}`, q.depthKm === null ? null : `${Math.round(q.depthKm)} km deep`].filter(Boolean).join(', ') }),
-        ]),
-        button({ class: 'close', 'aria-label': 'Close' }, [el('span', { 'aria-hidden': 'true', text: '×' })], hideQuake),
+    showEvent('Earthquake', [
+      el('span', { class: 'event-figure num', text: q.magnitude.toFixed(1) }),
+      el('div', {}, [
+        el('strong', { text: q.place }),
+        el('span', { class: 'detail', text: [`Earthquake, ${timeAgo(q.at)}`, q.depthKm === null ? null : `${Math.round(q.depthKm)} km deep`].filter(Boolean).join(', ') }),
       ]),
+    ], [
       ...(q.tsunami ? [el('p', { class: 'detail', text: 'Flagged for tsunami information. Check your local warning centre.' })] : []),
       el('a', { class: 'cite', href: q.url, target: '_blank', rel: 'noopener noreferrer', text: 'USGS event page' }),
+    ]);
+  }
+
+  const fireLine = (f: Fire) => (f.name ? `${f.name} fire` : 'Large fire');
+
+  function showFire(id: string): void {
+    const f = hazards.fires.find((x) => x.id === id);
+    if (!f) return;
+    showEvent('Fire', [
+      el('span', { class: 'event-figure event-flame' }, [icon(FLAME)]),
+      el('div', {}, [
+        el('strong', { text: fireLine(f) }),
+        el('span', { class: 'detail', text: f.place }),
+      ]),
+    ], [
+      el('p', { class: 'detail', text: `Burning across about ${f.km} km, and giving off ${Number(f.mw.toPrecision(2)).toLocaleString('en')} megawatts of heat at its strongest today. A satellite last saw it ${ago(f.last)}.` }),
+      el('p', { class: 'detail', text: 'Satellites see the heat, not what lit it. Some of these are set to clear land.' }),
+      el('a', { class: 'cite', href: `https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;@${f.lon},${f.lat},10.0z`, target: '_blank', rel: 'noopener noreferrer', text: 'NASA fire map' }),
+    ]);
+  }
+
+  /** The card of one thing that happened on the globe and is not news: a quake or a fire. */
+  function showEvent(what: string, top: HTMLElement[], rest: HTMLElement[]): void {
+    const card = $('#event-card');
+    card.setAttribute('aria-label', what);
+    card.replaceChildren(
+      el('div', { class: 'event-top' }, [...top, button({ class: 'close', 'aria-label': 'Close' }, [el('span', { 'aria-hidden': 'true', text: '×' })], hideEvent)]),
+      ...rest,
     );
     card.hidden = false;
   }
 
-  function hideQuake(): void {
-    $('#quake-card').hidden = true;
+  function hideEvent(): void {
+    $('#event-card').hidden = true;
   }
 
-  function showHover(hit: { iso2?: string; quake?: string; place?: string; x: number; y: number } | null): void {
+  function showHover(hit: { iso2?: string; quake?: string; fire?: string; place?: string; x: number; y: number } | null): void {
     const card = $('#hover-card');
     const city = hit?.place ? cities.get(hit.place) : undefined;
     const row = hit?.iso2 ? model.countries.get(hit.iso2) : undefined;
     const quake = hit?.quake ? model.quakes.find((q) => q.id === hit.quake) : undefined;
-    if (!hit || small.matches || (!row && !quake && !city)) {
+    const fire = hit?.fire ? hazards.fires.find((f) => f.id === hit.fire) : undefined;
+    if (!hit || small.matches || (!row && !quake && !fire && !city)) {
       card.hidden = true;
       return;
     }
@@ -590,6 +627,8 @@ async function boot(): Promise<void> {
             ...(row.status === 'unknown' ? [] : [el('span', { 'data-status': row.status }, [el('span', { class: 'dot' }), row.statusLabel])]),
             el('span', { class: 'num', text: storiesToday(row) ?? 'No stories today' }),
           ]
+        : fire
+        ? [el('strong', { text: fireLine(fire) }), el('span', { text: fire.place }), el('span', { text: `Seen ${ago(fire.last)}` })]
         : [el('strong', { text: quakeLine(quake!) }), el('span', { text: timeAgo(quake!.at) })]),
     );
     card.hidden = false;
@@ -640,7 +679,7 @@ async function boot(): Promise<void> {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const digit = Number(e.key);
     if (e.key === 'Escape') {
-      if (!$('#quake-card').hidden) hideQuake();
+      if (!$('#event-card').hidden) hideEvent();
       else if (store.get().country) close();
       else return;
     } else if (e.key === '/') search.focus();
@@ -700,6 +739,8 @@ async function boot(): Promise<void> {
   globe
     .loadCountries([...model.countries.values()], statusMap(store.get()))
     .catch((err: Error) => toast(`Country borders could not be loaded: ${err.message}`, { kind: 'error' }));
+  // They are only to be seen on the globe.
+  if (whole) hazards.start();
 
   if (store.get().country) showCountry(store.get().country);
   else $('#hint').hidden = introduced.get();
@@ -777,7 +818,7 @@ function installTabs(app: HTMLElement, sheet: Sheet, feed: FeedView): (id: strin
   return show;
 }
 
-function installMapTools(globe: AnyGlobe): void {
+function installMapTools(globe: AnyGlobe, storms: Storms | null): void {
   for (const [id, direction] of [['#zoom-in', 1], ['#zoom-out', -1]] as const) {
     const node = $(id);
     let timer: number | undefined;
@@ -822,13 +863,14 @@ function installMapTools(globe: AnyGlobe): void {
 
   const on = layers.get();
   for (const box of menu.querySelectorAll<HTMLInputElement>('input')) {
-    const layer = box.value as Layer;
+    const layer = box.value as Shown;
+    const set = () => (layer === 'storms' ? storms?.setVisible(on.storms) : globe.setLayer(layer, on[layer]));
     box.checked = on[layer];
-    globe.setLayer(layer, on[layer]);
+    set();
     box.addEventListener('change', () => {
       on[layer] = box.checked;
       layers.set(on);
-      globe.setLayer(layer, box.checked);
+      set();
     });
   }
 }

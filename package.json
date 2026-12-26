@@ -17,6 +17,7 @@
     "test:shapes": "node scripts/shapes-test.mjs",
     "test:labels": "node scripts/labels-test.mjs",
     "test:weather": "node scripts/weather-test.mjs",
+    "test:fires": "node scripts/fires-test.mjs",
     "test:motion": "node scripts/motion-test.mjs",
     "test:search": "node scripts/search-test.mjs",
     "test:streets": "node scripts/streets-test.mjs",

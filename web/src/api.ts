@@ -16,6 +16,7 @@ import type {
   SourceSummary,
   StoryView,
 } from '../../shared/live';
+import type { HazardIndex } from '../../shared/hazards';
 import type { WeatherIndex } from '../../shared/weather';
 
 export type { Band, Citation, CountryLive, Counts, DeltaMessage, Discussion, Place, PulseSlice, Quake, SourceSummary, StoryView } from '../../shared/live';
@@ -171,6 +172,7 @@ export const api = {
   country: (iso2: string, query = '') => get<CountryDetail>(`/api/country/${iso2}?${query}`),
   prices: () => get<{ prices: PriceView[]; meta: Meta; note: string }>('/api/prices'),
   quakes: () => get<{ quakes: Quake[]; meta: Meta; note: string }>('/api/quakes'),
+  hazards: () => get<HazardIndex>('/api/hazards'),
   weather: () => get<WeatherIndex>('/api/weather'),
   /** `rain/<time>/near` or the like. Kept by the browser: the past does not change. */
   weatherPicture: async (which: string): Promise<ArrayBuffer> => {

@@ -54,9 +54,14 @@ written from memory, and anything a source does not provide reads **No data**.
   from about 10 km up, every street from about 2 km. In English or in Latin letters
   where OpenStreetMap has that, and else as the street's own signs have it. The
   switch for names in the map layers hides them.
+- **Storms and large fires.** Every tropical storm there is, by name, with how hard
+  it blows, where it is going and the way it has come. A flame on every large fire
+  satellites see from space, larger for a stronger one: point at it for where it is
+  and when it was last seen, open it for the rest. From afar only the strongest are
+  shown. Both are there without the weather. See [Which fires](#which-fires).
 - **Weather.** The cloud button lays rain and cloud over the globe as satellites
-  saw them about half an hour ago, and tropical storms by name. A slider goes back
-  through the last 24 hours, or it plays, and night falls where it had. A score
+  saw them about half an hour ago. A slider goes back
+  through the last 24 hours, or it plays, storms move and night falls where it had. A score
   from 0 to 100 says how far to trust the part in view, and why. See
   [the weather's score](#the-weathers-score).
 - **Controls.** Drag and the ground stays under your finger; let go while moving
@@ -386,6 +391,34 @@ reported within 20 minutes of it, and the result is on the bar beside the time:
 
 `shared/weather.ts` has the rule, and `npm run test:weather` checks it.
 
+### Which fires
+
+Satellites report some sixty thousand glowing spots a day, each 375 metres across.
+Most are fields and grass that burn for an afternoon, and some are no fire at all. A
+flame on the globe stands for what is left after this:
+
+- Spots that touch, or nearly, are one fire. Its strength is the heat of all of them
+  together, as one satellite saw it on one pass.
+- Where something other than a fire glowed for three days or more in 2025, it is left
+  out: gas flares, steelworks, rigs. So is the ground round every volcano that did.
+  NASA says which those were, a year at a time, and `scripts/build-heat.mjs` makes the
+  list.
+- It has to give off 300 megawatts and to have been seen again at least six hours
+  after it was first seen. Grass lit in the afternoon is out by night. One of 1,000
+  megawatts is shown from the first.
+- Not seen for fifteen hours, it is gone: both satellites have passed since. It may
+  also be under cloud.
+- An American one that was lit on purpose, by the agencies' own list, is left out, and
+  one that has a name goes by it.
+- There are never more than the 150 strongest.
+
+What they cannot tell is what lit it. In the dry season much of what burns in Africa
+and South America is set to clear land, and some of that is large and lasts. The card
+of each fire says so. News of them is a day ahead of this at times: satellites pass
+about every twelve hours, and what they saw takes some three more to arrive.
+
+`worker/lib/fires.ts` has the rules, and `npm run test:fires` checks them.
+
 ### Leaders
 
 Heads of state and government come from Wikidata, excluding any statement with
@@ -641,6 +674,14 @@ reports in other languages are left out while everything else works.
 
 **Earthquakes** — USGS, magnitude 4.5 and up over the last day.
 
+**Fires** — the spots two weather satellites, NOAA-20 and NOAA-21, saw glowing in the
+last 24 hours, from [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/active_fire/),
+looked at every half hour; and the names of American ones from [NASA
+EONET](https://eonet.gsfc.nasa.gov/). We acknowledge the use of data from NASA's Fire
+Information for Resource Management System (FIRMS), part of NASA's Earth Observing
+System Data and Information System (EOSDIS). What becomes of them is under
+[Which fires](#which-fires).
+
 **Discussions** — the public feed of [World News on
 Lemmy.World](https://lemmy.world/c/world), read every fifteen minutes; its
 `robots.txt` asks for a minute between requests. Shown are the most commented on of
@@ -772,6 +813,13 @@ npm run test:weather
 Reads a small made-up sky in NOAA's own file format: that rain and cloud land where
 the file has them, that airports are read and counted rightly, that storms are, and
 that the score cannot be won by a blank map.
+
+```bash
+npm run test:fires
+```
+
+Holds up made-up sightings against the rules for [which fires](#which-fires) are
+shown, where they are said to be and what they are called.
 
 ```bash
 npm run test:map
@@ -919,6 +967,7 @@ worker/
     city.ts         Which city a story happened in
     hdf5.ts         Reads the format NOAA's grids come in
     sky.ts          From those grids to the pictures on the globe
+    fires.ts        Which of the spots satellites saw glowing are large fires
 web/src/
   main.ts           Wires the reader, the news and the views together
   model.ts          The news on this page, kept current by the live connection
@@ -941,6 +990,7 @@ web/src/
   marks.ts, label.ts    What those share: coming and going, and how a name is drawn
   earth.ts          Day, night, city lights and the glow round the edge
   sky.ts            Rain and cloud: drawing them, and going through the day
+  hazards.ts        The storms and fires there are now
   find.ts           What was meant by what is typed in the search box
   ui/               One module per part of the page
 scripts/

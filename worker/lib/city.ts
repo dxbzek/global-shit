@@ -43,6 +43,37 @@ export function cityAt(iso2: string, key: string): Place | null {
   return null;
 }
 
+const WAYS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const NAME_OF = new Map(COUNTRY_LIST.map((c) => [c.iso2, c.name]));
+
+/** For each spot, where it is from the nearest town: "55 km south-west of Albany, Australia". */
+export function nearestTowns(spots: ReadonlyArray<{ lat: number; lon: number }>): string[] {
+  const best = spots.map(() => ({ off: Infinity, north: 0, east: 0, name: '', iso2: '' }));
+  const narrow = spots.map((s) => Math.cos((s.lat * Math.PI) / 180));
+  // Once through them all, and none is kept.
+  for (const iso2 of Object.keys(TOWNS)) {
+    for (const { town } of townsOf(iso2)) {
+      for (let i = 0; i < spots.length; i++) {
+        const { lat, lon } = spots[i]!;
+        const north = lat - town.lat;
+        if (Math.abs(north) >= best[i]!.off) continue;
+        const east = (((lon - town.lon + 540) % 360) - 180) * narrow[i]!;
+        const off = Math.hypot(north, east);
+        if (off < best[i]!.off) best[i] = { off, north, east, name: town.name, iso2 };
+      }
+    }
+  }
+  return best.map(({ off, north, east, name, iso2 }) => {
+    const km = off * 111.2;
+    const country = NAME_OF.get(iso2);
+    const town = country && country !== name ? `${name}, ${country}` : name;
+    if (km < 5) return `At ${town}`;
+    const way = WAYS[Math.round((Math.atan2(east, north) * 4) / Math.PI + 8) % 8]!;
+    // To the kilometre says more than is known: a fire is not a point.
+    return `${km < 50 ? Math.round(km) : Math.round(km / 5) * 5} km ${way} of ${town}`;
+  });
+}
+
 /** Read the first time it is needed: it is a large part of a second's work saved at every start. */
 let known: Map<string, Town[]> | null = null;
 function townsCalled(name: string): readonly Town[] {

@@ -37,6 +37,11 @@ export interface FetchOptions {
    * alone, and retrying through it is how you get banned.
    */
   retryStatuses?: readonly number[];
+  /**
+   * For a host that marks its files but sends them whole whatever it is asked.
+   * One marked as it was before is then taken for unchanged, and not read.
+   */
+  tagsHold?: boolean;
 }
 
 /** What an upstream gave us last time, sent back so it can answer 304. */
@@ -118,7 +123,7 @@ async function fetchOnce<T>(
   validators: Validators,
   read: (res: Response) => Promise<T>,
 ): Promise<Conditional<T>> {
-  const { timeoutMs = 12_000, cacheTtl = 0, headers = {}, bridge } = options;
+  const { timeoutMs = 12_000, cacheTtl = 0, headers = {}, bridge, tagsHold } = options;
 
   const target = bridge ? `${bridge}?url=${encodeURIComponent(url)}` : url;
 
@@ -137,7 +142,8 @@ async function fetchOnce<T>(
       ...(!bridge && cacheTtl > 0 ? { cf: { cacheTtl, cacheEverything: true } } : {}),
     } as RequestInit);
 
-    if (res.status === 304) {
+    const etag = res.headers.get('etag');
+    if (res.status === 304 || (tagsHold && res.ok && etag && etag === validators.etag)) {
       await res.body?.cancel();
       return { changed: false };
     }
@@ -145,7 +151,6 @@ async function fetchOnce<T>(
       throw new HttpError(`HTTP ${res.status}: ${excerpt(await res.text())}`, res.status);
     }
     const body = await read(res);
-    const etag = res.headers.get('etag');
     const lastModified = res.headers.get('last-modified');
     return {
       changed: true,

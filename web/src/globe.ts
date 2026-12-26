@@ -30,6 +30,7 @@ import {
   type ImageryProvider,
 } from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
+import type { Fire } from '../../shared/hazards';
 import type { Place, Quake, StatusId } from '../../shared/live';
 import { lightenAir } from './air';
 import { shortName } from './names';
@@ -44,6 +45,7 @@ import { Pace } from './pace';
 import { Rig, type View } from './rig';
 import { lineShape } from './shapes';
 import { SkyLayer } from './sky';
+import { FLAME, FLAME_HEART } from './ui/dom';
 
 /**
  * The globe.
@@ -59,7 +61,7 @@ import { SkyLayer } from './sky';
  */
 
 export type ImagerySource = 'esri' | 'ion' | 'google3d';
-export type Layer = 'night' | 'quakes' | 'names' | 'pins';
+export type Layer = 'night' | 'quakes' | 'fires' | 'names' | 'pins';
 
 /*
  * Status fills, in the same print tones the interface uses. Alpha stays low
@@ -151,7 +153,7 @@ czm_material czm_getMaterial(czm_materialInput here) {
   });
 
 /** What the pointer found. Attached to every pickable primitive as its id. */
-export type PickId = { iso2: string } | { quake: string } | { place: string };
+export type PickId = { iso2: string } | { quake: string } | { fire: string } | { place: string };
 
 /** A country, to fit in the view, or a city, to be seen from so high. */
 type Framed = { bbox: [number, number, number, number]; centroid: [number, number] } | { lon: number; lat: number; height: number };
@@ -193,7 +195,8 @@ export interface GlobeOptions {
   onPickCountry: (iso2: string | null) => void;
   onPickPlace: (key: string) => void;
   onPickQuake: (id: string) => void;
-  onHover: (hit: { iso2?: string; quake?: string; place?: string; x: number; y: number } | null) => void;
+  onPickFire: (id: string) => void;
+  onHover: (hit: { iso2?: string; quake?: string; fire?: string; place?: string; x: number; y: number } | null) => void;
   /** Satellite tiles cannot load. The built-in map underneath still shows. */
   onImageryError: (message: string) => void;
   /** Nothing more will be drawn: the device took the picture away, or the engine gave up. */
@@ -232,6 +235,7 @@ export class Globe {
   private hovered: string | null = null;
   private readonly pins: BillboardCollection;
   private readonly cityPins: BillboardCollection;
+  private readonly flames: BillboardCollection;
   private readonly rings: BillboardCollection;
   private readonly names: BillboardCollection;
   private readonly towns: Towns;
@@ -266,6 +270,8 @@ export class Globe {
   private pinnedCities: CityPin[] = [];
   /** The same cities as the towns they are, to be named before any other. */
   private inNews: ReadonlyMap<string, PlaceRow> = new Map();
+  private burning: Fire[] = [];
+  private burntAt = 0;
   private shaking: Quake[] = [];
   private shakenAt = 0;
   /** How strongly unmarked borders are drawn, in steps, by how close the camera is. */
@@ -339,7 +345,7 @@ export class Globe {
     this.sky = new SkyLayer(scene, this.earth.material, () => this.render());
 
     // In the order they lie on each other: countries, the open one's outline,
-    // arcs, streets, towns, pins, the pins of cities, quakes, names.
+    // arcs, streets, towns, fires, pins, the pins of cities, quakes, names.
     this.land = new Land(
       scene.primitives,
       file,
@@ -366,6 +372,7 @@ export class Globe {
       onStreets: () => this.placeAgain(),
     });
     this.towns = new Towns(scene, scene.primitives, opts.lowDetail ? 34 : 80);
+    this.flames = scene.primitives.add(new BillboardCollection({ scene }));
     this.pins = scene.primitives.add(new BillboardCollection({ scene }));
     this.cityPins = scene.primitives.add(new BillboardCollection({ scene }));
     this.rings = scene.primitives.add(new BillboardCollection({ scene }));
@@ -427,6 +434,7 @@ export class Globe {
     if (this.pinned.length) this.setPins(this.pinned);
     if (this.pinnedCities.length) this.setCities(this.pinnedCities);
     if (this.shaking.length) this.setQuakes(this.shaking, this.shakenAt);
+    if (this.burning.length) this.setFires(this.burning, this.burntAt);
     for (const name of this.nameInfo) name.drawn = 0;
     this.towns?.clear();
     this.streets?.clear();
@@ -970,10 +978,32 @@ export class Globe {
     this.render();
   }
 
+  /** Flames. From afar only of the strongest: every one of them would be a wall of fire across Africa. */
+  setFires(fires: Fire[], now: number): void {
+    this.burning = fires;
+    this.burntAt = now;
+    this.flames.removeAll();
+    // The strongest come first, and are to lie on top.
+    for (const f of [...fires].reverse()) {
+      const { size, from } = flameOf(f.mw);
+      this.flames.add({
+        position: Cartesian3.fromDegrees(f.lon, f.lat),
+        width: size,
+        height: size,
+        color: Color.WHITE.withAlpha(CMath.lerp(1, 0.6, CMath.clamp((now - f.last) / 54_000_000, 0, 1))),
+        translucencyByDistance: from ? new NearFarScalar(from * 0.8, 1, from, 0) : undefined,
+        scaleByDistance: FLAME_SHRINKS,
+        id: { fire: f.id } satisfies PickId,
+      }).setImage(`flame-${size}-${this.density}`, flameImage(size, this.density));
+    }
+    this.render();
+  }
+
   setLayer(layer: Layer, on: boolean): void {
     if (layer === 'night') {
       this.earth.setNight(on);
     } else if (layer === 'quakes') this.rings.show = on;
+    else if (layer === 'fires') this.flames.show = on;
     else if (layer === 'names') {
       this.names.show = this.towns.show = this.streets.show = on;
       Cartesian3.clone(Cartesian3.ZERO, this.namesFrom);
@@ -1198,7 +1228,7 @@ export class Globe {
     const wide = country ? 3 : reach;
     const id: unknown = (this.widget.scene.pick(at, wide, wide) as { id?: unknown } | undefined)?.id;
     this.streets.show = show;
-    if (id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'place' in id)) return id as PickId;
+    if (id && typeof id === 'object' && ('iso2' in id || 'quake' in id || 'fire' in id || 'place' in id)) return id as PickId;
     if (country) return { iso2: country };
     // An island may be smaller than what points at it.
     for (let off = 2; off <= reach / 2; off += 2) {
@@ -1221,6 +1251,7 @@ export class Globe {
     // A fingertip covers more than a cursor does.
     const hit = this.pick(new Cartesian2(x, y), this.opts.lowDetail ? 17 : 7);
     if (hit && 'quake' in hit) this.opts.onPickQuake(hit.quake);
+    else if (hit && 'fire' in hit) this.opts.onPickFire(hit.fire);
     else if (hit && 'place' in hit) this.opts.onPickPlace(hit.place);
     else this.opts.onPickCountry(hit?.iso2 ?? null);
   }
@@ -1296,6 +1327,33 @@ function pinImage(colour: Color, pixels: number): HTMLCanvasElement {
   ctx.beginPath();
   ctx.arc(72, 72, 23, 0, Math.PI * 2);
   ctx.fill();
+  return canvas;
+}
+
+/** From further off the globe is smaller, most of all on a phone. */
+const FLAME_SHRINKS = new NearFarScalar(1.4e7, 1, 4e7, 0.55);
+/** Side of a flame in CSS pixels by the megawatts of a fire, and from how near it is shown. */
+const flameOf = (mw: number): { size: number; from: number } =>
+  mw >= 2000 ? { size: 24, from: 0 } : mw >= 1000 ? { size: 20, from: 0 } : mw >= 500 ? { size: 17, from: 1.4e7 } : { size: 15, from: 8e6 };
+
+/** A flame, edged in black so that it stands off the desert as well as the sea. */
+function flameImage(size: number, density: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = Math.round(size * density);
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale((size * density) / 16, (size * density) / 16);
+  const outer = new Path2D(FLAME);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+  ctx.stroke(outer);
+  const heat = ctx.createLinearGradient(0, 2, 0, 15);
+  heat.addColorStop(0, '#ff5a1f');
+  heat.addColorStop(1, '#ffb02e');
+  ctx.fillStyle = heat;
+  ctx.fill(outer);
+  ctx.fillStyle = '#fff1c4';
+  ctx.fill(new Path2D(FLAME_HEART));
   return canvas;
 }
 

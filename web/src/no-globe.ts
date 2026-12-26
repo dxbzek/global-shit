@@ -18,6 +18,7 @@ export const noGlobe = (): AnyGlobe => ({
   setPins() {},
   setCities() {},
   setQuakes() {},
+  setFires() {},
   setLayer() {},
   drawLines() {},
   clearLines() {},

@@ -42,7 +42,7 @@ async function capture(path, name) {
 const capturedAt = new Date().toISOString();
 const { countries } = await capture('countries', 'countries');
 const feed = await capture('feed?limit=300&since=168', 'feed');
-for (const name of ['meta', 'cities', 'prices', 'quakes', 'outlets', 'health']) await capture(name, name);
+for (const name of ['meta', 'cities', 'prices', 'quakes', 'hazards', 'outlets', 'health']) await capture(name, name);
 for (const { iso2 } of countries) await capture(`country/${iso2}?since=168`, `country/${iso2}`);
 // Of the weather only the last moment. The whole day would be forty megabytes.
 const weather = await capture('weather', 'weather');

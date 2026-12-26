@@ -415,6 +415,37 @@ function airportReports() {
   return ['application/gzip', gzipSync(`No errors\nNo warnings\n1 ms\ndata source=metars\n${lines.length} results\n${names}\n${lines.join('\n')}\n`)];
 }
 
+/**
+ * What the satellites saw glow: [longitude, latitude, megawatts of each spot, minutes ago, confidence].
+ * Six spots each time, on a patch some three kilometres wide. No time is taken
+ * from the clock, so that the list stays the same until something is added to it.
+ */
+const glows = [
+  // A large fire, seen on two passes twelve hours apart.
+  [117.8837, -35.0227, 200, 200, 'nominal'], [117.8837, -35.0227, 80, 920, 'high'],
+  // The same strength once only: grass, out by night.
+  [23.5, 8.5, 90, 200, 'nominal'],
+  // One in America with a name, and one lit on purpose.
+  [-122.39, 40.62, 70, 190, 'high'], [-122.39, 40.62, 70, 910, 'high'],
+  [-83.98, 30.9, 80, 190, 'high'], [-83.98, 30.9, 80, 910, 'high'],
+  // The flares of a gas field in Iran, which burn every night of the year.
+  [52.59, 27.54, 400, 200, 'high'], [52.59, 27.54, 400, 920, 'high'],
+  // Sun on a roof.
+  [2.35, 48.85, 900, 200, 'low'], [2.35, 48.85, 900, 920, 'low'],
+];
+function firesSeen(target) {
+  const [satellite, late] = target.pathname.includes('J1_') ? ['N20', 0] : ['N21', 50];
+  const rows = glows.flatMap(([lon, lat, mw, ago, confidence]) => {
+    const [day, time] = new Date(START - (ago - late) * MIN).toISOString().split('T');
+    return Array.from({ length: 6 }, (_, i) => `${(lat + (i % 2) * 0.012 - 0.006).toFixed(5)},${(lon + (i % 3) * 0.012 - 0.012).toFixed(5)},340.1,0.4,0.4,${day},${time.slice(0, 5).replace(':', '')},${satellite},${confidence},2.0NRT,295.2,${mw},N`);
+  });
+  return ['text/csv', `latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,confidence,version,bright_ti5,frp,daynight\n${rows.join('\n')}\n`];
+}
+function fireNames() {
+  const event = (title, lon, lat) => ({ title, geometry: [{ date: new Date(START - 1440 * MIN).toISOString(), type: 'Point', coordinates: [lon, lat] }] });
+  return ['application/json', JSON.stringify({ events: [event('Wildfire Sample Ridge, Shasta, California', -122.42, 40.6), event('Prescribed Fire Sample 12, Thomas, Georgia', -83.99, 30.89)] })];
+}
+
 function weather(target) {
   if (target.host === 'aviationweather.gov') return airportReports();
   if (target.host === 'noaa-gfs-bdp-pds.s3.amazonaws.com') return stormBulletin(target);
@@ -428,6 +459,8 @@ function weather(target) {
 function answer(target) {
   const { host } = target;
   if (host.startsWith('noaa-') || host === 'aviationweather.gov') return weather(target);
+  if (host === 'firms.modaps.eosdis.nasa.gov') return firesSeen(target);
+  if (host === 'eonet.gsfc.nasa.gov') return fireNames();
   if (host === 'api.gdeltproject.org') return ['application/json', JSON.stringify(gdelt())];
   if (host === 'earthquake.usgs.gov') return ['application/json', JSON.stringify(usgs())];
   if (host === 'query.wikidata.org') {
@@ -541,7 +574,8 @@ createServer(async (req, res) => {
     }
     // Real feeds send validators, so the conditional-request path is exercised.
     const etag = `"${createHash('sha1').update(body[1]).digest('hex').slice(0, 16)}"`;
-    if (req.headers['if-none-match'] === etag) {
+    // NASA's list of fires has one too, and is sent whole all the same.
+    if (req.headers['if-none-match'] === etag && target.host !== 'firms.modaps.eosdis.nasa.gov') {
       row.notModified += 1;
       res.writeHead(304, { etag }).end();
       return;

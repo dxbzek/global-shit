@@ -93,11 +93,14 @@ export const sides = {
   set: (value: Sides) => write('sides', value),
 };
 
-const LAYERS: Record<Layer, boolean> = { night: true, quakes: true, names: true, pins: true };
+/** The storms are not the globe's own: they lie over it. */
+export type Shown = Layer | 'storms';
+
+const LAYERS: Record<Shown, boolean> = { night: true, quakes: true, storms: true, fires: true, names: true, pins: true };
 
 export const layers = {
-  get: (): Record<Layer, boolean> => ({ ...LAYERS, ...read<Partial<Record<Layer, boolean>>>('layers', {}) }),
-  set: (value: Record<Layer, boolean>) => write('layers', value),
+  get: (): Record<Shown, boolean> => ({ ...LAYERS, ...read<Partial<Record<Shown, boolean>>>('layers', {}) }),
+  set: (value: Record<Shown, boolean>) => write('layers', value),
 };
 
 /** Whether rain and cloud were on the globe when the reader left. */

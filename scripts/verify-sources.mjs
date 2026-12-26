@@ -588,6 +588,36 @@ const SOURCES = [
     },
   },
 
+  // ---- Fires -------------------------------------------------------------
+  ...['noaa-20-viirs-c2/csv/J1', 'noaa-21-viirs-c2/csv/J2'].map((file) => ({
+    id: `fires-${file.slice(-2).toLowerCase()}`,
+    name: `Fires seen by ${file.slice(0, 7).toUpperCase()}, from NASA FIRMS (CSV)`,
+    required: false,
+    async run() {
+      const res = await fetchThrottled(`https://firms.modaps.eosdis.nasa.gov/data/active_fire/${file}_VIIRS_C2_Global_24h.csv`);
+      expect(res.ok, `HTTP ${res.status}`);
+      const [head, ...rows] = (await res.text()).trim().split('\n');
+      for (const name of ['latitude', 'longitude', 'acq_date', 'acq_time', 'satellite', 'confidence', 'frp']) expect(head.split(',').includes(name), `no column "${name}"`);
+      // Somewhere there is always something burning.
+      expect(rows.length > 1000, `only ${rows.length} sightings`);
+      return { count: rows.length, sample: { sighting: rows[0].slice(0, 60) } };
+    },
+  })),
+  {
+    id: 'fire-names',
+    name: 'Names of American fires, from NASA EONET',
+    required: false,
+    async run() {
+      const res = await fetchThrottled('https://eonet.gsfc.nasa.gov/api/v3/events?category=wildfires&source=IRWIN&status=all&days=30');
+      expect(res.ok, `HTTP ${res.status}`);
+      const { events } = await res.json();
+      // In winter there may be none.
+      const read = events.filter((e) => /^(Prescribed Fire|Wildfire|Incident)\s+[^,]+/.test(e.title) && e.geometry.at(-1)?.type === 'Point');
+      expect(read.length === events.length, `${events.length - read.length} of ${events.length} cannot be read, such as "${events.find((e) => !read.includes(e))?.title}"`);
+      return { count: events.length, sample: events[0] ? { title: events[0].title } : null };
+    },
+  },
+
   // ---- What people are discussing ----------------------------------------
   {
     id: 'discussions',

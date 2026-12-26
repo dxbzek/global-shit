@@ -8,11 +8,14 @@ import {
   type Storm,
   type WeatherIndex,
 } from '../shared/weather';
+import type { Fire, HazardIndex } from '../shared/hazards';
 import type { Env } from './env';
 import { json, notFound } from './api';
 import { deflate } from './lib/hdf5';
-import { errorMessage } from './lib/http';
+import { GONE } from './lib/fires';
+import { errorMessage, type Validators } from './lib/http';
 import { readClouds, readRain, type Pictures } from './lib/sky';
+import { fetchFires } from './sources/fires';
 import { cycleOf, fetchPicture, fetchReports, fetchStorms, listClouds, listRain, stormKind, type StormReport } from './sources/sky';
 
 /**
@@ -22,6 +25,9 @@ import { cycleOf, fetchPicture, fetchReports, fetchStorms, listClouds, listRain,
  * takes a few seconds of work, and no headline should wait for that. Each file
  * is fetched once, made into two small pictures, checked against what airports
  * reported at the time, and then served to everybody from here.
+ *
+ * The storms and the large fires are kept here as well, as they come from the same
+ * sort of place at the same sort of pace, and are to be had without the weather.
  *
  * One file is read per alarm, so that no single one takes long. On its first
  * day, and after a gap, the alarms follow each other until the day is full.
@@ -48,7 +54,7 @@ const MOST_MISSING = 0.1;
 const TRIES = 2;
 
 type Kind = 'rain' | 'clouds';
-type What = WeatherIndex['late'][number]['what'];
+type What = WeatherIndex['late'][number]['what'] | 'fires';
 
 interface State {
   rain: RainFrame[];
@@ -56,6 +62,10 @@ interface State {
   /** Every storm of each six-hourly bulletin of the day. */
   storms: Array<{ cycle: number; reports: StormReport[] }>;
   stormsAsked: number;
+  fires: Fire[];
+  firesAsked: number;
+  /** What each satellite's list was marked with when it was last read. */
+  firesSeen: Record<string, Validators>;
   world: Check | null;
   late: Partial<Record<What, { since: number; why: string }>>;
   /** Past pictures looked for in vain, by kind and time. */
@@ -63,7 +73,7 @@ interface State {
   asked: number;
 }
 
-const FIRST: State = { rain: [], clouds: [], storms: [], stormsAsked: 0, world: null, late: {}, tried: {}, asked: 0 };
+const FIRST: State = { rain: [], clouds: [], storms: [], stormsAsked: 0, fires: [], firesAsked: 0, firesSeen: {}, world: null, late: {}, tried: {}, asked: 0 };
 
 export class WeatherHub extends DurableObject<Env> {
   private readonly sql: SqlStorage;
@@ -105,6 +115,10 @@ export class WeatherHub extends DurableObject<Env> {
       await this.wake();
       return json(this.index(now), 200, { 'cache-control': 'no-store' });
     }
+    if (path === '/api/hazards') {
+      await this.wake();
+      return json(this.hazards(Date.now()), 200, { 'cache-control': 'no-store' });
+    }
     const m = /^\/api\/weather\/(rain|clouds)\/(\d{12,14})\/(near|far)$/.exec(path);
     return m ? this.picture(m[1] as Kind, Number(m[2]), m[3] as Detail) : notFound();
   }
@@ -129,7 +143,17 @@ export class WeatherHub extends DurableObject<Env> {
       clouds,
       storms: this.storms(),
       world,
-      late: (Object.keys(late) as What[]).map((what) => ({ what, ...late[what]! })),
+      late: (Object.keys(late) as What[]).flatMap((what) => (what === 'fires' ? [] : [{ what, ...late[what]! }])),
+    };
+  }
+
+  /** What is out there now, for the globe without the weather. */
+  private hazards(now: number): HazardIndex {
+    return {
+      now,
+      storms: this.storms().filter((s) => !s.over),
+      // Again here, for when there is no newer list.
+      fires: this.state.fires.filter((f) => now - f.last <= GONE),
     };
   }
 
@@ -170,7 +194,7 @@ export class WeatherHub extends DurableObject<Env> {
   private errands: Array<[What, () => Promise<boolean>]> = [];
   /** When to look again: at once on a first start, every few minutes for a reader, or when the next half hour is out. */
   private next(now: number): number {
-    if (!this.state.rain.length && !this.lookedAt) return now;
+    if ((!this.state.rain.length && !this.lookedAt) || !this.state.firesAsked) return now;
     if (this.errands.length || this.gaps(now).length) return now + BETWEEN * this.scale;
     if (now - this.state.asked < LEFT || this.state.late.rain) return Math.max(now, this.lookedAt + WATCHED * this.scale);
     const next = Math.ceil((now + 1 - PUBLISHED) / EVERY) * EVERY + PUBLISHED;
@@ -200,6 +224,7 @@ export class WeatherHub extends DurableObject<Env> {
         ['rain', () => this.newRain(now)],
         ['clouds', () => this.newClouds(now)],
         ['storms', () => this.newStorms(now)],
+        ['fires', () => this.newFires(now)],
       ];
     }
     // Until one of them brings a picture. The rest have an alarm of their own.
@@ -271,6 +296,19 @@ export class WeatherHub extends DurableObject<Env> {
     }
     this.state.stormsAsked = now;
     return false;
+  }
+
+  /** Two lists of three megabytes, new every hour or so. Putting them together is work enough for one alarm. */
+  private async newFires(now: number): Promise<boolean> {
+    if (now - this.state.firesAsked < 30 * MIN * this.scale) return false;
+    // First, so that a list that cannot be read is not asked for again at once.
+    this.state.firesAsked = now;
+    const seen = { ...this.state.firesSeen };
+    const fires = await fetchFires(seen, now, this.options);
+    if (!fires) return false;
+    this.state.fires = fires;
+    this.state.firesSeen = seen;
+    return true;
   }
 
   // -------------------------------------------------------------------------

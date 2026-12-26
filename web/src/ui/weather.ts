@@ -1,40 +1,23 @@
-import { rainWord, type Box, type Storm, type StormPoint } from '../../../shared/weather';
-import { now } from '../clock';
+import { rainWord, type Box } from '../../../shared/weather';
 import type { Globe } from '../globe';
 import { Sky } from '../sky';
-import { stormAt } from '../storm-track';
-import { button, el } from './dom';
+import { ago, button, el, icon } from './dom';
+import type { Storms } from './storms';
 
 /** Closer than this, what the weather is in the middle of the map can be put in words. */
 const READ_BELOW = 6_000_000;
 const HOUR = 3_600_000;
 
-const icon = (path: string, box = 16): SVGSVGElement => {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
-  svg.setAttribute('aria-hidden', 'true');
-  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  shape.setAttribute('d', path);
-  svg.append(shape);
-  return svg;
-};
 const PLAY = 'M5 3.2 12.6 8 5 12.8z';
 const PAUSE = 'M4.6 3.2h2.2v9.6H4.6zM9.2 3.2h2.2v9.6H9.2z';
 
 const clockTime = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const weekday = (at: number): string => new Date(at).toLocaleDateString(undefined, { weekday: 'short' });
-/** "3½ hours ago", for a person rather than a table. */
-function ago(at: number): string {
-  const mins = Math.max(0, Math.round((now() - at) / 60_000));
-  if (mins < 90) return `${mins} ${mins === 1 ? 'minute' : 'minutes'} ago`;
-  const halves = Math.round(mins / 30);
-  return `${Math.floor(halves / 2)}${halves % 2 ? '½' : ''} hours ago`;
-}
-
 export interface WeatherOptions {
   globe: Globe;
-  /** The map, which the storms are laid over. */
   map: HTMLElement;
+  /** Which are shown where they were at the time looked at. */
+  storms: Storms;
   /** Where on it the bar goes. */
   slot: HTMLElement;
   toggle: HTMLElement;
@@ -47,13 +30,11 @@ export interface WeatherOptions {
 
 /**
  * The weather, as the reader meets it: a button that turns it on, a bar to go
- * back and forth through the last day, how far to trust it, and the names of
- * the storms.
+ * back and forth through the last day, and how far to trust it.
  */
 export class Weather {
   readonly root: HTMLElement;
   private readonly sky: Sky;
-  private readonly storms: Storms;
   private readonly playButton: HTMLButtonElement;
   private readonly slider: HTMLInputElement;
   private readonly marks: HTMLElement;
@@ -70,14 +51,13 @@ export class Weather {
   private judging: number | undefined;
 
   constructor(private readonly options: WeatherOptions) {
-    const { globe, map, slot, toggle, reducedMotion } = options;
+    const { globe, slot, toggle, reducedMotion } = options;
     this.sky = new Sky({
       layer: globe.sky,
       reducedMotion,
       onTime: (time) => this.showTime(time),
       onChange: () => this.render(),
     });
-    this.storms = new Storms(globe, map);
 
     this.playButton = button({ class: 'weather-play' }, [], () => this.sky.play(!this.sky.playing));
     this.when = el('strong', { class: 'weather-when num' });
@@ -169,7 +149,7 @@ export class Weather {
     else {
       this.showPanel(false);
       this.sky.stop();
-      this.storms.show([], null);
+      this.options.storms.at(null);
     }
     this.render();
   }
@@ -217,7 +197,7 @@ export class Weather {
       this.age.textContent = age;
       this.slider.setAttribute('aria-valuetext', `${text}, ${age}`);
     }
-    this.storms.show(this.sky.index?.storms ?? [], time);
+    this.options.storms.at({ storms: this.sky.index?.storms ?? [], time });
   }
 
   private fill(): void {
@@ -349,113 +329,5 @@ export class Weather {
       text = `Middle of the map: ${word ? `${word.toLowerCase()}, about ${sky.rain < 1 ? sky.rain.toFixed(1) : Math.round(sky.rain)} mm an hour` : `no rain, ${cover}`}`;
     }
     if (this.here.textContent !== text) this.here.textContent = text;
-  }
-}
-
-// ---------------------------------------------------------------------------
-
-const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-const compass = (degrees: number): string => COMPASS[Math.round(degrees / 45) % 8]!;
-
-/** Tropical storms by name, each with the line it has come along. */
-class Storms {
-  private readonly root = el('div', { class: 'storms' });
-  private readonly lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  private readonly shown = new Map<string, { storm: Storm; at: StormPoint; node: HTMLElement; line: SVGPathElement; card: HTMLElement }>();
-  private open: string | null = null;
-
-  constructor(private readonly globe: Globe, map: HTMLElement) {
-    this.lines.setAttribute('aria-hidden', 'true');
-    this.root.append(this.lines);
-    // Under everything else that lies over the map.
-    map.querySelector('#arrivals')!.before(this.root);
-    globe.onFrame(() => this.place());
-    document.addEventListener('pointerdown', (e) => {
-      if (this.open && !this.root.contains(e.target as Node)) this.toggle(null);
-    });
-  }
-
-  show(storms: Storm[], time: number | null): void {
-    const seen = new Set<string>();
-    for (const storm of time === null ? [] : storms) {
-      const at = stormAt(storm, time!);
-      if (!at) continue;
-      seen.add(storm.id);
-      const there = this.shown.get(storm.id) ?? this.add(storm);
-      const changed = there.at.at !== at.at || there.storm !== storm;
-      there.storm = storm;
-      there.at = at;
-      if (changed) this.describe(storm.id);
-    }
-    for (const [id, { node, line }] of this.shown) {
-      if (seen.has(id)) continue;
-      node.remove();
-      line.remove();
-      this.shown.delete(id);
-      if (this.open === id) this.open = null;
-    }
-    this.place();
-  }
-
-  private add(storm: Storm) {
-    const card = el('div', { class: 'storm-card menu', hidden: 'hidden' });
-    const node = el('div', { class: 'storm' }, [
-      button({ class: 'storm-name', 'aria-expanded': 'false', 'aria-label': `${storm.kind} ${storm.name}` }, [
-        // The sign for a cyclone on weather charts everywhere.
-        icon('M8 5.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM12.6 1.6C8 1.4 3.6 3.4 3.6 8M3.4 14.4c4.6.2 9-1.8 9-6.4'),
-        el('span', { text: storm.name }),
-      ], () => this.toggle(this.open === storm.id ? null : storm.id)),
-      card,
-    ]);
-    node.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !this.open) return;
-      e.stopPropagation();
-      this.toggle(null);
-    });
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    this.lines.append(line);
-    this.root.append(node);
-    const entry = { storm, at: storm.track[0]!, node, line, card };
-    this.shown.set(storm.id, entry);
-    this.describe(storm.id);
-    return entry;
-  }
-
-  private toggle(id: string | null): void {
-    this.open = id;
-    for (const [key, { node, card }] of this.shown) {
-      card.hidden = key !== id;
-      node.toggleAttribute('data-open', key === id);
-      node.querySelector('button')!.setAttribute('aria-expanded', String(key === id));
-    }
-  }
-
-  private describe(id: string): void {
-    const { storm, at, card } = this.shown.get(id)!;
-    card.replaceChildren(
-      el('strong', { text: `${storm.kind} ${storm.name}` }),
-      el('span', { text: `Winds of ${at.wind} km/h${at.pressure ? `, pressure ${at.pressure} hPa` : ''}` }),
-      el('span', { text: at.speed ? `Moving ${compass(at.heading)} at ${at.speed} km/h` : 'Hardly moving' }),
-      el('span', { class: 'detail', text: `Reported ${ago(at.at)}. The line is where it has been in the last day.` }),
-    );
-  }
-
-  private place(): void {
-    if (!this.shown.size) return;
-    const { clientWidth: w, clientHeight: h } = this.root;
-    for (const { storm, at, node, line } of this.shown.values()) {
-      const p = this.globe.project([at.lon, at.lat]);
-      const visible = p !== null && p.x > 0 && p.y > 0 && p.x < w && p.y < h;
-      node.style.visibility = visible ? 'visible' : 'hidden';
-      let path = '';
-      if (visible) {
-        node.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-        node.toggleAttribute('data-left', p.x > w - 250);
-        node.toggleAttribute('data-up', p.y > h - 300);
-        const been = storm.track.filter((t) => t.at < at.at || t === at).map((t) => this.globe.project([t.lon, t.lat]));
-        path = [...been, p].flatMap((q) => (q ? [`${q.x.toFixed(1)} ${q.y.toFixed(1)}`] : [])).join('L');
-      }
-      line.setAttribute('d', path && `M${path}`);
-    }
   }
 }

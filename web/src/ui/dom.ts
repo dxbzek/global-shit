@@ -64,6 +64,14 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** "3½ hours ago", for a person rather than a table. */
+export function ago(at: number): string {
+  const mins = Math.max(0, Math.round((now() - at) / 60_000));
+  if (mins < 90) return `${mins} ${mins === 1 ? 'minute' : 'minutes'} ago`;
+  const halves = Math.round(mins / 30);
+  return `${Math.floor(halves / 2)}${halves % 2 ? '½' : ''} hours ago`;
+}
+
 /**
  * A calendar date the source gave with no time, such as a trading day. Read as
  * UTC, because local time would show the day before anywhere west of London.
@@ -144,3 +152,18 @@ export const noData = (why: string): HTMLElement =>
 /** Skeleton block for loading states. */
 export const skeleton = (height: number, width = '100%'): HTMLElement =>
   el('div', { class: 'skeleton', style: `height:${height}px;width:${width}` });
+
+export const icon = (path: string, box = 16): SVGSVGElement => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('d', path);
+  svg.append(shape);
+  return svg;
+};
+/** The sign for a cyclone on weather charts everywhere. */
+export const STORM_SIGN = 'M8 5.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM12.6 1.6C8 1.4 3.6 3.4 3.6 8M3.4 14.4c4.6.2 9-1.8 9-6.4';
+export const FLAME = 'M8.6 1.2c.4 2.4 4.6 4.3 4.6 8.3a5.2 5.2 0 0 1-10.4 0c0-2 1-3.3 2-4.3.2 1.1.6 1.7 1.3 2.1C6 5 6.8 2.8 8.6 1.2z';
+/** The hottest of it, inside the other. */
+export const FLAME_HEART = 'M8.2 7.8c.3 1.2 2 1.9 2 3.7a2.2 2.2 0 0 1-4.4 0c0-1.7 1.6-2.2 2.4-3.7z';

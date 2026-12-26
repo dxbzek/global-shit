@@ -79,6 +79,14 @@ check('a picture has the rain where the sample has it', cells.length === 1800 * 
   `${cells[117 * 1800 + 912]}, ${packed.length} bytes`);
 check('and may be kept, as the past does not change', picture.headers.get('cache-control')?.includes('immutable'), picture.headers.get('cache-control'));
 check('a time there is no picture of is not found', (await fetch(`${APP}/api/weather/rain/${newest?.at + 1}/far`)).status === 404);
+const hazards = await until(async () => {
+  const h = await get('/api/hazards');
+  return h.fires.length ? h : null;
+}, 20_000, 500);
+check('of what satellites saw glow, the large fires that last are kept, with where they are',
+  JSON.stringify(hazards?.fires.map((f) => [f.name ?? null, f.place, f.mw])) === JSON.stringify([[null, 'At Albany, Australia', 1200], ['Sample Ridge', 'At Redding, United States', 420]]),
+  JSON.stringify(hazards?.fires));
+check('the storms there are now come without the weather', hazards?.storms.length === 1 && hazards.storms[0].name === 'Sample' && !hazards.storms[0].over);
 // Seen again at the end.
 await post('/fail', { host: RAIN, status: 503 });
 
