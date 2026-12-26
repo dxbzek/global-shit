@@ -265,7 +265,7 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
 }
 
 const FRICTION =
-  /\b(?:possible|potential|threat\w*|any) (?:[\w'’-]+ ){0,3}military (?:operation|action|intervention)|\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobili[sz]\w* (?:[\w'’-]+ ){0,3}(?:troops|army|reserv|forces|soldiers|military|tanks)|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
+  /\b(?:possible|potential|threat\w*|any) (?:[\w'’-]+ ){0,3}military (?:operation|action|intervention|strike)|\btension|\bstandoff|\bstand-off|\bultimatum|\bexpel\w* (?:[\w'’-]+ ){0,4}(?:ambassador|diplomat|envoy|attach)|recall(ed)? (its )?ambassador|\bairspace (violation|incursion)|\bincursion|\bmobili[sz]\w* (?:[\w'’-]+ ){0,3}(?:troops|army|reserv|forces|soldiers|military|tanks)|war of words|cut ties|sever(ed)? (diplomatic )?(ties|relations)|border (clash|dispute|closure)/i;
 
 /**
  * Friction only between two countries. A dispute inside one is as often about

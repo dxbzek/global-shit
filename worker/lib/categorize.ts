@@ -126,7 +126,7 @@ export const ACTIVE_HOSTILITY_TERMS = [
  * a conflict zone for a mudslide and South Africa for two bus crashes.
  */
 const ARMS =
-  '(?:air ?|drone |missile |rocket )?strikes?|airstrikes?|air ?raids?|shelling|bombardments?|missiles?|drones?|barrage|troops|soldiers|army|military|forces';
+  '(?:air ?|drone |missile |rocket )?strikes?|airstrikes?|air ?raids?|(?:israeli|russian) (?:raids?|fire|gunfire)|shelling|bombardments?|missiles?|drones?|barrage|troops|soldiers|army|military|forces';
 const HARM = 'kill(?:s|ed|ing)?|dead|wound(?:s|ed|ing)?|injur(?:e|es|ed|ing)|pound(?:s|ed|ing)?|slam(?:s|med)?|destroy(?:s|ed|ing)?';
 const ARMED_HARM: [string, RegExp][] = [
   ['deadly strikes', new RegExp(`\\b(?:${ARMS}|attacks)\\b(?:\\W+[\\w'\u2019-]+){0,8}?\\W+(?:${HARM})\\b`, 'i')],
@@ -164,10 +164,19 @@ const REOPENED = /\b(?:re-?open|restart)(?:s|ed|ing)?\b(?!.*\b(?:fighting|attack
 const CLOSED_BY = new Set(['gunmen', 'militia', 'militants', 'rebels', 'armed group', 'siege']);
 
 /**
- * Trade disputes have truces too: "Can US and China maintain their brittle
- * truce in 2027?" The word needs another hostility term beside it.
+ * Words that need another hostility term beside them. Trade disputes have truces
+ * too: "Can US and China maintain their brittle truce in 2027?" And land stays
+ * occupied for decades without a shot: "Parties agree to form government in
+ * Turkish-occupied Cyprus".
  */
-const WEAK_ALONE = new Set(['truce']);
+const WEAK_ALONE = new Set(['truce', 'occupied', 'occupation']);
+
+/** What invades without an army. Fire ants made Japan a conflict zone. */
+const PESTS = 'ants?|insects?|locusts?|mosquito(?:es)?|beetles?|hornets?|wasps?|bees?|moths?|flies|bugs?|species|jellyfish|crabs?|carp|mussels?|snails?|toads?|pythons?|rats?|mice|boars?|monkeys?|seaweed|algae|weeds?|pests?|tourists?';
+const OVERRUN = new RegExp(`\\b(?:${PESTS})\\b.*\\binva(?:de|sion)|\\binva(?:de|ding|sion)\\w*\\b.*\\b(?:${PESTS})\\b|\\bhome invasions?\\b`, 'i');
+
+/** Getting ready for an air raid, or being told that there was none after all. */
+const NO_RAID = /\bair[- ]raid (?:drills?|exercises?|shelters?|alerts?|warnings?)\b/gi;
 
 /**
  * Hostility words used as metaphor. A trade war is not a war, and these
@@ -175,7 +184,7 @@ const WEAK_ALONE = new Set(['truce']);
  * trade war" made Germany a conflict zone.
  */
 const METAPHOR =
-  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console|digital)[- ](?:civil )?wars?\b|\bfront ?line (?:guardians?|workers?|staff|nurses?|doctors?|health|teachers?|communit(?:y|ies))\b|\b(?:family|christmas|holiday|festive|personality|fixture|colou?r) clash(?:es)?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\btrade (?:truce|ceasefire)\b|\bpro[- ]occupation\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bbets? on (the )?war\b/i;
+  /\b(coalition|thumb|star|trade|tariff|price|bidding|turf|culture|chip|currency|class|cyber|hybrid|information|propaganda|drug|streaming|format|flame|edit|bus|console|digital)[- ](?:civil )?wars?\b|\bfront ?line (?:guardians?|workers?|staff|nurses?|doctors?|health|teachers?|communit(?:y|ies))\b|\b(?:family|christmas|holiday|festive|personality|fixture|colou?r) clash(?:es)?\b|\bwar of words\b|\bwar on (drugs|poverty|terror|waste|cash|woke|christmas)\b|\bwar chest\b|\bprice war\b|\bwar paint\b|\bwar gaming\b|\btug of war\b|\btrade (?:truce|ceasefire)\b|\bpro[- ]occupation\b|\b(economic|cyber|hybrid|trade|legal|political|psychological|information) warfare\b|\bpitch invasions?\b|\bwar criminals?\b|\bwar[- ](?:torn|ravaged|weary|scarred|hit|wracked)\b|\bproxy wars?\b|\bacts? of war\b|\bwar (?:widow|hero|film|movie|memorial|machine)s?\b|\bsince (?:the )?war\b|\binva(?:de|des|ded|ding)\b.*\b(?:pitch|field|court|stage)\b|\binvasion day\b|\bnot (?:just|only) (?:through )?war\b|\bbets? on (the )?war\b/i;
 
 /**
  * Historical reference, not current fighting. "The Bundestag has debated the
@@ -183,7 +192,7 @@ const METAPHOR =
  * Namibia is at war.
  */
 const HISTORICAL =
-  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war|korean war|vietnam war)\b|\b(years|decades|centur(y|ies)) ago\b|\b(?:1[89]\d\d|20[01]\d)\b|\banniversar/i;
+  /\b(world war|ww[12]|wwii|wwi|cold war|civil war of|great war|korean war|vietnam war)\b|\b(years|decades|centur(y|ies)) ago\b|\b(?:decades?|centur(?:y|ies)) (?:after|since|on)\b|\b\d,\d{3}-year-old\b|\b(?:invasion|war|occupation) history\b|\bhistory (?:behind|of)\b|\b(?:1[89]\d\d|20[01]\d)\b|\banniversar/i;
 
 /**
  * Warning, risk and hypothetical framing. "Iran's supreme leader warns US,
@@ -191,7 +200,7 @@ const HISTORICAL =
  * a conflict zone on the strength of a speech.
  */
 const HYPOTHETICAL =
-  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risks?|threats?|fears?|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bin the event of\b|\bshould [\w.'’-]+ (?:invade|attack|strike)\b|\b(?:possible|potential|looming|imminent) (?:[\w.'’-]+ ){0,2}(?:invasion|war|attack|offensive|military (?:operation|action)s?)\b|\bready (?:to face|for) any\b|\b(?:propos|advocat)\w+ [^,:;]{0,20}\b(?:massacre|genocide)\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
+  /\bwarns?\b|\bwarned\b|\bwarning\b|\b(risks?|threats?|fears?|prospect|brink|verge|spectre|specter) of\b|\bcould (lead to|trigger|spark|mean)\b|\bwould (be|mean|lead to|trigger|spark)\b|\bif war\b|\bprepares? for war\b|\bavoid (a )?war\b|\bin the event of\b|\bshould [\w.'’-]+ (?:invade|attack|strike)\b|\b(?:possible|potential|looming|imminent) (?:[\w.'’-]+ ){0,2}(?:invasion|war|attack|offensive|military (?:operation|action|strike)s?)\b|\b(?:invasion|war|attack|offensive|strikes?) (?:is |are |be |was )?(?:imminent|looming|likely|unlikely)\b|\b(?:if|whether|when|wonders?|fears?) (?:[\w.'’-]+ ){1,4}(?:will|would|could|might|may) (?:invade|attack|strike|bomb)\b|\bready (?:to face|for) any\b|\b(?:propos|advocat)\w+ [^,:;]{0,20}\b(?:massacre|genocide)\b|\bagainst war\b|\bwar (?:is )?loom|\bno (?:immediate )?plans?\b|\brul(?:es|ed|ing) out\b|\bplan(?:s|ned)?(?: to)? strikes?\b|\bwar[- ]?game/i;
 
 /**
  * Who the hostilities belong to, as named in the headline.
@@ -256,9 +265,9 @@ export function hostilityOwnerPhrases(title: string): string[] {
  */
 export function activeHostilityTerms(title: string): string[] {
   if (DIGEST.test(title)) return [];
-  if (METAPHOR.test(title) || HISTORICAL.test(title) || HYPOTHETICAL.test(title)) return [];
+  if (METAPHOR.test(title) || HISTORICAL.test(title) || HYPOTHETICAL.test(title) || OVERRUN.test(title)) return [];
 
-  const text = ` ${title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ')} `;
+  const text = ` ${title.replace(NO_RAID, ' ').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ')} `;
   const hits = ACTIVE_HOSTILITY_TERMS.filter(
     (term) => text.includes(` ${term} `) || text.includes(` ${term}s `),
   );

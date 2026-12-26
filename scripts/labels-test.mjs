@@ -185,6 +185,20 @@ const CASES = [
   { title: 'China’s modernising army makes running repairs on damaged drone with 3D printers', fighting: false },
   { title: 'Security forces kill 12 as protests spread', fighting: false },
   { title: 'Nurses and doctors launch strikes over pay', fighting: false },
+  { title: 'Japan faces growing fire ant threat as invasions hit record high', fighting: false },
+  { title: 'Japanese invasion history behind village\'s pick as armed forces\' Kampung Angkat Madani', fighting: false },
+  { title: 'Two jailed for violent home invasion in Toronto', fighting: false },
+  { title: '2,700-Year-Old Corinthian Helmets Show Ancient Greek Armor Spread Through Diplomacy, Not Just War', fighting: false },
+  { title: 'More than three decades after Rwanda’s genocide, Israeli initiative gives survivor a new home', fighting: false },
+  { title: 'Pro-Reunification Parties Agree to Form Government in Turkish-Occupied Cyprus', fighting: false },
+  { title: 'No threat to Cyprus after Akrotiri air raid alert, government says', fighting: false },
+  { title: 'Is a Cuba Invasion Imminent? New Warship Sighting Hints Something Big Is Going Down.', fighting: false },
+  { title: 'Deported from Florida to Cuba, a mother now wonders if U.S. will invade', fighting: false },
+  { title: 'Cuba braces for possible US military strike with air-raid drills, school exercises', fighting: false },
+  { title: 'Israeli raid kills three in occupied West Bank, Palestinians say', fighting: true },
+  { title: 'Drone attack kills 12-year-old in occupied Kherson, Ukraine', fighting: true, where: 'UA' },
+  { title: 'Air raid sirens sound in Kuwait as missile attack hits base', fighting: true, where: 'KW' },
+  { title: 'Four years after the invasion, Russian shelling kills six in Ukraine', fighting: true },
 ];
 
 /** Headlines about one event, and pairs that only sound like it. All ran in the same day or two. */
@@ -690,6 +704,8 @@ const FRICTION = [
   ['one standoff, and a truce that is extended', 'CN', 'unknown', ['US-China trade ‘truce’ extended amid chip law tension', 'a'], ['US Congress opens new chapter in standoff with China over chips used in AI', 'b']],
   ['a truce that frays', 'AM', 'tension', ['Tensions rise on Armenia border as truce frays', 'a'], ['Armenia and Azerbaijan in standoff as truce frays', 'b']],
   ['parties that fall out', 'IN', 'unknown', ["Rahul Gandhi's refusal to soften his stance causes opposition INDIA bloc tensions", 'a'], ['INDIA bloc tensions grow as allies in India quarrel over seats', 'b']],
+  ['an invasion that is only feared', 'CU', 'tension', ['Cuba braces for possible US military strike with air-raid drills, school exercises', 'a'], ['Cuba-US tensions high as marines hold drills', 'b']],
+  ['ants, and a war long over', 'JP', 'unknown', ['Japan faces growing fire ant threat as invasions hit record high', 'a'], ['Japanese invasion history behind village\'s pick as armed forces\' Kampung Angkat Madani', 'b']],
   ['rising tensions', 'CU', 'tension', ['Cuba-US tensions high as marines hold drills', 'a'], ['Cuba warns of standoff with Washington', 'b']],
 ];
 for (const [name, iso2, want, ...reports] of FRICTION) {
