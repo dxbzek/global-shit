@@ -82,7 +82,7 @@ export function scoreStory(
   conflict?: ConflictRecord | null,
 ): AccuracyScore {
   const newsItems = story.items.filter((i) => i.sourceType === 'news');
-  const owners = independentOwners(story);
+  const { owners, copies } = independentOwners(story);
   const components: ScoreComponent[] = [];
 
   // --- breadth -------------------------------------------------------------
@@ -96,7 +96,8 @@ export function scoreStory(
     detail:
       owners.length === 0
         ? 'No text-news outlet carried this; it was on video only.'
-        : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}: ${knownFirst(owners).slice(0, 5).join(', ')}${owners.length > 5 ? ', and others' : ''}.`,
+        : `${owners.length} independently owned outlet${owners.length === 1 ? '' : 's'}: ${knownFirst(owners).slice(0, 5).join(', ')}${owners.length > 5 ? ', and others' : ''}.` +
+          (copies ? ` ${copies === 1 ? 'One more report has' : `${copies} more reports have`} a headline another had before, word for word. That is one agency’s text, so it adds nothing here.` : ''),
   });
 
   // --- attribution ---------------------------------------------------------

@@ -166,14 +166,19 @@ const one = await until(async () => (await get('/api/feed?limit=300&since=24')).
 await new Promise((r) => setTimeout(r, 2500));
 check('one outlet is not enough to disturb anybody', one && (await pushes(apple)).length === 1, one ? '' : 'the story did not arrive');
 
-await post('/inject', { title, hosts: ['www.theguardian.com'] });
+await post('/inject', { title, hosts: ['www.aljazeera.com'] });
+await until(async () => (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.startsWith(title) && s.outletCount === 2), 25_000);
+await new Promise((r) => setTimeout(r, 2500));
+check("nor is one agency's text in two papers", (await pushes(apple)).length === 1);
+
+await post('/inject', { title: `${title}, officials say`, hosts: ['www.theguardian.com'] });
 const told = await until(async () => (await notes(apple))[1], 25_000);
-check('the second makes it an alert, whatever it is about, with the country and who reports it',
-  told?.title === 'Peru' && told.body.startsWith(title) && / and 1 more outlet$/.test(told.body) && told.url === '/?c=PE', JSON.stringify(told));
+check('one more with its own words makes it an alert, whatever it is about, with the country and who reports it',
+  told?.title === 'Peru' && told.body.startsWith(title) && / and [12] more outlets?$/.test(told.body) && told.url === '/?c=PE', JSON.stringify(told));
 check('everyone watching the country gets it', await until(async () => (await notes(google)).length === 2, 5000));
 check('nobody else does', (await pushes(firefox)).length === 1);
 
-await post('/inject', { title, hosts: ['www.aljazeera.com', 'www.france24.com'] });
+await post('/inject', { title: `${title}, it is reported`, hosts: ['www.france24.com'] });
 await until(async () => (await get('/api/feed?limit=300&since=24')).stories.find((s) => s.title.startsWith(title) && s.outletCount === 4), 25_000);
 
 const quake = 'Earthquake kills dozens in New Zealand';

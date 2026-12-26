@@ -344,8 +344,9 @@ out again, and the group goes by the headline that is most like all of them.
 A story is **confirmed** when two or more *independently owned* text-news
 outlets carried it. Outlets whose owner is not known count as one between them,
 because a search for a story returns the same agency copy from many small sites.
-Outlets under the same owner cannot confirm each other, so
-wire copy reprinted across one group does not masquerade as corroboration.
+Outlets under the same owner cannot confirm each other, and neither can outlets that
+print the very same headline: that is one agency's text in several papers. They are
+put together in one story, and count as one.
 
 **A video is never confirmation.** TV and press conferences are labelled as
 such, and a story that only they carried is capped at a score of 20.

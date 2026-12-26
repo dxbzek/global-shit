@@ -267,7 +267,51 @@ export function clusterStories(items: NewsItem[]): Story[] {
   }
   // Twice, because two clusters can start on either side of an event before the
   // headline that joins them arrives.
-  return adopt(sift(settle(merge(sift(merge(singles)), MERGE_GROUPS_AT)))).map(toStory);
+  // The copies come first, and once more for any that were taken out on the way.
+  return reunite(adopt(sift(settle(merge(sift(merge(reunite(singles))), MERGE_GROUPS_AT))))).map(toStory);
+}
+
+/** A headline of fewer telling words than this can be the same by chance, or every day. */
+const COPY_WORDS = 4;
+/** An outlet that prints its own headline again this much later has something new under it. */
+const REPRINT_MS = MERGE_WINDOW_MS / 3;
+
+/** A headline as it can be compared letter by letter, or null where being the same says nothing. */
+function wording(title: string): string | null {
+  if (tokens(title).length < COPY_WORDS || DAILY.test(title)) return null;
+  return plain(title).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/**
+ * Puts reports under the very same headline together. They are one agency's
+ * text in several papers, and where its words are in the news all week
+ * ("Israeli strikes in Gaza kill eight people"), rarity alone keeps them apart.
+ */
+function reunite(clusters: Cluster[]): Cluster[] {
+  const holding = new Map<string, Cluster[]>();
+  const out: Cluster[] = [];
+  const near = (a: NewsItem, b: NewsItem) =>
+    Math.abs(Date.parse(a.publishedAt) - Date.parse(b.publishedAt)) <= (a.outlet.owner === b.outlet.owner ? REPRINT_MS : MERGE_WINDOW_MS);
+  for (const cluster of [...clusters].sort((a, b) => b.members.length - a.members.length || b.newestMs - a.newestMs)) {
+    const worded = new Set(cluster.members.map((m) => wording(m.title)));
+    const [key] = worded;
+    const twin = worded.size === 1 && key
+      ? holding.get(key)?.find((other) => other.members.some((m) => wording(m.title) === key && near(m, cluster.members[0]!)))
+      : undefined;
+    if (twin) {
+      join(twin, cluster).newestMs = Math.max(twin.newestMs, cluster.newestMs);
+      continue;
+    }
+    const kept = cluster.parts.length ? cluster : alone(cluster);
+    out.push(kept);
+    for (const words of worded) {
+      if (!words) continue;
+      const others = holding.get(words);
+      if (others) others.push(kept);
+      else holding.set(words, [kept]);
+    }
+  }
+  return out;
 }
 
 /**
@@ -509,12 +553,10 @@ function toStory(cluster: Cluster): Story {
   /*
    * Independence rule. Only text news counts towards confirmation, and only
    * one vote per ownership group: outlets under a single owner, and wire copy
-   * reprinted across a group, are not corroboration. TV entries are broadcast
-   * records, which never raise confidence.
+   * reprinted across a group or under the same headline, are not corroboration.
+   * TV entries are broadcast records, which never raise confidence.
    */
-  const newsOwners = new Set(
-    members.filter((m) => m.sourceType === 'news').map((m) => ownerCounted(m.outlet)),
-  );
+  const newsOwners = voices(members).owners;
   const confidence: Story['confidence'] = newsOwners.size >= 2 ? 'confirmed' : 'single-source';
 
   // What the report it is shown under names, then what a good part of the others
@@ -598,9 +640,30 @@ function placeOf(members: readonly NewsItem[], primary: NewsItem, countries: rea
   return best && best.votes >= members.length * enough ? best.place : null;
 }
 
-/** Distinct ownership groups among a story's text-news members. */
-export function independentOwners(story: Story): string[] {
-  return [
-    ...new Set(story.items.filter((i) => i.sourceType === 'news').map((i) => ownerCounted(i.outlet))),
-  ];
+/**
+ * Who among these said it for themselves. One that only has a headline another
+ * had before, word for word, passes on the same agency's text.
+ */
+function voices(items: readonly NewsItem[]): { owners: Set<string>; copies: number } {
+  let copies = 0;
+  const owners = new Set<string>();
+  const said = new Map<string, string>();
+  for (const item of [...items].sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))) {
+    if (item.sourceType !== 'news') continue;
+    const owner = ownerCounted(item.outlet);
+    const words = wording(item.title);
+    if (words && (said.get(words) ?? owner) !== owner) {
+      copies += 1;
+      continue;
+    }
+    if (words) said.set(words, owner);
+    owners.add(owner);
+  }
+  return { owners, copies };
+}
+
+/** Distinct ownership groups among a story's text-news members, without those that only reprint. */
+export function independentOwners(story: Story): { owners: string[]; copies: number } {
+  const { owners, copies } = voices(story.items);
+  return { owners: [...owners], copies };
 }

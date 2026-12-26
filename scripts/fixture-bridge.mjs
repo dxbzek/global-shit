@@ -551,7 +551,9 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/inject') {
       const { title, hosts = ['feeds.bbci.co.uk'], summary = 'Injected by the realtime test.', ago = 0, section } = await readBody(req);
       if (!title) return json(res, { error: 'title is required' }, 400);
-      events.push({ at: Date.now() - ago * MIN, titles: [`${title} (sample)`], summary, hosts, section });
+      // Each writes its own headline. The very same one would be an agency's.
+      const own = (n) => ['', ', officials say', ', say officials', ', it is reported'][n % 4];
+      hosts.forEach((host, n) => events.push({ at: Date.now() - ago * MIN, titles: [`${title}${own(n)} (sample)`], summary, hosts: [host], section }));
       return json(res, { ok: true, events: events.length });
     }
     if (req.method === 'POST' && url.pathname === '/quake') {

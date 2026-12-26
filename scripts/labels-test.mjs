@@ -471,14 +471,31 @@ for (const group of SAME_WITH_SUMMARIES) {
     'a story is good news only by the headline it is shown under', `${story.items.length} reports, "${story.title}": ${story.categories.join(', ')}`);
 }
 
+// One agency's text in several papers.
+{
+  // Words that are in the news all week say little about which story it is, each for itself.
+  const week = Array.from({ length: 240 }, (_, n) => report(`${['Israeli strikes hit', 'Palestinian officials visit', 'Officials discuss Gaza after', 'Strikes kill'][n % 4]} place${n} with thing${n * 7}`, `week-${n}`, n));
+  const title = 'Israeli strikes in Gaza kill eight people, Palestinian officials say';
+  const reprints = [report(title, 'ary', 5), report(title, 'almonitor', 40), report(`${title} `.replace(',', ' –'), 'straits', 60)];
+  const [story, ...others] = clusterStories([...week, ...reprints]).filter((s) => s.items.some((i) => reprints.includes(i)));
+  check(!others.length && story.items.length === 3, 'the very same headline in three papers is one story', `split into ${others.length + 1}`);
+  check(story.outletCount === 1 && story.confidence === 'single-source', 'and they do not confirm each other', `${story.outletCount}`);
+  const own = report('Eight dead as Israeli strikes hit Gaza, Palestinian officials say', 'bbc', 30);
+  const told = clusterStories([...reprints, own]).find((s) => s.items.includes(own));
+  check(told.items.length === 4 && told.outletCount === 2, 'one in its own words does', `${told.items.length} reports, ${told.outletCount} voices`);
+  const late = { ...report(title, 'ary', 0), id: 'again', publishedAt: new Date(now - 20 * 3_600_000).toISOString() };
+  check(clusterStories([...week, reprints[0], late]).filter((s) => s.items.some((i) => i === late || i === reprints[0])).length === 2, 'what one paper prints again a day later is something new');
+  check(clusterStories(week).length > 200, 'none of the rest is joined by it', `${clusterStories(week).length}`);
+}
+
 // Who counts as a separate voice, and when something happened.
 {
   const unknown = (title, domain, n) => { const r = report(title, 'x', n); return { ...r, id: domain, outlet: { ...r.outlet, domain, name: domain, owner: `domain:${domain}` } }; };
   const title = 'Trump warns proposed US chip export curbs to China could trigger trade war';
   const [copies] = clusterStories([unknown(title, 'batonrougepost.com', 0), unknown(title, 'iraqsun.com', 1), unknown(title, 'irishsun.com', 2)]);
   check(copies.outletCount === 1 && copies.confidence === 'single-source', 'sites whose owner is not known do not confirm each other');
-  const [backed] = clusterStories([unknown(title, 'batonrougepost.com', 0), unknown(title, 'iraqsun.com', 1), report(title, 'bbc', 2)]);
-  check(backed.outletCount === 2, 'together they count as one beside an outlet that is known');
+  const [backed] = clusterStories([unknown(title, 'batonrougepost.com', 0), unknown(title, 'iraqsun.com', 1), report('US chip export curbs to China could trigger trade war, Trump warns', 'bbc', 2)]);
+  check(backed.outletCount === 2, 'together they count as one beside an outlet that is known', `${backed.outletCount}`);
 
   const small = ['Harbour reopens in Peru', 'Teachers march in Lima, Peru', 'Peru signs lithium contract', 'Peru museum recovers stolen mask'];
   const rising = (via) => buildRollup(small.map((t, n) => ({ ...report(t, `o${n}`, n), via })), null).countries.get('PE').rising;
