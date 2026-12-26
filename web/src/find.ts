@@ -1,20 +1,21 @@
 import { fold } from '../../shared/fold';
 import type { Place } from '../../shared/live';
+import { COUNTRY_NAMES } from './countries.generated';
+import { countryName } from './names';
 
 /**
  * Finds countries and towns by name while somebody types.
  *
  * It all happens in the page, so a letter is answered before the next one is
- * struck. The countries are known from the start; the towns, and what else a
- * country is called, are in a file fetched when the box is first used.
+ * struck. The countries are part of the page; the towns are in a file fetched
+ * when the box is first used.
  */
 
-/** As written by scripts/build-search.mjs. */
-export interface SearchFile {
-  countries: Array<[iso2: string, name: string, capital: string, ...others: string[]]>;
-  /** By country, split by `;`: names split by `/`, longitude and latitude times ten thousand, thousands of people, state. */
-  towns: Record<string, string>;
-}
+/**
+ * As written by scripts/build-search.mjs. By country, split by `;`: names split
+ * by `/`, longitude and latitude times ten thousand, thousands of people, state.
+ */
+export type TownsFile = Record<string, string>;
 
 export type Found =
   | { key: string; iso2: string; name: string; note: string; place: null }
@@ -51,33 +52,25 @@ const enum Fit {
 }
 
 export class Finder {
-  private countries: Entry[] = [];
+  private readonly countries = COUNTRY_NAMES.map(([iso2, name, capital, ...others]): Entry => ({
+    found: { key: iso2, iso2, name, note: capital, place: null },
+    names: [name, ...others].map(fold),
+    capital: fold(capital),
+    people: 0,
+  }));
   private towns: Entry[] = [];
-  private others = new Map<string, string[]>();
 
   /** `busy` is how much news a country has. */
   constructor(private readonly busy: (iso2: string) => number = () => 0) {}
 
-  setCountries(rows: Iterable<{ iso2: string; name: string; capital: string | null }>): void {
-    this.countries = [...rows].map(({ iso2, name, capital }) => ({
-      found: { key: iso2, iso2, name, note: capital ?? '', place: null },
-      names: [name, ...(this.others.get(iso2) ?? [])].map(fold),
-      capital: fold(capital ?? ''),
-      people: 0,
-    }));
-  }
-
-  setFile({ countries, towns }: SearchFile): void {
-    this.others = new Map(countries.map(([iso2, , , ...others]) => [iso2, others]));
-    this.setCountries(countries.map(([iso2, name, capital]) => ({ iso2, name, capital })));
-    const nameOf = new Map(countries.map(([iso2, name]) => [iso2, name]));
+  setTowns(towns: TownsFile): void {
     this.towns = Object.entries(towns).flatMap(([iso2, rows]) =>
       rows.split(';').map((row): Entry => {
         const [called, lon, lat, people, state] = row.split(',') as [string, string, string, string, string?];
         const capital = called.startsWith('*');
         const names = (capital ? called.slice(1) : called).split('/');
         const place: Place = { name: names[0]!, iso2, lon: +lon / 1e4, lat: +lat / 1e4, people: +people, ...(capital && { capital: true }) };
-        const country = nameOf.get(iso2) ?? iso2;
+        const country = countryName(iso2);
         return {
           found: { key: `${iso2}/${lat},${lon}`, iso2, name: names[0]!, note: state ? `${state}, ${country}` : country, place },
           names: names.map(fold),

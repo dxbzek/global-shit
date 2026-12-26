@@ -9,7 +9,7 @@ export type ToastKind = 'info' | 'error' | 'alert';
 export function toast(
   message: string,
   opts: { kind?: ToastKind; key?: string; action?: { label: string; run: () => void }; ms?: number } = {},
-): void {
+): () => void {
   const { kind = 'info', key = message, action, ms = kind === 'error' ? 12_000 : 7000 } = opts;
   // One per distinct subject, replaced rather than repeated.
   open.get(key)?.remove();
@@ -31,6 +31,7 @@ export function toast(
   open.set(key, node);
   $('#toasts').append(node);
   window.setTimeout(close, ms);
+  return close;
 }
 
 /** Polite announcement for screen readers when content changes live. */

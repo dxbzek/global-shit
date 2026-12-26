@@ -1,6 +1,6 @@
 /** Typed client for the worker API, plus the live connection. */
 
-import type { SearchFile } from './find';
+import type { TownsFile } from './find';
 import type {
   Band,
   CitiesResponse,
@@ -207,8 +207,8 @@ export const api = {
     if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
     return res.arrayBuffer();
   },
-  /** Every town of any size, and what else countries are called. Part of the page, not of the news. */
-  searchFile: () => get<SearchFile>(new URL('data/search.json', document.baseURI).href),
+  /** Every town of any size. Part of the page, not of the news. */
+  towns: () => get<TownsFile>(new URL('data/towns.json', document.baseURI).href),
   alertsKey: () => get<{ key: string }>('/api/alerts'),
   joinAlerts: (subscription: PushSubscription, countries: string[]) => send<{ ok: true }>('POST', '/api/alerts', { subscription, countries }),
   leaveAlerts: (endpoint: string) => send<{ ok: true }>('DELETE', '/api/alerts', { endpoint }),

@@ -3,11 +3,12 @@
  *
  *   npm run test:search
  *
- * Runs what the page runs on the file the page fetches, without a browser.
+ * Runs what the page runs, first without and then with the file it fetches, and
+ * without a browser.
  */
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
-import { searchIndex } from './build-search.mjs';
+import { namesModule, searchIndex } from './build-search.mjs';
 
 const built = await build({ entryPoints: ['web/src/find.ts'], write: false, format: 'esm', bundle: true, logLevel: 'error' });
 const { Finder } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
@@ -19,13 +20,22 @@ const check = (name, good, detail = '') => {
   if (!good) console.log(`FAIL  ${name}  ${detail}`);
 };
 
-const text = readFileSync('web/public/data/search.json', 'utf8');
-check('the file is what scripts/build-search.mjs writes', text === JSON.stringify(await searchIndex()), 'run node scripts/build-search.mjs');
+const text = readFileSync('web/public/data/towns.json', 'utf8');
+const index = await searchIndex();
+check('the files are what scripts/build-search.mjs writes',
+  text === JSON.stringify(index.towns) && readFileSync('web/src/countries.generated.ts', 'utf8') === namesModule(index.countries), 'run node scripts/build-search.mjs');
 check('it stays small enough to fetch for one box', text.length < 450_000, `${text.length} bytes`);
 
 const finder = new Finder(() => 0);
-finder.setFile(JSON.parse(text));
 const say = (found) => (found ? `${found.name}${found.place ? `, ${found.iso2}` : ''}` : 'nothing');
+
+// Before anything has been fetched, every country is there already.
+const lost = index.countries.filter(([iso2, name, capital, ...others]) => [name, ...others].some((n) => !finder.find(n).some((f) => f.iso2 === iso2)));
+check('every country is found by every name it has, with nothing fetched', index.countries.length === 236 && !lost.length, lost.map((c) => c[1]).join(', '));
+for (const [typed, first] of [['zimbabwe', 'Zimbabwe'], ['Zim', 'Zimbabwe'], ['zimbawe', 'Zimbabwe'], ['harare', 'Zimbabwe'], ['uae', 'United Arab Emirates']]) {
+  check(`"${typed}", with nothing fetched`, say(finder.find(typed)[0]) === first, say(finder.find(typed)[0]));
+}
+finder.setTowns(JSON.parse(text));
 
 // What is typed, and what has to come first. A town has its country after it.
 const FIRST = [

@@ -971,7 +971,8 @@ npm run test:search
 ```
 
 Types into the search box without a browser: names in full, in part and
-misspelt, and what has to come first for each.
+misspelt, and what has to come first for each. Every country has to be found
+with nothing fetched, since the box is there before the news and the globe are.
 
 ```bash
 npm run test:streets
@@ -1124,7 +1125,8 @@ scripts/
   build-places.mjs      Gives the worker the towns that are on the map
   city-names.mjs        What English newspapers call them
   build-countries.mjs   Generates the country registry from those shapes
-  build-search.mjs      What the search box looks through, from both of those
+  build-search.mjs      What the search box looks through, from both of those:
+                        the countries as part of the page, the towns as a file
   build-lights.py       Draws the city lights from NASA's survey
   build-sky.py          Makes the stars and the Milky Way behind the globe
   build-cards.mjs       Draws the picture that a link to each country shows

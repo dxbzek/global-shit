@@ -13,7 +13,8 @@ export interface SearchOptions {
 
 /**
  * The search box: countries and cities as you type, with the same words
- * offered as a headline search underneath. Nothing here waits for the server.
+ * offered as a headline search underneath. Nothing here waits for the server,
+ * nor for the rest of the page.
  */
 export function installSearch({ finder, onCountry, onPlace, onHeadlines, onBusy }: SearchOptions): HTMLInputElement {
   const input = $<HTMLInputElement>('#search-input');
@@ -85,13 +86,13 @@ export function installSearch({ finder, onCountry, onPlace, onHeadlines, onBusy 
   };
 
   let asked = false;
-  /** The towns, and what else countries are called. Countries are found without it. */
+  /** The towns. Countries are found without it. */
   const fetchFile = () => {
     if (asked) return;
     asked = true;
-    api.searchFile().then(
+    api.towns().then(
       (file) => {
-        finder.setFile(file);
+        finder.setTowns(file);
         if (document.activeElement === input && cursor <= 0) look();
       },
       // Asked again the next time the box is used.

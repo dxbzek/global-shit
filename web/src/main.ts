@@ -12,6 +12,7 @@ import { Steady } from './steady';
 import { api, subscribeLive, ApiError, type AppMeta, type Place, type Quake, type StoryView } from './api';
 import { Model, type Change, type City } from './model';
 import { Finder } from './find';
+import { countryName } from './names';
 import { Hazards } from './hazards';
 import { Store, storyFilter, toApiQuery, type AppState } from './state';
 import { now, setServerTime } from './clock';
@@ -85,11 +86,48 @@ async function boot(): Promise<void> {
   };
   cloudButton.addEventListener('click', askEarly);
 
+  // So is the search box, and it answers from the start. What is chosen is
+  // opened once there is something to open it on.
+  let ready = false;
+  let chosen = null as { run: () => void; said: () => void } | null;
+  const whenReady = (what: string, run: () => void) => {
+    if (ready) return run();
+    chosen?.said();
+    chosen = { run, said: toast(`Opening ${what}`, { key: 'opening', ms: 120_000 }) };
+  };
+  let newsOf = (_iso2: string): number => 0;
+  let searching = (_busy: boolean): void => {};
+  const search = installSearch({
+    // The countries people read about go first.
+    finder: new Finder((iso2) => newsOf(iso2)),
+    onCountry: (iso2) => whenReady(countryName(iso2), () => open(iso2)),
+    onPlace: (place) => whenReady(place.name, () => openPlace(place)),
+    onHeadlines: (q) => whenReady(`headlines containing “${q}”`, () => {
+      store.set({ search: q, country: null }, true);
+      showTab('latest');
+    }),
+    onBusy: (busy) => searching(busy),
+  });
+
+  const watchlist = new Watchlist(() => {
+    countriesView.render(model.countries);
+    panel.refreshStar();
+    if (store.get().watching) void model.load({ feed: true });
+    alerts.sync();
+    offerAlerts();
+  });
+  const model = new Model(() => store.get(), () => watchlist.all, onNews);
+  newsOf = (iso2) => model.countries.get(iso2)?.newsCount24h ?? 0;
+  // Asked now, so that the news travels while the engine does and the globe is built.
+  let build = (): void => {};
+  const loaded = model.load(undefined, new Promise<void>((done) => (build = done)));
+
   let meta: AppMeta;
   try {
     meta = await api.meta();
   } catch (err) {
     status.setReachable(false);
+    chosen?.said();
     toast(`The server could not be reached: ${(err as Error).message}`, {
       kind: 'error',
       ms: 3_600_000,
@@ -103,13 +141,6 @@ async function boot(): Promise<void> {
   // Model and views
   // -------------------------------------------------------------------------
 
-  const watchlist = new Watchlist(() => {
-    countriesView.render(model.countries);
-    panel.refreshStar();
-    if (store.get().watching) void model.load({ feed: true });
-    alerts.sync();
-    offerAlerts();
-  });
   const alerts = new DeviceAlerts(() => watchlist.all, () => alertsSwitch.render());
   const alertsSwitch = alertsToggle(alerts, (why) => toast(why, { key: 'alerts', ms: 20_000 }));
   /** Said once, with the first country watched: that is when it can mean something. */
@@ -121,14 +152,8 @@ async function boot(): Promise<void> {
       key: 'alerts', ms: 12_000, action: { label: 'Alert me', run: alertsSwitch.press },
     });
   };
-  const model = new Model(() => store.get(), () => watchlist.all, onNews);
-  // Asked now, so that the news travels while the globe is built. Nothing is
-  // done with the answers before `loaded` is awaited, when all of this exists.
-  const loaded = model.load();
 
-  /** Of what the search box finds, the countries people read about go first. */
-  const finder = new Finder((iso2) => model.countries.get(iso2)?.newsCount24h ?? 0);
-  const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? iso2;
+  const nameOf = (iso2: string) => model.countries.get(iso2)?.name ?? countryName(iso2);
   const open = (iso2: string) => store.set({ country: iso2 }, true);
   const close = () => store.set({ country: null }, true);
   /** The city asked for last. The address only says where it is. */
@@ -329,7 +354,6 @@ async function boot(): Promise<void> {
     if (change.feed) {
       feed.renderList(model);
     }
-    if (change.countries && change.reloaded) finder.setCountries(model.countries.values());
     if (change.countries) {
       countriesView.render(model.countries);
       renderRounds();
@@ -536,7 +560,7 @@ async function boot(): Promise<void> {
     if (!shown.right) setSides({ right: true }, true);
     const row = model.countries.get(iso2);
     topics = store.get().categories;
-    panel.open(iso2, row?.name ?? iso2, [row?.capital, row?.continent].filter(Boolean).join(', '));
+    panel.open(iso2, nameOf(iso2), [row?.capital, row?.continent].filter(Boolean).join(', '));
     showPlace(iso2);
   }
 
@@ -670,16 +694,8 @@ async function boot(): Promise<void> {
     }
   });
 
-  const search = installSearch({
-    finder,
-    onCountry: open,
-    onPlace: openPlace,
-    onHeadlines: (q) => {
-      store.set({ search: q, country: null }, true);
-      showTab('latest');
-    },
-    onBusy: (busy) => globe.rest(busy),
-  });
+  searching = (busy) => globe.rest(busy);
+  if (document.activeElement === search) globe.rest(true);
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -742,6 +758,10 @@ async function boot(): Promise<void> {
   alerts.sync();
 
   feed.renderControls();
+  ready = true;
+  chosen?.said();
+  chosen?.run();
+  build();
   await loaded;
   globe
     .loadCountries([...model.countries.values()], statusMap(store.get()))

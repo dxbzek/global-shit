@@ -86,7 +86,17 @@ export class Model {
 
   private readonly continentOf = (iso2: string) => this.countries.get(iso2)?.continent;
 
-  async load(what: Partial<Wanted> = { feed: true, countries: true, quakes: true }): Promise<void> {
+  /**
+   * Asks at once. Nothing is done with the answers, or said about them, before
+   * `ready`. Done when the news is here, also if a newer load brought it.
+   */
+  load(what: Partial<Wanted> = { feed: true, countries: true, quakes: true }, ready?: Promise<void>): Promise<void> {
+    return (this.latest = this.ask(what, ready));
+  }
+
+  private latest = Promise.resolve();
+
+  private async ask(what: Partial<Wanted>, ready?: Promise<void>): Promise<void> {
     // A newer load takes over whatever an unfinished one still owed.
     this.wanted = {
       feed: this.wanted.feed || Boolean(what.feed),
@@ -99,13 +109,19 @@ export class Model {
     const run = ++this.run;
     this.loading = true;
     try {
-      const [feed, countries, quakes, cities] = await Promise.all([
+      const answers = Promise.all([
         wanted.feed ? api.feed(toApiQuery(this.filter(), { sort: this.state().sort, limit: String(LIMIT) })) : null,
         wanted.countries ? api.countries() : null,
         wanted.quakes ? api.quakes() : null,
         wanted.cities ? api.cities(toApiQuery({ ...this.filter(), since: null })) : null,
       ]);
-      if (run !== this.run) return;
+      if (ready) {
+        // A failure meanwhile is not lost: it is met below.
+        answers.catch(() => {});
+        await ready;
+      }
+      const [feed, countries, quakes, cities] = await answers;
+      if (run !== this.run) return this.latest;
 
       if (feed) {
         this.stories = feed.stories;
@@ -127,7 +143,7 @@ export class Model {
       this.settle(wanted);
       this.report(wanted);
     } catch (err) {
-      if (run !== this.run) return;
+      if (run !== this.run) return this.latest;
       this.error = err instanceof Error ? err.message : String(err);
       this.settle(wanted);
       this.report(wanted);

@@ -839,21 +839,34 @@ async function atDesk(browser) {
     return `${far.metres} m to ${near.metres} m`;
   });
 
-  await check('what is typed before the page is ready is answered as soon as it is', async () => {
-    const slow = /\/assets\/with-globe[^/]*\.js/;
+  await check('a country can be searched for before the globe and the news are there, and opens once they are', async () => {
+    const slow = [/\/assets\/with-globe[^/]*\.js/, /\/api\/(countries|feed)/, /\/data\/towns\.json/];
     let held = 0;
-    await page.route(slow, async (route) => {
+    let release;
+    const released = new Promise((done) => (release = done));
+    const hold = async (route) => {
       held++;
-      await new Promise((done) => setTimeout(done, 2500));
+      await released;
       await route.continue();
-    });
-    await page.goto(BASE);
+    };
+    for (const url of slow) await page.route(url, hold);
+    await page.goto(BASE, { waitUntil: 'commit' });
+    await page.locator('#search-input').fill('zimbabwe');
+    const first = page.locator('.search-result').first();
+    await first.waitFor({ timeout: 5000 });
+    must(/^\s*Zimbabwe/.test(await first.innerText()), `the first found is "${await first.innerText()}"`);
+    await page.locator('#search-input').press('Enter');
+    await page.locator('.toast', { hasText: 'Opening Zimbabwe' }).waitFor();
+    must(held >= 3, `only ${held} were held back`);
+    release();
+    await page.locator('#country h2', { hasText: 'Zimbabwe' }).waitFor();
+    must(new URL(page.url()).searchParams.get('c') === 'ZW', page.url());
+    must(!(await page.locator('.toast', { hasText: 'Opening' }).count()), 'it still says that it is opening');
+    // A town is found as soon as the file of towns is here.
     await page.locator('#search-input').fill('london');
-    must(!(await page.locator('.search-result').count()), 'the page was ready before anything was typed');
     await page.locator('.search-result', { hasText: /^\s*London/ }).first().waitFor();
-    await page.unroute(slow);
-    must(held, 'the engine was not held back');
     await page.locator('#search-input').fill('');
+    for (const url of slow) await page.unroute(url, hold);
   });
 
   await check('weather asked for before the globe is there comes with it', async () => {
