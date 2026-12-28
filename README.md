@@ -413,19 +413,14 @@ directly, so a bug in the worker's query cannot hide behind itself.
 
 ---
 
-## Continuous integration
+## Checks before a push
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+There is no GitHub Action. Run these by hand:
 
-- **Typecheck and build** — both TypeScript projects, then the Vite build. The
-  built `dist/` is handed to the next job rather than rebuilt.
-- **Browser test** — starts `wrangler dev` against that build, fills the caches
-  once (cron does not fire under `wrangler dev`), and runs the browser suite.
-  Screenshots are uploaded whether it passes or fails.
-- **Source health** — runs `verify-sources` on `main` and on demand, never on a
-  pull request, and never blocks. Upstreams are third-party services that
-  rate-limit and change without notice, so this reports rather than gates. Add
-  `EIA_API_KEY` and `UCDP_API_TOKEN` as repository secrets to cover those too.
+- `npm run check` — typecheck both TypeScript projects, then the Vite build.
+- `npm run test:ui` — the browser suite, with `npx wrangler dev` running and its caches filled.
+- `npm run verify-sources` — source health. Upstreams rate-limit and change without notice, so it
+  reports rather than gates. Set `EIA_API_KEY` and `UCDP_API_TOKEN` to cover those too.
 
 ## Static preview
 

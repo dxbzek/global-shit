@@ -5,6 +5,7 @@
   "description": "World Pulse - live world news globe",
   "type": "module",
   "scripts": {
+    "check": "npm run typecheck && npm run build",
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "build": "node scripts/build-countries.mjs && vite build",
