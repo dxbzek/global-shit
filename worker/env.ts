@@ -12,8 +12,6 @@ export interface Env {
    * they are left out and everything else works. See lib/translate.ts.
    */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
-  /** Optional. UCDP now requires one: https://ucdp.uu.se/apidocs/ */
-  UCDP_API_TOKEN?: string;
   /** Optional second conflict dataset. */
   ACLED_API_KEY?: string;
   ACLED_EMAIL?: string;

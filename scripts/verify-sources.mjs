@@ -480,43 +480,24 @@ const SOURCES = [
   // ---- Conflict datasets -------------------------------------------------
   {
     id: 'ucdp-ged',
-    name: 'UCDP GED (georeferenced events)',
+    name: 'UCDP Candidate Events Dataset',
     required: false,
-    note: 'needs UCDP_API_TOKEN; without it the app falls back to the two-outlet rule',
+    note: 'the files on its download page, which need no token',
     async run() {
-      const token = env.UCDP_API_TOKEN;
-      const url = 'https://ucdpapi.pcr.uu.se/api/gedevents/25.1?pagesize=5';
-      const res = await fetchThrottled(url, {
-        headers: token ? { 'x-ucdp-access-token': token } : {},
-      });
-      const text = await res.text();
-      if (res.status === 401) {
-        fail(
-          token
-            ? `token rejected (401): ${text.slice(0, 150)}`
-            : 'UCDP now requires an access token (401). Register at https://ucdp.uu.se/apidocs/ and set UCDP_API_TOKEN',
-        );
+      const res = await fetchThrottled('https://ucdp.uu.se/downloads/');
+      const page = await res.text();
+      expect(res.ok, `HTTP ${res.status}: ${page.slice(0, 200)}`);
+      const files = [...page.matchAll(/href="(https:\/\/ucdp\.uu\.se\/downloads\/candidateged\/GEDEvent_v\d\d_[\d_]+\.csv)"/gi)].map((m) => m[1]);
+      expect(files.length > 0, 'the download page lists no files of candidate events');
+      // The headings are enough, and the files are large.
+      const file = await fetchThrottled(files.at(-1), { headers: { range: 'bytes=0-2000' } });
+      const reader = file.body.getReader();
+      const head = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      for (const f of ['type_of_violence', 'conflict_name', 'side_a', 'side_b', 'adm_1', 'country_id', 'date_end', 'best']) {
+        expect(head.split('\n')[0].split(',').includes(f), `the file has no "${f}": ${head.slice(0, 200)}`);
       }
-      expect(res.ok, `HTTP ${res.status}: ${text.slice(0, 200)}`);
-      const json = JSON.parse(text);
-      const rows = json.Result ?? json.result ?? [];
-      expect(Array.isArray(rows) && rows.length > 0, `no Result rows (keys: ${Object.keys(json)})`);
-      const r = rows[0];
-      for (const f of ['country', 'date_start', 'side_a', 'side_b']) {
-        expect(r[f] != null, `row missing "${f}" (fields: ${Object.keys(r)})`);
-      }
-      return {
-        count: json.TotalCount ?? rows.length,
-        note: `fields: ${Object.keys(r).slice(0, 14).join(', ')}...`,
-        sample: {
-          country: r.country,
-          conflict: r.conflict_name,
-          sideA: r.side_a,
-          sideB: r.side_b,
-          date: r.date_start,
-          deaths: r.best,
-        },
-      };
+      return { count: files.length, note: 'files of events', sample: files.map((f) => f.split('/').pop()) };
     },
   },
   {

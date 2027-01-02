@@ -52,8 +52,13 @@ const filled = await until(async () => {
 }, 40_000);
 check('the first request starts the loop and fills an empty hub', Boolean(filled), `${Date.now() - started} ms`);
 if (!filled) exit(1);
-check('every source answered', filled.sourcesDown.filter((s) => s.id !== 'ucdp-ged').length === 0,
+check('every source answered', filled.sourcesDown.length === 0,
   filled.sourcesDown.map((s) => `${s.id}: ${s.error}`).join('; ').slice(0, 160));
+const fought = await until(async () => ((await get('/api/health')).blocks.conflicts.updatedAt ? true : null), 30_000);
+const [ukraine, russia, palestine, tonga] = await Promise.all(['UA', 'RU', 'PS', 'TO'].map((c) => get(`/api/country/${c}`)));
+check('the conflict files are read, and a war has its sides and its dead', Boolean(fought) && ukraine.status.status === 'war' && ukraine.status.basis === 'dataset'
+  && ukraine.conflicts[0].deaths === 1800 && russia.lines.some((l) => l.kind === 'adversary' && l.iso2 === 'UA'), JSON.stringify([ukraine.status.reason, ukraine.conflicts]).slice(0, 300));
+check('Gaza is under Palestine, and a place without any is at peace', palestine.conflicts[0]?.deaths === 40 && tonga.status.status === 'peace', `${palestine.status.status}, ${tonga.status.status}`);
 check('earthquakes are loaded', filled.quakes > 0, `${filled.quakes}`);
 
 const feed = await get('/api/feed?limit=300&since=168');

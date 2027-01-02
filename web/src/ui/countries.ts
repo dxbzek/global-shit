@@ -64,7 +64,7 @@ export class CountriesView {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : undefined;
     this.legend.replaceChildren(
       // One that no country has is left out: "At peace" cannot be said of any
-      // while there is no conflict dataset to say it.
+      // until the conflict dataset has been read.
       ...this.meta.statuses.filter((s) => counts.has(s.id) || state.statuses.includes(s.id)).map((s) =>
         button(
           {

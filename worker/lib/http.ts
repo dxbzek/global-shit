@@ -132,6 +132,15 @@ export async function fetchPart(url: string, from: number, to: number | null, op
   return result.body;
 }
 
+/** Fetches a text file too large to hold, and hands on each piece as it comes. */
+export async function fetchLines(url: string, piece: (text: string) => void, options: FetchOptions = {}): Promise<void> {
+  await fetchOnce(url, options, {}, async (res) => {
+    const decoder = new TextDecoder();
+    for await (const bytes of res.body as unknown as AsyncIterable<Uint8Array>) piece(decoder.decode(bytes, { stream: true }));
+    piece(decoder.decode());
+  });
+}
+
 const asText = (res: Response): Promise<string> => res.text();
 
 async function fetchOnce<T>(

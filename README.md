@@ -228,7 +228,6 @@ All keys live on the server. None is ever sent to the browser. See
 
 | Key | Needed for | Cost | Without it |
 |---|---|---|---|
-| `UCDP_API_TOKEN` | Conflict dataset — [register](https://ucdp.uu.se/apidocs/) | Free | Conflict status falls back to the two-outlet rule, and **no country is ever shown as "At peace"** (see below) |
 | `ACLED_API_KEY`, `ACLED_EMAIL` | Optional second conflict dataset | Free | Nothing; UCDP and the two-outlet rule are used |
 | `CESIUM_ION_TOKEN` | Cesium World Imagery and terrain | Free tier | Esri World Imagery is used, which needs no key |
 | `GOOGLE_MAPS_API_KEY` | Google Photorealistic 3D Tiles | **Paid, billed per request** | Esri World Imagery is used |
@@ -285,7 +284,10 @@ govern everything on screen.
 
 A country is marked at war or in conflict only when:
 
-- **a named conflict dataset says so** (UCDP, or ACLED if configured), or
+- **UCDP records enough deaths**: 1,000 in a year in one conflict is a war and 25
+  is a conflict, where it is fought and for each government on a side of it. Gangs
+  and attacks on civilians are tension below 1,000. One with nobody killed in the
+  last three months on record does not count, or
 - **two or more independently owned news outlets** reported fighting there in
   the last 7 days, in more than one story. One incident is **tension**, unless
   six or more owners report it, and so are street clashes however often they
@@ -737,7 +739,14 @@ a page for each country, and Wikidata for the changes since. The directory's
 robots.txt asks for ten seconds between two pages. The hub keeps to that, asks for one
 country every minute and a half at most, and comes back to each after a day and a half.
 
-**Conflicts** — UCDP (now requires a token), optionally ACLED.
+**Conflicts** — the [Uppsala Conflict Data Program](https://ucdp.uu.se/downloads/)'s
+Candidate Events Dataset, CC BY 4.0 (Hegre, Croicu, Eck and Högbladh 2020). Its API
+wants a token; the files on its download page, with the same events, do not. The
+hub looks at that page twice a day and reads the files when there is a new one, about
+monthly. It keeps twelve months of totals, since UCDP takes the older files down. Events
+in Gaza and the West Bank are filed under Israel there, and under Palestine here.
+`npm run test:conflicts` checks the reading. The graver of this and the news holds,
+because the files are one to two months behind.
 
 **Translation** — [Workers AI](https://developers.cloudflare.com/workers-ai/),
 Cloudflare's own, through the `AI` binding in `wrangler.toml`. It needs no key.
@@ -931,6 +940,13 @@ Puts leaders and [governments](#government) together from made-up pages of both
 sources, each of which is behind the other in some of them.
 
 ```bash
+npm run test:conflicts
+```
+
+Reads made-up files in UCDP's layout: which are taken, how their events are added
+up, and what status comes of that beside the news.
+
+```bash
 npm run test:map
 ```
 
@@ -1042,8 +1058,7 @@ worker cannot hide behind itself.
   blocked upstream never fails a pull request. Screenshots are uploaded whether
   the browser test passes or fails.
 - **Source health** runs `verify-sources` on `main` and on demand, never on a
-  pull request, and never blocks. Add `UCDP_API_TOKEN` as a
-  repository secret to cover that source too.
+  pull request, and never blocks.
 
 ## Static preview
 
@@ -1177,8 +1192,8 @@ hand-authored.
   at times and refuses for hours at others, even when asked twice an hour.
   `/api/health` says how it is going. It adds about one report in sixteen, so
   the news goes on without it.
-- **Without `UCDP_API_TOKEN`, no country shows "At peace".** That is deliberate
-  — peace needs a dataset's negative evidence.
+- **"At peace" needs UCDP's word for it**, and no outlet reporting fighting that week.
+  If UCDP's files fall five months behind, no country is called at peace.
 - **"As it is published" means as feeds are updated.** The wires are asked once a
   minute while a page is open. An outlet that updates its feed late arrives
   late, and one asked every three to five minutes can be that far behind.

@@ -51,7 +51,7 @@ export const notFound = () => json({ error: 'not found' }, 404);
 export const TTL = {
   leaders: 24 * 3600,
   relations: 24 * 3600,
-  conflicts: 12 * 3600,
+  conflicts: 36 * 3600,
   /** Checked hourly, though EIA publishes far less often. */
   prices: 36 * 3600,
   discussions: 3600,
@@ -328,7 +328,6 @@ function health(s: Snapshot, env: Env): Response {
     sourcesDown: down,
     keysConfigured: {
       // Reported so a deployment can be diagnosed without exposing values.
-      UCDP_API_TOKEN: Boolean(env.UCDP_API_TOKEN),
       ACLED_API_KEY: Boolean(env.ACLED_API_KEY),
       GOOGLE_MAPS_API_KEY: Boolean(env.GOOGLE_MAPS_API_KEY),
       CESIUM_ION_TOKEN: Boolean(env.CESIUM_ION_TOKEN),
@@ -398,8 +397,9 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
    * shows none rather than a guess.
    */
   const adversaries = (conflict?.conflicts ?? [])
-    .flatMap((c) => [...c.sideA, ...c.sideB])
-    .filter((p) => p.iso2 && p.iso2 !== iso2 && COUNTRIES[p.iso2])
+    // Only where this country is on one side: others fight on its soil too.
+    .flatMap((c) => (c.sideA.some((p) => p.iso2 === iso2) ? c.sideB : c.sideB.some((p) => p.iso2 === iso2) ? c.sideA : []))
+    .filter((p, i, all) => p.iso2 && p.iso2 !== iso2 && COUNTRIES[p.iso2] && all.findIndex((q) => q.iso2 === p.iso2) === i)
     .map((p) => ({
       iso2: p.iso2!,
       name: COUNTRIES[p.iso2!]!.name,
@@ -438,7 +438,7 @@ function countryDetail(url: URL, s: Snapshot, iso2: string): Response {
           status: 'unknown',
           label: STATUS_LABELS.unknown,
           basis: 'none',
-          reason: 'No conflict-dataset row and no confirmed conflict reporting in the last 7 days.',
+          reason: 'No conflict on record here that is large enough to count as active, and no fighting reported by two separate outlets in the last 7 days.',
           evidence: [],
           conflictStories: 0,
         },

@@ -18,6 +18,7 @@
     "test:labels": "node scripts/labels-test.mjs",
     "test:weather": "node scripts/weather-test.mjs",
     "test:fires": "node scripts/fires-test.mjs",
+    "test:conflicts": "node scripts/conflicts-test.mjs",
     "test:government": "node scripts/government-test.mjs",
     "test:motion": "node scripts/motion-test.mjs",
     "test:sky": "node scripts/sky-test.mjs",

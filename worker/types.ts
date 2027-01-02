@@ -137,6 +137,8 @@ export interface ConflictParty {
 export interface ConflictRecord {
   countryIso2: string;
   status: ConflictStatus;
+  /** The dataset's figures and the rule that made this status of them, in plain words. */
+  reason: string;
   /** Named conflicts the dataset attributes to this country. */
   conflicts: Array<{
     name: string;
@@ -144,7 +146,7 @@ export interface ConflictRecord {
     sideB: ConflictParty[];
     /** Deaths recorded by the dataset for the window it covers. */
     deaths: number | null;
-    /** Dataset's own classification, passed through unaltered. */
+    /** The dataset's own name for the kind of violence, and whether it is elsewhere. */
     typeOfViolence: string | null;
     startDate: string | null;
     latestEventDate: string | null;

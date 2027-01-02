@@ -113,7 +113,7 @@ const MAX_SOCKETS = 5000;
 const REFERENCE = {
   prices: { every: 3600, from: 'datahub' },
   discussions: { every: 15 * 60, from: 'lemmy.world' },
-  conflicts: { every: 6 * 3600, from: 'ucdp' },
+  conflicts: { every: 12 * 3600, from: 'ucdp, the files' },
   leaders: { every: 12 * 3600, from: 'wikidata, those in office' },
   relations: { every: 12 * 3600, from: 'wikidata' },
 } as const;
@@ -236,6 +236,8 @@ export class PulseHub extends DurableObject<Env> {
     this.leaders = this.store.read('leaders');
     this.relations = this.store.read('relations');
     this.conflicts = this.store.read('conflicts');
+    // Kept from before there was any data to keep.
+    if (!this.conflicts?.data?.ledger) this.conflicts = null;
     this.prices = this.store.read('prices');
     this.discussions = this.store.read('discussions');
     this.translation = this.store.read('translation') ?? {
@@ -979,11 +981,16 @@ export class PulseHub extends DurableObject<Env> {
         return got.health.ok;
       }
       case 'conflicts': {
-        const got = await fetchConflicts(this.env.UCDP_API_TOKEN, options);
+        const { data, health } = await fetchConflicts(this.conflicts?.data ?? null, options);
+        if (!data) {
+          if (this.conflicts) this.conflicts = this.keep('conflicts', this.conflicts, { data: this.conflicts.data, health }, false);
+          else console.error('conflicts:', health.error);
+          return false;
+        }
         const before = this.rollup;
-        this.conflicts = this.keep('conflicts', this.conflicts, got, got.data.coversWorld);
+        this.conflicts = this.keep('conflicts', this.conflicts, { data, health }, true);
         this.publish({}, before);
-        return got.health.ok || !this.env.UCDP_API_TOKEN;
+        return true;
       }
       case 'leaders': {
         const got = await fetchLeaders(options);

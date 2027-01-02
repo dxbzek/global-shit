@@ -328,6 +328,33 @@ const governments = {
   japan: [1400, ['Emperor', 'SAMPLE Head of State'], ['Prime Min.', 'EARLIER Leader'], ...cabinet()],
   kenya: [30, ['Pres.', 'NEWLY Elected'], ...cabinet()],
 };
+/**
+ * UCDP's download page, with a file for some months and one for the last, and a
+ * few made-up events in them: a war between two states, one in Gaza, a country
+ * where only gangs fight, and one where hardly anybody was killed.
+ */
+function deadlyEvents(path) {
+  const month = (ago) => {
+    const d = new Date();
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - ago, 1)).toISOString().slice(0, 7);
+  };
+  const short = (m) => m.slice(2).replace('-', '_');
+  const name = { long: `GEDEvent_v${short(month(9))}_${short(month(2))}.csv`, last: `GEDEvent_v${month(1).slice(2, 4)}_0_${Number(month(1).slice(5))}.csv` };
+  const base = '/downloads/candidateged/';
+  if (path === '/downloads/') return ['text/html', Object.values(name).map((n) => `<a href="https://ucdp.uu.se${base}${n}">CSV</a>`).join('\n')];
+  const rows = [
+    [1, 'Russia - Ukraine', 'Government of Russia (Soviet Union)', 'Government of Ukraine', 'Kharkiv oblast', 'Ukraine', 369, 900],
+    [1, 'Israel: Palestine', 'Government of Israel', 'Hamas', 'Gaza Strip', 'Israel', 666, 20],
+    [2, 'XXX1 - XXX1', 'XXX1', 'XXX1', '', 'Ecuador', 130, 30],
+    [3, 'XXX2 - Civilians', 'XXX2', 'Civilians', '', 'Sweden', 380, 1],
+  ];
+  const ago = path === base + name.long ? 3 : path === base + name.last ? 1 : 0;
+  if (!ago) return null;
+  const lines = rows.map(([type, conflict, a, b, adm, country, page, deaths], i) =>
+    [ago * 100 + i, type, conflict, a, b, `"A ""sample"" event,\nmade up"`, adm, country, page, `${month(ago)}-03 00:00:00.000`, `${month(ago)}-04 00:00:00.000`, deaths].join(','));
+  return ['text/csv', ['id,type_of_violence,conflict_name,side_a,side_b,source_headline,adm_1,country,country_id,date_start,date_end,best', ...lines].join('\r\n')];
+}
+
 function directory(path) {
   const [on, ...members] = governments[/foreign-governments\/([a-z-]+)\//.exec(path)?.[1]] ?? [];
   if (!on) return null;
@@ -542,6 +569,7 @@ function answer(target) {
     return ['application/json', JSON.stringify({ results: { bindings: sparql(target.searchParams.get('query') ?? '') } })];
   }
   if (host === 'lemmy.world') return ['application/rss+xml', forum()];
+  if (host === 'ucdp.uu.se') return deadlyEvents(target.pathname);
   if (host === 'datahub.io') return ['text/csv', spotPrices(target.pathname)];
   if (host === 'www.youtube.com') {
     // The White House holds press conferences. The BBC reports, though not lately.

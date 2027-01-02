@@ -1,5 +1,6 @@
 import type { ConflictRecord, NewsItem, Provenance, Story } from './types';
 import { MATCHED_AT_HOME, placeKey, type Counts, type CountryLive, type StoryView } from '../shared/live';
+import type { Ledger } from './lib/conflicts';
 import { clusterStories } from './lib/dedupe';
 import { deriveStatuses, deriveTension, STATUS_LABELS, type StatusResult } from './lib/status';
 import { BAND_LABELS, scoreStory } from './lib/score';
@@ -17,8 +18,15 @@ import { wasSearched } from './lib/outlets';
 
 export interface ConflictBlock {
   byCountry: ConflictRecord[];
-  coversWorld: boolean;
-  provenance: Provenance | null;
+  /** Countries the dataset says too much of to call them at peace. */
+  unsettled: string[];
+  provenance: Provenance;
+  /** The end of what it covers. */
+  until: string;
+  /** What it was worked out from, for when older files are taken down. */
+  ledger: Ledger;
+  /** Which files were read. */
+  files: string;
 }
 
 export interface Rollup {
@@ -31,6 +39,9 @@ export interface Rollup {
 }
 
 const HOUR = 3_600_000;
+
+/** UCDP is a month or two behind. What it said half a year ago is not about now. */
+const CONFLICTS_HOLD = 150 * 24 * HOUR;
 
 /**
  * When coverage of a country counts as rising: at least this many stories in
@@ -50,13 +61,15 @@ export function countTopics(stories: ReadonlyArray<{ categories: string[] }>): R
 export function buildRollup(items: NewsItem[], conflicts: ConflictBlock | null, now = Date.now()): Rollup {
   const stories = clusterStories(items);
 
-  const dataset = new Map((conflicts?.byCountry ?? []).map((r) => [r.countryIso2, r]));
+  const current = conflicts && now - Date.parse(conflicts.until) < CONFLICTS_HOLD ? conflicts : null;
+  const dataset = new Map((current?.byCountry ?? []).map((r) => [r.countryIso2, r]));
   const statusDetail = deriveStatuses({
     datasetByCountry: dataset,
     stories,
-    datasetCoversWorld: conflicts?.coversWorld ?? false,
+    datasetCoversWorld: Boolean(current),
+    unsettled: new Set(current?.unsettled),
     now,
-    ...(conflicts?.provenance ? { datasetProvenance: conflicts.provenance } : {}),
+    ...(current ? { datasetProvenance: current.provenance } : {}),
   });
   deriveTension(stories, statusDetail, now);
 

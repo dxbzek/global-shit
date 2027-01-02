@@ -9,11 +9,16 @@ import { whereFighting } from './where';
  *
  * The rule, which the UI states next to every coloured country:
  *
- *   dataset     a named conflict dataset (UCDP, ACLED) lists an active
- *               conflict for the country. This always wins.
- *   two-outlet  no dataset row, but two or more independently owned news
- *               outlets reported fighting there in the last 7 days. One
- *               incident is tension; a second, or a very large one, conflict.
+ *   dataset     a named conflict dataset (UCDP) records enough deaths there,
+ *               or by its government. See lib/conflicts.ts.
+ *   two-outlet  two or more independently owned news outlets reported fighting
+ *               there in the last 7 days. One incident is tension; a second,
+ *               or a very large one, conflict.
+ *
+ * Where both say something, the graver one holds: a dataset is a month or two
+ * behind, so it cannot know of a war that began since, and the press passes
+ * over wars that the dataset goes on counting.
+ *
  *   none        neither. The country is shown as "no data", never as at peace
  *               by assumption.
  *
@@ -76,11 +81,8 @@ const MIN_INDEPENDENT_OWNERS = 2;
  * which was only named in the summary.
  */
 
-/** Deaths in the dataset window that mark a conflict as a war. */
-const WAR_DEATH_FLOOR = 1000;
-
 export interface StatusInput {
-  /** Conflict dataset rows, keyed by ISO alpha-2. Empty when no key is set. */
+  /** Conflict dataset rows, keyed by ISO alpha-2. Empty when none was read. */
   datasetByCountry: Map<string, ConflictRecord>;
   /** Every story in the cache, used for the two-outlet fallback. */
   stories: Story[];
@@ -93,6 +95,8 @@ export interface StatusInput {
    * at peace: an absence of reporting is not evidence of peace.
    */
   datasetCoversWorld: boolean;
+  /** Countries it says too much of to call them at peace, and too little for a status. */
+  unsettled?: Set<string>;
   /** Dataset identity, used in the provenance line on peaceful countries. */
   datasetProvenance?: Provenance;
   /** Epoch ms the reporting window is measured back from. */
@@ -159,30 +163,11 @@ const cite = (c: Coverage, most: number): Provenance[] =>
     .map((item) => ({ source: `${item.outlet.name}: ${item.title}`, url: item.url, retrievedAt: item.publishedAt }));
 
 export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
-  const { datasetByCountry, stories, datasetCoversWorld, datasetProvenance, now = Date.now() } = input;
+  const { datasetByCountry, stories, datasetCoversWorld, unsettled, datasetProvenance, now = Date.now() } = input;
   const out = new Map<string, StatusResult>();
 
-  // --- Pass 1: dataset evidence, which outranks reporting ------------------
-  for (const [iso2, record] of datasetByCountry) {
-    const deaths = record.conflicts.reduce((sum, c) => sum + (c.deaths ?? 0), 0);
-    const status: ConflictStatus = deaths >= WAR_DEATH_FLOOR ? 'war' : 'conflict';
-    out.set(iso2, {
-      iso2,
-      status,
-      basis: 'dataset',
-      evidence: record.evidence,
-      reason:
-        `${record.provenance.source} lists ${record.conflicts.length} active ` +
-        `conflict${record.conflicts.length === 1 ? '' : 's'}` +
-        (deaths ? ` with ${deaths.toLocaleString('en')} recorded deaths` : '') +
-        `, which is ${status === 'war' ? 'at or above' : 'below'} the ` +
-        `${WAR_DEATH_FLOOR.toLocaleString('en')}-death threshold for "at war".`,
-      conflictStories: 0,
-    });
-  }
-
   /*
-   * --- Pass 2: the two-independent-outlet rule --------------------------
+   * --- Pass 1: the two-independent-outlet rule --------------------------
    *
    * The rule as specified is that at least two independent outlets support
    * the status. An earlier version required two independent outlets on the
@@ -209,13 +194,6 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
   }
 
   for (const [iso2, ev] of perCountry) {
-    const existing = out.get(iso2);
-    if (existing?.basis === 'dataset') {
-      // Keep the dataset verdict; record the reporting beside it.
-      existing.conflictStories = ev.stories.size;
-      continue;
-    }
-
     if (ev.owners.size < MIN_INDEPENDENT_OWNERS) continue;
 
     const war = ev.owners.size >= WAR_OWNER_FLOOR && ev.reports.size >= WAR_REPORT_FLOOR && ev.callItWar.size >= WAR_NAMED_FLOOR;
@@ -241,21 +219,40 @@ export function deriveStatuses(input: StatusInput): Map<string, StatusResult> {
     });
   }
 
+  // --- Pass 2: the dataset, where it says something graver or the same -----
+  for (const [iso2, record] of datasetByCountry) {
+    const told = out.get(iso2);
+    if (told && STATUS_RANK[told.status] < STATUS_RANK[record.status]) {
+      told.reason += ` ${record.reason}`;
+      told.evidence.push(...record.evidence);
+      continue;
+    }
+    out.set(iso2, {
+      iso2,
+      status: record.status,
+      basis: 'dataset',
+      evidence: [...record.evidence, ...(told?.evidence ?? [])],
+      reason: told ? `${record.reason} ${told.reason}` : record.reason,
+      conflictStories: told?.conflictStories ?? 0,
+    });
+  }
+
   // --- Pass 3: peace, but only on a dataset's negative evidence ------------
   // A country is marked at peace only when a global conflict dataset was
-  // loaded and does not list it. Reporting silence is never enough, so
+  // loaded, does not list it, and no outlet at all reports fighting there
+  // since. Reporting silence is never enough, so
   // without a dataset every quiet country stays 'unknown'.
   if (datasetCoversWorld) {
     for (const country of COUNTRY_LIST) {
-      if (out.has(country.iso2)) continue;
+      if (out.has(country.iso2) || unsettled?.has(country.iso2) || perCountry.has(country.iso2)) continue;
       out.set(country.iso2, {
         iso2: country.iso2,
         status: 'peace',
         basis: 'dataset',
         evidence: datasetProvenance ? [datasetProvenance] : [],
         reason:
-          `${datasetProvenance?.source ?? 'The conflict dataset'} covers every country ` +
-          `and lists no active conflict here.`,
+          `UCDP counts deaths in armed conflict all over the world, and has no active conflict here ` +
+          `(${datasetProvenance?.source.replace('UCDP, ', '') ?? 'latest year'}). No outlet has reported fighting here in the last 7 days.`,
         conflictStories: 0,
       });
     }
@@ -310,16 +307,18 @@ export function deriveTension(stories: Story[], already: Map<string, StatusResul
    * tension status for no country at all.
    */
   const counts = new Map<string, Coverage>();
+  /** Peace is the absence of fighting, and can have friction in it. */
+  const settled = (iso2: string) => (already.get(iso2)?.status ?? 'peace') !== 'peace';
 
   for (const [story, item] of reports(stories, cutoff)) {
     if (!friction(item)) continue;
     // A country that already has a conflict status keeps it; tension is only
     // for countries with friction and no fighting.
-    if (item.primaryCountry && !already.has(item.primaryCountry)) record(counts, item.primaryCountry, story, item);
+    if (item.primaryCountry && !settled(item.primaryCountry)) record(counts, item.primaryCountry, story, item);
   }
 
   for (const [iso2, f] of counts) {
-    if (f.owners.size < MIN_INDEPENDENT_OWNERS || already.has(iso2)) continue;
+    if (f.owners.size < MIN_INDEPENDENT_OWNERS || settled(iso2)) continue;
     already.set(iso2, {
       iso2,
       status: 'tension',

@@ -414,8 +414,8 @@ function conflictSection(detail: CountryDetail): HTMLElement {
       dataRow('Named conflicts', [
         noData(
           detail.status.basis === 'two-outlet'
-            ? 'No conflict dataset row. The status above rests on reporting, which is listed as evidence.'
-            : 'No conflict dataset is configured, or the dataset lists nothing for this country.',
+            ? 'UCDP has none large enough to count here. The status above rests on reporting, which is listed as evidence.'
+            : 'UCDP has none large enough to count here.',
         ),
       ]),
     ]);
@@ -485,7 +485,7 @@ function relationsSection(detail: CountryDetail, context: StoryContext): HTMLEle
     dataRow('Opposing parties', [
       adversaries.length
         ? countryChips(adversaries, 10)
-        : noData('No conflict dataset names an opposing state. This app does not infer adversaries from reporting.'),
+        : noData('UCDP names no state that this one is fighting. None is inferred from reporting.'),
     ]),
     metaLine(detail.meta.relations),
   ]);
